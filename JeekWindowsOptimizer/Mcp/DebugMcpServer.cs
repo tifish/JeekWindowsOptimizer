@@ -153,9 +153,14 @@ internal static class DebugMcpServer
         });
         host.AddTool("disk_space_cleanup_probe", async args =>
         {
-            var task = await OnUiAsync(() => args["scenario"]?.GetValue<string>() == "queue"
-                ? DiskSpaceOperationQueueProbe.RunAsync(RequireMainVm())
-                : DiskSpaceCleanupProbe.RunAsync(args["scenario"]?.GetValue<string>() ?? "accuracy"));
+            var scenario = args["scenario"]?.GetValue<string>() ?? "accuracy";
+            var task = await OnUiAsync(() => scenario switch
+            {
+                "queue" => DiskSpaceOperationQueueProbe.RunAsync(RequireMainVm()),
+                "large_size" => DiskSpaceCleanupProbe.LargeSizeHighlightAsync(
+                    (Views.MainWindow)Desktop!.MainWindow!, RequireMainVm()),
+                _ => DiskSpaceCleanupProbe.RunAsync(scenario),
+            });
             return ToolText(await task);
         });
         host.AddTool("startup_items", StartupItemsAsync);
@@ -713,6 +718,7 @@ internal static class DebugMcpServer
                 sb.Append($"  {item.NameKey}: state={item.State} size={item.SizeText}");
                 if (item.SizeBytes is { } bytes)
                     sb.Append($" bytes={bytes}");
+                sb.Append($" large={item.IsLargeSize}");
                 switch (item)
                 {
                     case DiskSpaceCleanupItem cleanup:

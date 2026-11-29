@@ -21,7 +21,7 @@ public partial class MainViewModel
     private readonly Dictionary<string, bool> _diskSpaceGroupExpanded = new(StringComparer.Ordinal);
     private string? _selectedDiskSpaceNavKey;
     private bool _diskSpaceItemsCreated;
-    private bool _diskSpaceScannedOnce;
+    internal bool DiskSpaceScannedOnce { get; set; }
     private readonly Dictionary<string, bool> _pendingCleanupSelections = new(StringComparer.Ordinal);
 
     public void SaveDiskSpaceCleanupSelectionsIfChanged()
@@ -170,7 +170,7 @@ public partial class MainViewModel
     private void OnDiskSpaceTabSelected()
     {
         EnsureDiskSpaceItems();
-        if (!_diskSpaceScannedOnce && !IsDiskSpaceBusy)
+        if (!DiskSpaceScannedOnce && !IsDiskSpaceBusy)
             _ = ScanDiskSpaceAsync();
     }
 
@@ -198,7 +198,7 @@ public partial class MainViewModel
     private async Task ScanDiskSpaceCoreAsync()
     {
         IsDiskSpaceScanning = true;
-        _diskSpaceScannedOnce = true;
+        DiskSpaceScannedOnce = true;
         StatusMessage = Localizer.Get("DiskSpaceScanningAll");
         try
         {
@@ -613,7 +613,7 @@ public partial class MainViewModel
     {
         // The reclaimable total lives in the summary card; the header stays short so the tab row fits on one line.
         DiskSpaceTabHeader = DiskSpaceTabTitle;
-        if (!_diskSpaceScannedOnce)
+        if (!DiskSpaceScannedOnce)
         {
             DiskSpaceSummaryText = Localizer.Get("DiskSpaceNotScanned");
         }

@@ -86,6 +86,14 @@
                     <SolidColorBrush x:Key="NeutralBadgeBorderBrush" Color="#1FFFFFFF" />
                     <SolidColorBrush x:Key="NeutralBadgeForegroundBrush" Color="#FFA8B0BE" />
 
+                    <!-- Large Disk Space Item (>= 1 GB) Emphasis -->
+                    <SolidColorBrush x:Key="LargeDiskCardBackgroundBrush" Color="#FF2A261E" />
+                    <SolidColorBrush x:Key="LargeDiskCardBorderBrush" Color="#70F59E0B" />
+                    <SolidColorBrush x:Key="LargeDiskCardBorderHoverBrush" Color="#A8F59E0B" />
+                    <SolidColorBrush x:Key="LargeDiskSizeBackgroundBrush" Color="#30F59E0B" />
+                    <SolidColorBrush x:Key="LargeDiskSizeBorderBrush" Color="#88F59E0B" />
+                    <SolidColorBrush x:Key="LargeDiskSizeForegroundBrush" Color="#FFFCD34D" />
+
                     <!-- Icon & Tool Run Hint -->
                     <SolidColorBrush x:Key="TitleBarIconForegroundBrush" Color="#FFDCE2EC" />
                     <SolidColorBrush x:Key="ToolRunHintBackgroundBrush" Color="#FF2D323B" />
@@ -180,6 +188,14 @@
                     <SolidColorBrush x:Key="NeutralBadgeBackgroundBrush" Color="#FFF0F3F8" />
                     <SolidColorBrush x:Key="NeutralBadgeBorderBrush" Color="#FFE2E7F0" />
                     <SolidColorBrush x:Key="NeutralBadgeForegroundBrush" Color="#FF5A6475" />
+
+                    <!-- Large Disk Space Item (>= 1 GB) Emphasis -->
+                    <SolidColorBrush x:Key="LargeDiskCardBackgroundBrush" Color="#FFFFFDF4" />
+                    <SolidColorBrush x:Key="LargeDiskCardBorderBrush" Color="#FFF5C451" />
+                    <SolidColorBrush x:Key="LargeDiskCardBorderHoverBrush" Color="#FFD97706" />
+                    <SolidColorBrush x:Key="LargeDiskSizeBackgroundBrush" Color="#FFFEF3C7" />
+                    <SolidColorBrush x:Key="LargeDiskSizeBorderBrush" Color="#FFF59E0B" />
+                    <SolidColorBrush x:Key="LargeDiskSizeForegroundBrush" Color="#FFB45309" />
 
                     <!-- Icon & Tool Run Hint -->
                     <SolidColorBrush x:Key="TitleBarIconForegroundBrush" Color="#FF2D3440" />
@@ -394,6 +410,13 @@
         </Style>
         <Style Selector="Border.setting-card:pointerover">
             <Setter Property="BorderBrush" Value="{DynamicResource CardBorderHoverBrush}" />
+        </Style>
+        <Style Selector="Border.setting-card.large-size">
+            <Setter Property="Background" Value="{DynamicResource LargeDiskCardBackgroundBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource LargeDiskCardBorderBrush}" />
+        </Style>
+        <Style Selector="Border.setting-card.large-size:pointerover">
+            <Setter Property="BorderBrush" Value="{DynamicResource LargeDiskCardBorderHoverBrush}" />
         </Style>
 
         <!-- Semantic Banner Cards -->
@@ -709,12 +732,33 @@
             <Setter Property="Foreground" Value="{DynamicResource DangerBarBrush}" />
         </Style>
 
-        <!-- Dim zero-size disk text -->
+        <!-- Disk item size: dim zero, emphasize >= 1 GB -->
+        <Style Selector="Border.disk-size-badge">
+            <Setter Property="HorizontalAlignment" Value="Right" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="CornerRadius" Value="6" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+        </Style>
+        <Style Selector="Border.disk-size-badge.large">
+            <Setter Property="Padding" Value="9,3" />
+            <Setter Property="Background" Value="{DynamicResource LargeDiskSizeBackgroundBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource LargeDiskSizeBorderBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+        </Style>
         <Style Selector="TextBlock.disk-size">
             <Setter Property="Foreground" Value="{DynamicResource TertiaryTextBrush}" />
+            <Setter Property="FontSize" Value="15.5" />
+            <Setter Property="FontWeight" Value="SemiBold" />
         </Style>
         <Style Selector="TextBlock.disk-size.nonzero">
             <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
+        </Style>
+        <Style Selector="TextBlock.disk-size.large">
+            <Setter Property="Foreground" Value="{DynamicResource LargeDiskSizeForegroundBrush}" />
+            <Setter Property="FontSize" Value="17" />
+            <Setter Property="FontWeight" Value="Bold" />
         </Style>
     </Window.Styles>
 
@@ -1511,7 +1555,7 @@
                                             <ItemsControl.DataTemplates>
                                                 <!-- Cleanup Row -->
                                                 <DataTemplate DataType="local:DiskSpaceCleanupItem" x:DataType="local:DiskSpaceCleanupItem">
-                                                    <Border Classes="setting-card">
+                                                    <Border Classes="setting-card" Classes.large-size="{Binding IsLargeSize}">
                                                         <Grid ColumnDefinitions="* Auto">
                                                             <Grid ColumnDefinitions="Auto *" RowDefinitions="Auto Auto Auto">
                                                                 <CheckBox
@@ -1565,13 +1609,15 @@
                                                                 HorizontalAlignment="Right"
                                                                 VerticalAlignment="Center"
                                                                 Spacing="6">
-                                                                <TextBlock
-                                                                    HorizontalAlignment="Right"
-                                                                    Classes="disk-size"
-                                                                    Classes.nonzero="{Binding HasNonZeroSize}"
-                                                                    FontSize="15.5"
-                                                                    FontWeight="SemiBold"
-                                                                    Text="{Binding SizeText}" />
+                                                                <Border
+                                                                    Classes="disk-size-badge"
+                                                                    Classes.large="{Binding IsLargeSize}">
+                                                                    <TextBlock
+                                                                        Classes="disk-size"
+                                                                        Classes.nonzero="{Binding HasNonZeroSize}"
+                                                                        Classes.large="{Binding IsLargeSize}"
+                                                                        Text="{Binding SizeText}" />
+                                                                </Border>
                                                                 <TextBlock
                                                                     HorizontalAlignment="Right"
                                                                     FontSize="11"
@@ -1591,7 +1637,7 @@
 
                                                 <!-- Hibernation Row -->
                                                 <DataTemplate DataType="local:HibernationDiskSpaceItem" x:DataType="local:HibernationDiskSpaceItem">
-                                                    <Border Classes="setting-card">
+                                                    <Border Classes="setting-card" Classes.large-size="{Binding IsLargeSize}">
                                                         <Grid ColumnDefinitions="* Auto">
                                                             <StackPanel Grid.Column="0" Margin="0,0,24,0" Spacing="5">
                                                                 <StackPanel Orientation="Horizontal" Spacing="8">
@@ -1622,13 +1668,15 @@
                                                                 </Border>
                                                             </StackPanel>
                                                             <StackPanel Grid.Column="1" Spacing="8" VerticalAlignment="Center">
-                                                                <TextBlock
-                                                                    HorizontalAlignment="Right"
-                                                                    Classes="disk-size"
-                                                                    Classes.nonzero="{Binding HasNonZeroSize}"
-                                                                    FontSize="15.5"
-                                                                    FontWeight="SemiBold"
-                                                                    Text="{Binding SizeText}" />
+                                                                <Border
+                                                                    Classes="disk-size-badge"
+                                                                    Classes.large="{Binding IsLargeSize}">
+                                                                    <TextBlock
+                                                                        Classes="disk-size"
+                                                                        Classes.nonzero="{Binding HasNonZeroSize}"
+                                                                        Classes.large="{Binding IsLargeSize}"
+                                                                        Text="{Binding SizeText}" />
+                                                                </Border>
                                                                 <StackPanel Orientation="Horizontal" Spacing="6" IsEnabled="{Binding !IsBusy}">
                                                                     <Button
                                                                         Classes="group-toolbar"
@@ -1653,7 +1701,7 @@
 
                                                 <!-- Relocation Row -->
                                                 <DataTemplate DataType="local:DiskSpaceRelocationItem" x:DataType="local:DiskSpaceRelocationItem">
-                                                    <Border Classes="setting-card">
+                                                    <Border Classes="setting-card" Classes.large-size="{Binding IsLargeSize}">
                                                         <Grid ColumnDefinitions="* Auto">
                                                             <Grid Grid.Column="0" ColumnDefinitions="Auto *" RowDefinitions="Auto Auto Auto Auto">
                                                                 <CheckBox
@@ -1718,13 +1766,15 @@
                                                                 HorizontalAlignment="Right"
                                                                 VerticalAlignment="Center"
                                                                 Spacing="6">
-                                                                <TextBlock
-                                                                    HorizontalAlignment="Right"
-                                                                    Classes="disk-size"
-                                                                    Classes.nonzero="{Binding HasNonZeroSize}"
-                                                                    FontSize="15.5"
-                                                                    FontWeight="SemiBold"
-                                                                    Text="{Binding SizeText}" />
+                                                                <Border
+                                                                    Classes="disk-size-badge"
+                                                                    Classes.large="{Binding IsLargeSize}">
+                                                                    <TextBlock
+                                                                        Classes="disk-size"
+                                                                        Classes.nonzero="{Binding HasNonZeroSize}"
+                                                                        Classes.large="{Binding IsLargeSize}"
+                                                                        Text="{Binding SizeText}" />
+                                                                </Border>
                                                                 <StackPanel
                                                                     HorizontalAlignment="Right"
                                                                     IsVisible="{Binding ShowMoveControls}"

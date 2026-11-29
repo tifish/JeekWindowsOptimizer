@@ -1,3 +1,11 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Media;
+using Avalonia.Styling;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using JeekWindowsOptimizer.Views;
+
 namespace JeekWindowsOptimizer.Mcp;
 
 /// <summary>Deterministic checks driven through this worktree's Debug MCP.</summary>
@@ -742,5 +750,214 @@ internal static class DiskSpaceCleanupProbe
                 throw new IOException("Injected failure after freeing part of the item");
             return Task.FromResult(true);
         }
+    }
+
+    internal static async Task<string> LargeSizeHighlightAsync(MainWindow window, MainViewModel vm)
+    {
+        Require(ByteSize.OneGigabyte == 1024L * 1024 * 1024, "OneGigabyte constant is 1 GiB");
+        Require(DiskSpaceItem.LargeSizeThresholdBytes == ByteSize.OneGigabyte, "LargeSizeThresholdBytes is 1 GiB");
+
+        var notifiedLarge = 0;
+        var probe = new SyntheticSizeItem(0);
+        probe.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(DiskSpaceItem.IsLargeSize))
+                notifiedLarge++;
+        };
+
+        // NotScanned (null size)
+        Require(!probe.HasNonZeroSize && !probe.IsLargeSize && probe.SizeText == "—", "not scanned is not large");
+
+        // Zero bytes
+        await probe.RefreshAsync();
+        Require(!probe.HasNonZeroSize && !probe.IsLargeSize && probe.SizeText == "0 B", "zero bytes is not large");
+
+        // Just below 1 GiB
+        probe.NextSize = ByteSize.OneGigabyte - 1;
+        await probe.RefreshAsync();
+        Require(probe.HasNonZeroSize && !probe.IsLargeSize && probe.SizeText == "1024 MB", "1 GiB - 1 is not large");
+
+        // Exact 1 GiB boundary
+        notifiedLarge = 0;
+        probe.NextSize = ByteSize.OneGigabyte;
+        await probe.RefreshAsync();
+        Require(probe.HasNonZeroSize && probe.IsLargeSize && probe.SizeText == "1.00 GB", "1 GiB is large");
+        Require(notifiedLarge > 0, "IsLargeSize PropertyChanged fired at 1 GiB");
+
+        // While scanning, an item previously >= 1 GiB must not keep large-size styling on "…"
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        probe.ScanGate = gate;
+        probe.NextSize = 2L * ByteSize.OneGigabyte;
+        var scanTask = probe.RefreshAsync();
+        Require(probe.State == DiskSpaceItemState.Scanning && !probe.IsLargeSize && probe.SizeText == "…",
+            "scanning suppresses IsLargeSize");
+        gate.SetResult();
+        await scanTask;
+        Require(probe.IsLargeSize && probe.SizeText == "2.00 GB", "2 GiB is large after scan");
+
+        // After cleaning drops size below 1 GiB, IsLargeSize clears
+        probe.NextSize = 512L * 1024 * 1024;
+        await probe.CleanAsync();
+        Require(probe.State == DiskSpaceItemState.Done && !probe.IsLargeSize && probe.SizeText == "512 MB",
+            "cleaning below 1 GiB clears IsLargeSize");
+
+        // Visual verification across Dark and Light themes with synthetic items rendered in MainWindow
+        if (vm.IsDiskSpaceScanning)
+            await vm.ScanDiskSpaceAsync();
+
+        var savedTab = vm.SelectedTabIndex;
+        var savedSearch = vm.SearchText;
+        var savedTheme = Application.Current?.RequestedThemeVariant ?? ThemeVariant.Default;
+        var savedScannedOnce = vm.DiskSpaceScannedOnce;
+        vm.EnsureDiskSpaceItems();
+        var savedGroups = vm.DiskSpaceGroups.ToList();
+
+        var zeroItem = new SyntheticSizeItem(0);
+        var smallItem = new SyntheticSizeItem(512L * 1024 * 1024);
+        var largeItem = new SyntheticSizeItem((long)(2.5 * ByteSize.OneGigabyte));
+        var largeHibernation = new HibernationDiskSpaceItem(
+            () => (4L * ByteSize.OneGigabyte, "Full"),
+            (_, _) => Task.FromResult(""));
+        var largeRelocation = new SyntheticRelocationItem((long)(1.5 * ByteSize.OneGigabyte));
+        await Task.WhenAll(
+            zeroItem.RefreshAsync(),
+            smallItem.RefreshAsync(),
+            largeItem.RefreshAsync(),
+            largeHibernation.RefreshAsync(),
+            largeRelocation.RefreshAsync());
+
+        async Task Layout()
+        {
+            await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+            await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+        }
+
+        try
+        {
+            vm.DiskSpaceScannedOnce = true;
+            vm.SearchText = "";
+            vm.SelectedTabIndex = MainViewModel.DiskSpaceTabIndex;
+            vm.DiskSpaceGroups.Replace([
+                new DiskSpaceGroup("DiskSpaceCleanup", [zeroItem, smallItem, largeItem, largeHibernation, largeRelocation]),
+            ]);
+
+            var itemsControl = window.FindControl<ItemsControl>("DiskSpaceGroupsItemsControl")
+                ?? throw new InvalidOperationException("Missing #DiskSpaceGroupsItemsControl");
+
+            foreach (var theme in new[] { ThemeVariant.Dark, ThemeVariant.Light })
+            {
+                if (Application.Current is { } app)
+                    app.RequestedThemeVariant = theme;
+                await Layout();
+
+                var cards = itemsControl.GetVisualDescendants()
+                    .OfType<Border>()
+                    .Where(b => b.Classes.Contains("setting-card") && b.DataContext is DiskSpaceItem)
+                    .ToDictionary(b => (DiskSpaceItem)b.DataContext!);
+
+                Require(cards.Count == 5, $"{theme}: expected 5 rendered disk-space cards, got {cards.Count}");
+
+                static (Border Card, Border Badge, TextBlock SizeText) Parts(Dictionary<DiskSpaceItem, Border> map, DiskSpaceItem key)
+                {
+                    var card = map[key];
+                    var badge = card.GetVisualDescendants().OfType<Border>().Single(b => b.Classes.Contains("disk-size-badge"));
+                    var text = badge.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Classes.Contains("disk-size"));
+                    return (card, badge, text);
+                }
+
+                var zeroParts = Parts(cards, zeroItem);
+                var smallParts = Parts(cards, smallItem);
+                var largeParts = Parts(cards, largeItem);
+                var hibParts = Parts(cards, largeHibernation);
+                var relocParts = Parts(cards, largeRelocation);
+
+                foreach (var nonLarge in new[] { zeroParts, smallParts })
+                {
+                    Require(!nonLarge.Card.Classes.Contains("large-size"), $"{theme}: non-large card should not have large-size class");
+                    Require(!nonLarge.Badge.Classes.Contains("large"), $"{theme}: non-large badge should not have large class");
+                    Require(!nonLarge.SizeText.Classes.Contains("large"), $"{theme}: non-large size text should not have large class");
+                    Require(nonLarge.Badge.BorderThickness == new Thickness(0), $"{theme}: non-large badge should have zero border thickness");
+                    Require(Math.Abs(nonLarge.SizeText.FontSize - 15.5) < 0.01, $"{theme}: non-large font size should be 15.5");
+                    Require(nonLarge.SizeText.FontWeight == FontWeight.SemiBold, $"{theme}: non-large font weight should be SemiBold");
+                }
+
+                var smallCardBg = (smallParts.Card.Background as ISolidColorBrush)?.Color;
+                var smallCardBorder = (smallParts.Card.BorderBrush as ISolidColorBrush)?.Color;
+                var smallTextFg = (smallParts.SizeText.Foreground as ISolidColorBrush)?.Color;
+
+                foreach (var large in new[] { largeParts, hibParts, relocParts })
+                {
+                    Require(large.Card.Classes.Contains("large-size"), $"{theme}: large card missing large-size class");
+                    Require(large.Badge.Classes.Contains("large"), $"{theme}: large badge missing large class");
+                    Require(large.SizeText.Classes.Contains("large"), $"{theme}: large size text missing large class");
+                    Require(large.SizeText.FontSize > smallParts.SizeText.FontSize, $"{theme}: large font size ({large.SizeText.FontSize}) must exceed normal ({smallParts.SizeText.FontSize})");
+                    Require(large.SizeText.FontWeight == FontWeight.Bold, $"{theme}: large font weight must be Bold");
+                    Require(large.Badge.BorderThickness.Left > 0, $"{theme}: large badge must have visible border");
+                    var badgeBg = (large.Badge.Background as ISolidColorBrush)?.Color;
+                    Require(badgeBg is { A: > 0 }, $"{theme}: large badge must have non-transparent background");
+                    var largeCardBg = (large.Card.Background as ISolidColorBrush)?.Color;
+                    var largeCardBorder = (large.Card.BorderBrush as ISolidColorBrush)?.Color;
+                    var largeTextFg = (large.SizeText.Foreground as ISolidColorBrush)?.Color;
+                    Require(largeCardBg != smallCardBg, $"{theme}: large card background must differ from normal");
+                    Require(largeCardBorder != smallCardBorder, $"{theme}: large card border must differ from normal");
+                    Require(largeTextFg != smallTextFg, $"{theme}: large size text foreground must differ from normal");
+                }
+            }
+
+            return "PASS large_size: 1 GiB boundary, scanning suppression, post-clean clear, PropertyChanged, and Dark/Light rendered card+badge+typography emphasis across Cleanup/Hibernation/Relocation rows";
+        }
+        finally
+        {
+            vm.DiskSpaceGroups.Replace(savedGroups);
+            vm.DiskSpaceScannedOnce = savedScannedOnce;
+            if (Application.Current is { } app)
+                app.RequestedThemeVariant = savedTheme;
+            vm.SearchText = savedSearch;
+            vm.SelectedTabIndex = savedTab;
+            await Layout();
+        }
+    }
+
+    private sealed class SyntheticSizeItem(long initialSize) : DiskSpaceCleanupItem
+    {
+        public override string NameKey => "TempFilesCleanupName";
+        public override string DescriptionKey => "TempFilesCleanupDescription";
+        public long NextSize { get; set; } = initialSize;
+        public TaskCompletionSource? ScanGate { get; set; }
+
+        protected override async Task<long> ScanCore(CancellationToken cancellationToken)
+        {
+            if (ScanGate is { } gate)
+            {
+                ScanGate = null;
+                await gate.Task.WaitAsync(cancellationToken);
+            }
+            return NextSize;
+        }
+
+        protected override Task<bool> CleanCore(CancellationToken cancellationToken) => Task.FromResult(true);
+    }
+
+    private sealed class SyntheticRelocationItem(long size) : DiskSpaceRelocationItem
+    {
+        public override string NameKey => "DownloadsRelocationName";
+        public override string DescriptionKey => "DownloadsRelocationDescription";
+        public override string DefaultLocationText => @"C:\Users\Probe\Downloads";
+        public override bool IsAtDefaultLocation => true;
+        public override string GetTargetPath(DriveOption drive) => Path.Join(drive.Root, "Downloads");
+
+        protected override Task RefreshCoreAsync(CancellationToken cancellationToken)
+        {
+            CurrentLocation = DefaultLocationText;
+            IsOnSystemDrive = true;
+            SizeBytes = size;
+            return Task.CompletedTask;
+        }
+
+        protected override Task<(bool Succeeded, string? Error)> MoveCoreAsync(DriveOption drive, CancellationToken cancellationToken)
+            => throw new NotSupportedException();
+
+        protected override Task<(bool Succeeded, string? Error)> RestoreDefaultCoreAsync(CancellationToken cancellationToken)
+            => throw new NotSupportedException();
     }
 }

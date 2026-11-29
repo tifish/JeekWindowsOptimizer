@@ -21,7 +21,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private static readonly ILogger Log = LogManager.CreateLogger<MainViewModel>();
     private const string ApplicationTitle = "Jeek Windows Optimizer";
     private const string ProjectHomepageUrl = "https://github.com/tifish/JeekWindowsOptimizer";
-    private const int DiskSpaceTabIndex = 3;
+    internal const int DiskSpaceTabIndex = 3;
     private const int StartupTabIndex = 4;
     private const int ToolsTabIndex = 5;
     private bool _uncheckedOptimizationItemsDirty;

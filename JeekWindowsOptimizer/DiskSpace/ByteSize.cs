@@ -4,6 +4,8 @@ namespace JeekWindowsOptimizer;
 
 public static class ByteSize
 {
+    public const long OneGigabyte = 1024L * 1024 * 1024;
+
     private static readonly string[] Units = ["KB", "MB", "GB", "TB"];
 
     public static string Format(long bytes)

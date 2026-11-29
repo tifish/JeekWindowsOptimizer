@@ -29,6 +29,8 @@ public abstract partial class DiskSpaceItem : ObservableObject
     public virtual string Name => Localizer.Get(NameKey);
     public string Description => Localizer.Get(DescriptionKey);
 
+    public const long LargeSizeThresholdBytes = ByteSize.OneGigabyte;
+
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsBusy))]
     [NotifyPropertyChangedFor(nameof(SizeText))]
@@ -37,12 +39,14 @@ public abstract partial class DiskSpaceItem : ObservableObject
     [NotifyPropertyChangedFor(nameof(IsFailed))]
     [NotifyPropertyChangedFor(nameof(IsDone))]
     [NotifyPropertyChangedFor(nameof(IsQueuedOrWorking))]
+    [NotifyPropertyChangedFor(nameof(IsLargeSize))]
     public partial DiskSpaceItemState State { get; protected set; }
 
     /// <summary>Bytes on the system drive this item accounts for; null until scanned.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(SizeText))]
     [NotifyPropertyChangedFor(nameof(HasNonZeroSize))]
+    [NotifyPropertyChangedFor(nameof(IsLargeSize))]
     public partial long? SizeBytes { get; protected set; }
 
     [ObservableProperty]
@@ -59,6 +63,7 @@ public abstract partial class DiskSpaceItem : ObservableObject
 
     public bool IsBusy => QueuePosition > 0 || State is DiskSpaceItemState.Scanning or DiskSpaceItemState.Working;
     public bool HasNonZeroSize => SizeBytes is > 0;
+    public bool IsLargeSize => State != DiskSpaceItemState.Scanning && SizeBytes is >= LargeSizeThresholdBytes;
     public bool IsFailed => State == DiskSpaceItemState.Failed;
     public bool IsDone => State == DiskSpaceItemState.Done;
     public bool IsQueuedOrWorking => QueuePosition > 0 || State is DiskSpaceItemState.Scanning or DiskSpaceItemState.Working;

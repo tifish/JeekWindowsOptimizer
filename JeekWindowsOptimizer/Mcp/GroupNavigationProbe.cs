@@ -1,4 +1,3 @@
-using System.Reflection;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -15,8 +14,7 @@ internal static class GroupNavigationProbe
         vm.EnsureDiskSpaceItems();
         var savedTab = vm.SelectedTabIndex;
         var savedSearch = vm.SearchText;
-        var scannedField = typeof(MainViewModel).GetField("_diskSpaceScannedOnce", BindingFlags.Instance | BindingFlags.NonPublic)!;
-        var scanned = scannedField.GetValue(vm);
+        var scanned = vm.DiskSpaceScannedOnce;
         var groups = vm.AllDiskSpaceGroups.ToDictionary(g => g, g => g.IsExpanded);
         var scroll = window.FindControl<ScrollViewer>("DiskSpaceContentScrollViewer")!;
         var items = window.FindControl<ItemsControl>("DiskSpaceGroupsItemsControl")!;
@@ -61,7 +59,7 @@ internal static class GroupNavigationProbe
         }
         try
         {
-            scannedField.SetValue(vm, true);
+            vm.DiskSpaceScannedOnce = true;
             vm.SearchText = "";
             vm.SelectedTabIndex = 3;
             await Layout();
@@ -193,7 +191,7 @@ internal static class GroupNavigationProbe
             window.UpdateLayout();
             scroll.Offset = savedOffset;
             vm.SelectedTabIndex = savedTab;
-            scannedField.SetValue(vm, scanned);
+            vm.DiskSpaceScannedOnce = scanned;
         }
     }
 }
