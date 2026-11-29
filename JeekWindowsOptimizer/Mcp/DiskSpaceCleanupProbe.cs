@@ -12,6 +12,7 @@ internal static class DiskSpaceCleanupProbe
         if (scenario == "installer_baseline") return await InstallerBaselineAsync();
         if (scenario == "graphics") return await FixedDirectoryAsync();
         if (scenario == "services") return VerifyServiceRestoration();
+        if (scenario == "disk_cleanup") return await DiskCleanupAsync();
         if (scenario == "drivers")
         {
             var packages = DriverStoreCleanup.Parse("Published Name: oem1.inf\nOriginal Name: gpu.inf\nProvider Name: Vendor\nClass Name: Display\nClass GUID: {4d36e968-e325-11ce-bfc1-08002be10318}\nClass Version: 2.0\nDriver Version: 01/01/2025 1.2.0.0\n\n发布名称: oem2.inf\n原始名称: gpu.inf\n提供商名称: Vendor\n类名: Display\n类 GUID: {4d36e968-e325-11ce-bfc1-08002be10318}\n驱动程序版本: 01/01/2026 1.10.0.0");
@@ -512,6 +513,188 @@ internal static class DiskSpaceCleanupProbe
             created.OfType<DeveloperCacheCleanupItem>().Count(item => item.Kind == kind) == 1),
             "every developer cache kind has exactly one row");
         return "PASS selection: settings roundtrip, defaults, restored checked/unchecked, first scan, rescan, manual choice, developer rows";
+    }
+
+    private static async Task<string> DiskCleanupAsync()
+    {
+        // 1. Live read-only pass (purge: false) over real Windows PreviousInstallationHandlers:
+        //    proves real COM interop with setupcln.dll / DATACLEN.DLL works on the system drive
+        //    without launching cleanmgr.exe or mutating HKLM VolumeCaches.
+        var cleanmgrBefore = System.Diagnostics.Process.GetProcessesByName("cleanmgr").Length;
+        var liveOk = await DiskCleanupTool.RunOnVolume(
+            DiskCleanupTool.PreviousInstallationHandlers,
+            DiskSpaceItemManager.SystemDriveRoot,
+            purge: false
+        );
+        var cleanmgrAfter = System.Diagnostics.Process.GetProcessesByName("cleanmgr").Length;
+        Require(liveOk, "real PreviousInstallationHandlers dry-run succeeds via COM");
+        Require(cleanmgrAfter == cleanmgrBefore, "no cleanmgr.exe process spawned");
+
+        // 2. Unknown handler returns false without error.
+        Require(
+            !await DiskCleanupTool.RunOnVolume(
+                ["JeekNonExistentHandler_Probe"],
+                DiskSpaceItemManager.SystemDriveRoot,
+                purge: false
+            ),
+            "unknown handler returns false"
+        );
+
+        // 3. IEmptyVolumeCache2 full purge flow.
+        var v2 = new FakeVolumeCache2 { SpaceUsed = 4096 };
+        Require(
+            DiskCleanupTool.RunHandlerInstance(v2, IntPtr.Zero, @"C:\", "FakeV2", purge: true, out var measured)
+                && measured == 4096
+                && v2.InitExCalled
+                && v2.GetSpaceCalled
+                && v2.PurgedBytes == 4096
+                && v2.DeactivateCalled,
+            "IEmptyVolumeCache2 initialize/scan/purge/deactivate"
+        );
+
+        // 4. S_FALSE skips scan, purge, and deactivate cleanly.
+        var v2Empty = new FakeVolumeCache2 { InitResult = 1, SpaceUsed = 1234 };
+        Require(
+            DiskCleanupTool.RunHandlerInstance(v2Empty, IntPtr.Zero, @"C:\", "FakeEmpty", purge: true, out var emptyBytes)
+                && emptyBytes == 0
+                && !v2Empty.GetSpaceCalled
+                && v2Empty.PurgedBytes == 0
+                && !v2Empty.DeactivateCalled,
+            "S_FALSE skips scan, purge, and deactivate"
+        );
+
+        // 5. Zero bytes skips purge but still deactivates.
+        var v2Zero = new FakeVolumeCache2 { SpaceUsed = 0 };
+        Require(
+            DiskCleanupTool.RunHandlerInstance(v2Zero, IntPtr.Zero, @"C:\", "FakeZero", purge: true, out _)
+                && v2Zero.GetSpaceCalled
+                && v2Zero.PurgedBytes == 0
+                && v2Zero.DeactivateCalled,
+            "zero reclaimable bytes skips purge"
+        );
+
+        // 6. IEmptyVolumeCache (v1) fallback.
+        var v1 = new FakeVolumeCache1 { SpaceUsed = 2048 };
+        Require(
+            DiskCleanupTool.RunHandlerInstance(v1, IntPtr.Zero, @"C:\", "FakeV1", purge: true, out var v1Bytes)
+                && v1Bytes == 2048
+                && v1.InitCalled
+                && v1.PurgedBytes == 2048
+                && v1.DeactivateCalled,
+            "IEmptyVolumeCache v1 fallback"
+        );
+
+        // 7. Cooperative cancellation via callback E_ABORT still deactivates and throws OperationCanceledException.
+        using var cts = new CancellationTokenSource();
+        var v2Cancel = new FakeVolumeCache2
+        {
+            SpaceUsed = 8192,
+            OnPurgeCallback = cb =>
+            {
+                cts.Cancel();
+                return cb?.PurgeProgress(1024, 8192, 0, "cancelling") ?? 0;
+            },
+        };
+        var cancelled = false;
+        try
+        {
+            DiskCleanupTool.RunHandlerInstance(v2Cancel, IntPtr.Zero, @"C:\", "FakeCancel", purge: true, out _, cts.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            cancelled = true;
+        }
+        Require(cancelled && v2Cancel.DeactivateCalled, "cancellation via callback E_ABORT throws and deactivates");
+
+        // 8. Purge failure returns false and still deactivates.
+        var v2Fail = new FakeVolumeCache2 { SpaceUsed = 512, PurgeResult = unchecked((int)0x80004005) };
+        Require(
+            !DiskCleanupTool.RunHandlerInstance(v2Fail, IntPtr.Zero, @"C:\", "FakeFail", purge: true, out _)
+                && v2Fail.DeactivateCalled,
+            "purge error returns false and deactivates"
+        );
+
+        return "PASS disk_cleanup: live COM dry-run (no cleanmgr.exe), unknown handler, v2 purge, S_FALSE, zero bytes, v1 fallback, E_ABORT cancel, failure handling";
+    }
+
+    private sealed class FakeVolumeCache2 : DiskCleanupTool.IEmptyVolumeCache2
+    {
+        public int InitResult { get; set; }
+        public ulong SpaceUsed { get; set; }
+        public int PurgeResult { get; set; }
+        public Func<DiskCleanupTool.IEmptyVolumeCacheCallBack?, int>? OnPurgeCallback { get; set; }
+        public bool InitExCalled { get; private set; }
+        public bool GetSpaceCalled { get; private set; }
+        public ulong PurgedBytes { get; private set; }
+        public bool DeactivateCalled { get; private set; }
+
+        public int Initialize(IntPtr hkRegKey, string pcwszVolume, ref IntPtr ppwszDisplayName, ref IntPtr ppwszDescription, ref uint pdwFlags) =>
+            throw new NotSupportedException("Expected InitializeEx on IEmptyVolumeCache2");
+
+        public int InitializeEx(IntPtr hkRegKey, string pcwszVolume, string pcwszKeyName, ref IntPtr ppwszDisplayName, ref IntPtr ppwszDescription, ref IntPtr ppwszBtnText, ref uint pdwFlags)
+        {
+            InitExCalled = true;
+            return InitResult;
+        }
+
+        public int GetSpaceUsed(out ulong pdwlSpaceUsed, DiskCleanupTool.IEmptyVolumeCacheCallBack? picb)
+        {
+            GetSpaceCalled = true;
+            pdwlSpaceUsed = SpaceUsed;
+            return picb?.ScanProgress(SpaceUsed, 1, null) ?? 0;
+        }
+
+        public int Purge(ulong dwlSpaceToFree, DiskCleanupTool.IEmptyVolumeCacheCallBack? picb)
+        {
+            PurgedBytes = dwlSpaceToFree;
+            if (OnPurgeCallback is not null)
+                return OnPurgeCallback(picb);
+            return PurgeResult;
+        }
+
+        public int ShowProperties(IntPtr hwnd) => 0;
+
+        public int Deactivate(out uint pdwFlags)
+        {
+            DeactivateCalled = true;
+            pdwFlags = 0;
+            return 0;
+        }
+    }
+
+    private sealed class FakeVolumeCache1 : DiskCleanupTool.IEmptyVolumeCache
+    {
+        public ulong SpaceUsed { get; set; }
+        public bool InitCalled { get; private set; }
+        public ulong PurgedBytes { get; private set; }
+        public bool DeactivateCalled { get; private set; }
+
+        public int Initialize(IntPtr hkRegKey, string pcwszVolume, ref IntPtr ppwszDisplayName, ref IntPtr ppwszDescription, ref uint pdwFlags)
+        {
+            InitCalled = true;
+            return 0;
+        }
+
+        public int GetSpaceUsed(out ulong pdwlSpaceUsed, DiskCleanupTool.IEmptyVolumeCacheCallBack? picb)
+        {
+            pdwlSpaceUsed = SpaceUsed;
+            return picb?.ScanProgress(SpaceUsed, 1, null) ?? 0;
+        }
+
+        public int Purge(ulong dwlSpaceToFree, DiskCleanupTool.IEmptyVolumeCacheCallBack? picb)
+        {
+            PurgedBytes = dwlSpaceToFree;
+            return 0;
+        }
+
+        public int ShowProperties(IntPtr hwnd) => 0;
+
+        public int Deactivate(out uint pdwFlags)
+        {
+            DeactivateCalled = true;
+            pdwFlags = 0;
+            return 0;
+        }
     }
 
     private sealed class SelectionItem : DiskSpaceCleanupItem

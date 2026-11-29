@@ -28,7 +28,7 @@
 
 ## 系统访问层
 
-底层调用都在 `SystemAccess`：`FileSystemCleaner`（不跟随重解析点的测量与删除）、`RecycleBin`、`WindowsUpdateCache`、`DeliveryOptimizationCache`、`DiskCleanupTool`（用私有 StateFlags 配置驱动 cleanmgr）、`PagingFile`、`KnownFolders`、`CleanupCommand`（System32 下的控制台工具，按控制台代码页解码、非零退出即报错、可取消）、`DriverStoreCleanup`、`ShadowCopyStorage`、`WindowsServicingState`、`DeveloperCachePaths`、`NuGetCache`、`PnpmStore`、`WslStorage`、`DockerDiskStorage`。
+底层调用都在 `SystemAccess`：`FileSystemCleaner`（不跟随重解析点的测量与删除）、`RecycleBin`、`WindowsUpdateCache`、`DeliveryOptimizationCache`、`DiskCleanupTool`（直接通过 `IEmptyVolumeCache2` / `IEmptyVolumeCache` COM 接口只调用指定处理器、只扫系统盘，不拉起 cleanmgr 窗口也不改写 VolumeCaches 注册表）、`PagingFile`、`KnownFolders`、`CleanupCommand`（System32 下的控制台工具，按控制台代码页解码、非零退出即报错、可取消）、`DriverStoreCleanup`、`ShadowCopyStorage`、`WindowsServicingState`、`DeveloperCachePaths`、`NuGetCache`、`PnpmStore`、`WslStorage`、`DockerDiskStorage`。
 
 `KnownFolders.Redirect` 的注意事项：
 
