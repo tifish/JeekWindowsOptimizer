@@ -1911,6 +1911,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     public void Dispose()
     {
+        OperationQueue.Dispose();
         Localizer.LanguageChanged -= OnLanguageChanged;
         AppSettingsStore.RoamingSettingsReloaded -= OnRoamingSettingsReloaded;
         _autoUpdateCancellation.Cancel();

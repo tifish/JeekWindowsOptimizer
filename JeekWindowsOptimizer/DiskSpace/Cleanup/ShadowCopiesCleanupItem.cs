@@ -23,7 +23,7 @@ public sealed class ShadowCopiesCleanupItem : DiskSpaceCleanupItem
         var complete = true;
         foreach (var snapshot in candidates)
         {
-            cancellationToken.ThrowIfCancellationRequested();
+            await PauseGate.WaitCurrentIfPausedAsync(cancellationToken);
             // Revalidate each ID: another process may have removed the latest snapshot meanwhile.
             if (!ShadowCopyStorage.KeepNewest(ShadowCopyStorage.List()).Any(s => s.Id == snapshot.Id))
                 continue;

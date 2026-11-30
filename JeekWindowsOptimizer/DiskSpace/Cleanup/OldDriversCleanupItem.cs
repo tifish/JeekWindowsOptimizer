@@ -23,7 +23,7 @@ public sealed class OldDriversCleanupItem : DiskSpaceCleanupItem
         var complete = true;
         foreach (var package in candidates)
         {
-            cancellationToken.ThrowIfCancellationRequested();
+            await PauseGate.WaitCurrentIfPausedAsync(cancellationToken);
             try
             {
                 await CleanupCommand.Run("pnputil.exe", DriverStoreCleanup.DeleteArguments(package.Published), cancellationToken);

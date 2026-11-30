@@ -157,12 +157,15 @@ internal static class DebugMcpServer
             var task = await OnUiAsync(() => scenario switch
             {
                 "queue" => DiskSpaceOperationQueueProbe.RunAsync(RequireMainVm()),
+                "pause" => DiskSpaceOperationQueueProbe.RunPauseAsync(
+                    (Views.MainWindow)Desktop!.MainWindow!, RequireMainVm()),
                 "large_size" => DiskSpaceCleanupProbe.LargeSizeHighlightAsync(
                     (Views.MainWindow)Desktop!.MainWindow!, RequireMainVm()),
                 _ => DiskSpaceCleanupProbe.RunAsync(scenario),
             });
             return ToolText(await task);
         });
+        host.AddTool("disk_space_cleanup_control", DiskSpaceCleanupControlAsync);
         host.AddTool("startup_items", StartupItemsAsync);
         host.AddTool("startup_scan", StartupScanAsync);
         host.AddTool("startup_decide", StartupDecideAsync);
@@ -704,9 +707,9 @@ internal static class DebugMcpServer
         sb.AppendLine($"systemDriveUsage={vm.SystemDriveUsageText}");
         sb.AppendLine($"summary={vm.DiskSpaceSummaryText}");
         sb.AppendLine($"busy={vm.IsDiskSpaceBusy}");
-        sb.AppendLine($"queueRunning={vm.OperationQueue.IsRunning} queueCurrent={vm.OperationQueue.CurrentItem?.NameKey} queuePending={vm.OperationQueue.PendingCount} canQueue={vm.CanQueueDiskSpace}");
-        sb.AppendLine($"scanning={vm.IsDiskSpaceScanning} canScan={vm.CanScanDiskSpace} canClean={vm.CanCleanDiskSpace}");
-        sb.AppendLine($"scanCommandEnabled={vm.ScanDiskSpaceCommand.CanExecute(null)} cleanCommandEnabled={vm.CleanCheckedDiskSpaceItemsCommand.CanExecute(null)} moveCommandEnabled={vm.MoveCheckedDiskSpaceItemsCommand.CanExecute(null)}");
+        sb.AppendLine($"queueRunning={vm.OperationQueue.IsRunning} queuePaused={vm.OperationQueue.IsPaused} hasCleanupWork={vm.OperationQueue.HasCleanupWork} isCleaning={vm.IsDiskSpaceCleaning} queueCurrent={vm.OperationQueue.CurrentItem?.NameKey} queuePending={vm.OperationQueue.PendingCount} canQueue={vm.CanQueueDiskSpace}");
+        sb.AppendLine($"scanning={vm.IsDiskSpaceScanning} canScan={vm.CanScanDiskSpace} canClean={vm.CanCleanDiskSpace} progressVisible={vm.IsDiskSpaceProgressVisible}");
+        sb.AppendLine($"scanCommandEnabled={vm.ScanDiskSpaceCommand.CanExecute(null)} cleanCommandEnabled={vm.CleanCheckedDiskSpaceItemsCommand.CanExecute(null)} pauseCommandEnabled={vm.TogglePauseDiskSpaceCleanupCommand.CanExecute(null)} cancelCommandEnabled={vm.CancelDiskSpaceCleanupCommand.CanExecute(null)} moveCommandEnabled={vm.MoveCheckedDiskSpaceItemsCommand.CanExecute(null)}");
 
         for (var groupIndex = 0; groupIndex < vm.AllDiskSpaceGroups.Count; groupIndex++)
         {
@@ -724,7 +727,7 @@ internal static class DebugMcpServer
                     case DiskSpaceCleanupItem cleanup:
                         sb.Append($" checked={cleanup.IsChecked} slow={cleanup.IsSlow} upperBound={cleanup.IsReclaimableUpperBound}");
                         sb.Append($" freedBytesKnown={cleanup.IsFreedBytesKnown}");
-                        sb.Append($" queuePosition={cleanup.QueuePosition} canClean={vm.CleanDiskSpaceItemCommand.CanExecute(cleanup)}");
+                        sb.Append($" queuePosition={cleanup.QueuePosition} paused={cleanup.IsPaused} canClean={vm.CleanDiskSpaceItemCommand.CanExecute(cleanup)}");
                         if (cleanup.FreedBytes > 0)
                             sb.Append($" freed={cleanup.FreedBytes}");
                         break;
@@ -804,6 +807,24 @@ internal static class DebugMcpServer
         header.AppendLine(timedOut ? "TIMED OUT waiting for the cleanup; it keeps running." : $"freedBytes={freed}");
         return ToolText(header + text, timedOut);
     }
+
+    private static Task<JsonObject> DiskSpaceCleanupControlAsync(JsonObject args) => OnUiAsync(() =>
+    {
+        var vm = RequireMainVm();
+        vm.EnsureDiskSpaceItems();
+        var action = args["action"]?.GetValue<string>()?.Trim().ToLowerInvariant();
+        var applied = action switch
+        {
+            "pause" => vm.OperationQueue.Pause(),
+            "resume" => vm.OperationQueue.Resume(),
+            "toggle_pause" => vm.TogglePauseDiskSpaceCleanupCommand.CanExecute(null) && Invoke(() => vm.TogglePauseDiskSpaceCleanupCommand.Execute(null)),
+            "cancel" => vm.CancelDiskSpaceCleanupCommand.CanExecute(null) && Invoke(() => vm.CancelDiskSpaceCleanupCommand.Execute(null)),
+            _ => throw new ArgumentException("action must be one of: pause, resume, toggle_pause, cancel."),
+        };
+        return ToolText($"action={action}\napplied={applied}\n" + DescribeDiskSpaceItems(vm));
+
+        static bool Invoke(Action work) { work(); return true; }
+    });
 
     private static Task<JsonObject> DiskSpaceEnqueueAsync(JsonObject args) => OnUiAsync(() =>
     {

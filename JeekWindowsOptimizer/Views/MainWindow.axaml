@@ -442,6 +442,10 @@
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="VerticalAlignment" Value="Center" />
         </Style>
+        <Style Selector="Border.status-neutral">
+            <Setter Property="Background" Value="{DynamicResource NeutralBadgeBackgroundBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource NeutralBadgeBorderBrush}" />
+        </Style>
         <Style Selector="Border.status-success">
             <Setter Property="Background" Value="{DynamicResource SuccessTintBrush}" />
             <Setter Property="BorderBrush" Value="{DynamicResource SuccessBorderBrush}" />
@@ -453,10 +457,6 @@
         <Style Selector="Border.status-danger">
             <Setter Property="Background" Value="{DynamicResource DangerTintBrush}" />
             <Setter Property="BorderBrush" Value="{DynamicResource DangerBorderBrush}" />
-        </Style>
-        <Style Selector="Border.status-neutral">
-            <Setter Property="Background" Value="{DynamicResource NeutralBadgeBackgroundBrush}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource NeutralBadgeBorderBrush}" />
         </Style>
         <Style Selector="Border.status-accent">
             <Setter Property="Background" Value="{DynamicResource AccentTintBrush}" />
@@ -1454,10 +1454,34 @@
                     <!-- Disk Action Toolbar -->
                     <Grid Grid.Row="1" Margin="0,0,14,10" ColumnDefinitions="* Auto">
                         <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8">
-                            <Button Classes="cta-compact" Command="{Binding CleanCheckedDiskSpaceItemsCommand}">
+                            <Button
+                                x:Name="CleanCheckedDiskSpaceItemsButton"
+                                Classes="cta-compact"
+                                Command="{Binding CleanCheckedDiskSpaceItemsCommand}">
                                 <StackPanel Orientation="Horizontal" Spacing="6">
                                     <TextBlock Classes="glyph" FontSize="12.5" Text="&#xE74D;" />
                                     <TextBlock VerticalAlignment="Center" Text="{l:Localize CleanCheckedDiskSpaceItems}" />
+                                </StackPanel>
+                            </Button>
+                            <Button
+                                x:Name="PauseResumeDiskSpaceCleanupButton"
+                                Classes.group-toolbar="{Binding !IsDiskSpacePaused}"
+                                Classes.toolbar-tinted="{Binding IsDiskSpacePaused}"
+                                Command="{Binding TogglePauseDiskSpaceCleanupCommand}"
+                                IsVisible="{Binding CanPauseOrResumeDiskSpaceCleanup}">
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <TextBlock Classes="glyph" FontSize="12.5" Text="{Binding PauseResumeDiskSpaceCleanupGlyph}" />
+                                    <TextBlock VerticalAlignment="Center" Text="{Binding PauseResumeDiskSpaceCleanupText}" />
+                                </StackPanel>
+                            </Button>
+                            <Button
+                                x:Name="CancelDiskSpaceCleanupButton"
+                                Classes="group-toolbar"
+                                Command="{Binding CancelDiskSpaceCleanupCommand}"
+                                IsVisible="{Binding CanCancelDiskSpaceCleanup}">
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <TextBlock Classes="glyph" FontSize="12.5" Text="&#xE71A;" />
+                                    <TextBlock VerticalAlignment="Center" Text="{l:Localize DiskSpaceCancelCleanup}" />
                                 </StackPanel>
                             </Button>
                             <Button Classes="toolbar-tinted" Command="{Binding MoveCheckedDiskSpaceItemsCommand}">
@@ -1478,7 +1502,7 @@
                                 VerticalAlignment="Center"
                                 Classes="thin-bar"
                                 IsIndeterminate="True"
-                                IsVisible="{Binding IsDiskSpaceActive}" />
+                                IsVisible="{Binding IsDiskSpaceProgressVisible}" />
                         </StackPanel>
 
                         <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4">
@@ -1594,7 +1618,8 @@
                                                                     Classes="status-pill status-neutral"
                                                                     Classes.status-danger="{Binding IsFailed}"
                                                                     Classes.status-success="{Binding IsDone}"
-                                                                    Classes.status-accent="{Binding IsQueuedOrWorking}"
+                                                                    Classes.status-warning="{Binding IsPaused}"
+                                                                    Classes.status-accent="{Binding IsActivelyQueuedOrWorking}"
                                                                     IsVisible="{Binding HasStatusText}">
                                                                     <TextBlock
                                                                         FontSize="12"

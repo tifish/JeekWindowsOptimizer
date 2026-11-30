@@ -678,7 +678,17 @@ CleanDiskSpaceItem	Clean	清理
 DiskSpaceQueuedButton	Queued	排队中
 DiskSpaceQueuePosition	Queued (#{0})	排队中（第 {0} 项）
 DiskSpaceOperationQueueRunning	Running: {0} ({1} waiting)	正在执行：{0}（还有 {1} 项等待）
+DiskSpaceOperationQueuePausedItem	Paused: {0} ({1} waiting)	已暂停：{0}（还有 {1} 项等待）
+DiskSpaceOperationQueuePaused	Cleanup paused ({0} waiting)	已暂停清理（还有 {0} 项等待）
+DiskSpaceOperationQueueCancelled	Cleanup stopped: {0} completed, {1} cancelled. Freed about {2}.	已停止清理：完成 {0} 项，取消 {1} 项，已释放约 {2}。
 DiskSpaceOperationQueueCompleted	Queue finished: {0} succeeded, {1} failed. Freed about {2}.	队列执行完成：成功 {0} 项，失败 {1} 项，共释放约 {2}。
+DiskSpacePauseCleanup	Pause	暂停
+DiskSpaceResumeCleanup	Resume	继续
+DiskSpaceCancelCleanup	Stop	停止
+DiskSpacePaused	Paused	已暂停
+DiskSpacePausedButton	Paused	已暂停
+DiskSpaceCleanCancelledFreed	Cleanup cancelled (freed {0}).	清理已取消（已释放 {0}）。
+DiskSpaceCleanCancelledNone	Cleanup cancelled.	清理已取消。
 DiskSpaceQueuedSourceChanged	The source location changed while queued. Please rescan and confirm again.	等待期间源位置已发生变化，请重新扫描后再确认迁移。
 DiskSpaceQueuedTargetUnavailable	The selected destination drive is no longer available.	之前选择的目标磁盘已不可用。
 ShadowCopiesCleanupName	Older System Restore snapshots	旧的系统还原快照（卷影副本）

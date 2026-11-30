@@ -1,4 +1,7 @@
+using Avalonia.Controls;
+using Avalonia.Threading;
 using JeekTools;
+using JeekWindowsOptimizer.Views;
 
 namespace JeekWindowsOptimizer.Mcp;
 
@@ -76,6 +79,270 @@ internal static class DiskSpaceOperationQueueProbe
         {
             gate.TrySetResult();
             await Task.WhenAll(jobs).WaitAsync(TimeSpan.FromSeconds(15));
+        }
+    }
+
+    public static async Task<string> RunPauseAsync(MainWindow window, MainViewModel vm)
+    {
+        if (vm.IsDiskSpaceActive)
+            throw new InvalidOperationException("Wait until the current disk operation/scan finishes.");
+
+        vm.EnsureDiskSpaceItems();
+        var savedTab = vm.SelectedTabIndex;
+        var savedSearch = vm.SearchText;
+        var savedScannedOnce = vm.DiskSpaceScannedOnce;
+        var savedAllGroups = vm.AllDiskSpaceGroups.ToList();
+        var savedDisplayedGroups = vm.DiskSpaceGroups.ToList();
+
+        async Task Layout()
+        {
+            await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+            await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+        }
+
+        var tempDir = Path.Join(Path.GetTempPath(), "JeekCleanupPauseProbe-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempDir);
+
+        try
+        {
+            // 1. Verify "Clean checked" button enable/disable rules and re-click prevention.
+            var checkedItem = new SteppedCleanup("StepA", stepCount: 2) { IsChecked = true };
+            var secondChecked = new SteppedCleanup("StepB", stepCount: 1) { IsChecked = true };
+            var uncheckedItem = new SteppedCleanup("UncheckedC", stepCount: 1) { IsChecked = false };
+
+            vm.AllDiskSpaceGroups.Clear();
+            vm.AllDiskSpaceGroups.Add(new DiskSpaceGroup("DiskSpaceCleanup", [checkedItem, secondChecked, uncheckedItem]));
+            vm.DiskSpaceGroups.Replace([.. vm.AllDiskSpaceGroups]);
+            vm.DiskSpaceScannedOnce = true;
+            vm.SearchText = "";
+            vm.SelectedTabIndex = MainViewModel.DiskSpaceTabIndex;
+            vm.StatusMessage = "";
+            await Layout();
+
+            var cleanBtn = window.FindControl<Button>("CleanCheckedDiskSpaceItemsButton")
+                ?? throw new InvalidOperationException("Missing #CleanCheckedDiskSpaceItemsButton");
+            var pauseBtn = window.FindControl<Button>("PauseResumeDiskSpaceCleanupButton")
+                ?? throw new InvalidOperationException("Missing #PauseResumeDiskSpaceCleanupButton");
+            var cancelBtn = window.FindControl<Button>("CancelDiskSpaceCleanupButton")
+                ?? throw new InvalidOperationException("Missing #CancelDiskSpaceCleanupButton");
+
+            // Unchecking all items disables CleanChecked even when an unchecked item has reclaimable bytes.
+            checkedItem.IsChecked = false;
+            secondChecked.IsChecked = false;
+            vm.NotifyDiskSpaceTestSummaryRefresh();
+            await Layout();
+            Check(!vm.CleanCheckedDiskSpaceItemsCommand.CanExecute(null) && !cleanBtn.IsEffectivelyEnabled,
+                "Clean checked disabled when no checked items are cleanable");
+            Check(!pauseBtn.IsVisible && !cancelBtn.IsVisible, "pause/stop buttons hidden when idle");
+
+            checkedItem.IsChecked = true;
+            secondChecked.IsChecked = true;
+            // Recompute summary (synthetic items were added directly to AllDiskSpaceGroups).
+            vm.NotifyDiskSpaceTestSummaryRefresh();
+            await Layout();
+            Check(vm.CleanCheckedDiskSpaceItemsCommand.CanExecute(null) && cleanBtn.IsEffectivelyEnabled,
+                "Clean checked enabled when checked items are cleanable");
+
+            // 2. Mid-item pause and resume.
+            var batchTask = vm.CleanDiskSpaceItemsAsync([checkedItem, secondChecked], confirm: false);
+            await checkedItem.WaitForStepEnteredAsync(1);
+            await Layout();
+
+            Check(vm.IsDiskSpaceCleaning && !vm.CleanCheckedDiskSpaceItemsCommand.CanExecute(null)
+                && !cleanBtn.IsEffectivelyEnabled, "Clean checked disabled while cleanup is running");
+            Check(pauseBtn.IsVisible && cancelBtn.IsVisible && vm.IsDiskSpaceProgressVisible,
+                "pause/stop buttons and progress visible while cleaning");
+
+            // Checking another unchecked cleanable item mid-cleanup must NOT re-enable CleanChecked.
+            uncheckedItem.IsChecked = true;
+            vm.NotifyDiskSpaceTestSummaryRefresh();
+            await Layout();
+            Check(!vm.CleanCheckedDiskSpaceItemsCommand.CanExecute(null) && !cleanBtn.IsEffectivelyEnabled,
+                "Clean checked stays disabled during cleanup even if another item is checked");
+
+            // Pause mid-item!
+            vm.TogglePauseDiskSpaceCleanupCommand.Execute(null);
+            await Layout();
+            Check(vm.IsDiskSpacePaused && vm.OperationQueue.IsPaused && checkedItem.IsPaused,
+                "mid-item pause updates queue and current item");
+            Check(!vm.IsDiskSpaceProgressVisible, "progress indicator pauses/hides when paused");
+            Check(!vm.CleanCheckedDiskSpaceItemsCommand.CanExecute(null) && !cleanBtn.IsEffectivelyEnabled,
+                "Clean checked stays disabled while paused");
+            Check(vm.PauseResumeDiskSpaceCleanupGlyph == "\uE768", "pause button switches to Resume glyph");
+            Check(checkedItem.CleanButtonText != checkedItem.WorkingText, "paused row button reflects paused state");
+
+            // Release step 1 so the worker advances to the PauseGate between step 1 and step 2.
+            checkedItem.ReleaseStep(1);
+            // Step 2 must NOT start while paused.
+            await Task.Delay(150);
+            Check(!checkedItem.HasEnteredStep(2) && !secondChecked.HasEnteredStep(1),
+                "worker stays paused before next step and next item");
+
+            // Resume -> step 2 and secondChecked run to completion.
+            vm.TogglePauseDiskSpaceCleanupCommand.Execute(null);
+            await Layout();
+            Check(!vm.IsDiskSpacePaused && !checkedItem.IsPaused && vm.IsDiskSpaceProgressVisible,
+                "resume clears paused state and restores progress");
+            await checkedItem.WaitForStepEnteredAsync(2);
+            checkedItem.ReleaseStep(2);
+            await secondChecked.WaitForStepEnteredAsync(1);
+            secondChecked.ReleaseStep(1);
+            var freedBatch = await batchTask.WaitAsync(TimeSpan.FromSeconds(10));
+            await Layout();
+
+            Check(freedBatch == 200 && !vm.IsDiskSpaceCleaning && !vm.IsDiskSpacePaused
+                && !pauseBtn.IsVisible && !cancelBtn.IsVisible, "batch completes cleanly after pause/resume");
+            Check(vm.CleanCheckedDiskSpaceItemsCommand.CanExecute(null),
+                "Clean checked re-enables after completion because uncheckedItem is now checked and cleanable");
+
+            // 3. Between-item pause (when current item completes without hitting a mid-item pause).
+            var firstBetween = new SteppedCleanup("BetweenA", stepCount: 1) { SuppressPauseInside = true };
+            var secondBetween = new SteppedCleanup("BetweenB", stepCount: 1);
+            var betweenTask = vm.CleanDiskSpaceItemsAsync([firstBetween, secondBetween], confirm: false);
+            await firstBetween.WaitForStepEnteredAsync(1);
+            vm.TogglePauseDiskSpaceCleanupCommand.Execute(null);
+            firstBetween.ReleaseStep(1);
+            await Task.Delay(150);
+            Check(firstBetween.State == DiskSpaceItemState.Done && vm.OperationQueue.IsPaused
+                && vm.OperationQueue.CurrentItem is null && secondBetween.QueuePosition == 1
+                && !secondBetween.HasEnteredStep(1), "queue pauses cleanly between items");
+            vm.TogglePauseDiskSpaceCleanupCommand.Execute(null);
+            await secondBetween.WaitForStepEnteredAsync(1);
+            secondBetween.ReleaseStep(1);
+            await betweenTask.WaitAsync(TimeSpan.FromSeconds(10));
+            Check(secondBetween.State == DiskSpaceItemState.Done && !vm.OperationQueue.IsRunning,
+                "between-item resume finishes remaining items");
+
+            // 4. Cancel while paused mid-item (verifies FileSystemCleaner + partial freed + pending removal).
+            var file1 = Path.Join(tempDir, "a.tmp");
+            var file2 = Path.Join(tempDir, "b.tmp");
+            File.WriteAllBytes(file1, new byte[120]);
+            File.WriteAllBytes(file2, new byte[240]);
+            var cancelA = new SteppedCleanup("CancelA", stepCount: 2, partialDeleteFile: file1, remainingBytesAfterPartial: 240);
+            var cancelB = new SteppedCleanup("CancelB", stepCount: 1);
+            var cancelTask = vm.CleanDiskSpaceItemsAsync([cancelA, cancelB], confirm: false);
+            await cancelA.WaitForStepEnteredAsync(1);
+            vm.TogglePauseDiskSpaceCleanupCommand.Execute(null);
+            cancelA.ReleaseStep(1);
+            await Task.Delay(100);
+            Check(vm.IsDiskSpacePaused && cancelB.QueuePosition == 1, "paused before cancel");
+
+            vm.CancelDiskSpaceCleanupCommand.Execute(null);
+            var cancelFreed = await cancelTask.WaitAsync(TimeSpan.FromSeconds(10));
+            await Layout();
+            Check(!vm.IsDiskSpaceBusy && !vm.IsDiskSpacePaused && !vm.IsDiskSpaceCleaning,
+                "cancel drains queue to idle");
+            Check(cancelA.WasCancelled && cancelA.State == DiskSpaceItemState.Failed
+                && cancelA.FreedBytes == 120 && cancelA.SizeBytes == 240 && cancelFreed == 120,
+                "cancelled running item reports partial freed bytes and remaining size");
+            Check(!cancelB.HasEnteredStep(1) && cancelB.QueuePosition == 0 && cancelB.State == DiskSpaceItemState.Scanned,
+                "pending cleanup item removed cleanly without failing");
+            Check(vm.OperationQueue.WasCancelled && vm.OperationQueue.CancelledCount == 2,
+                "queue reports cancelled counts");
+
+            // 5. ServiceCacheCleanup waits before stopping services and never pauses while services are stopped.
+            using var svcGate = new PauseGate();
+            var stoppedServices = new List<string>();
+            var restartedServices = new List<string>();
+            svcGate.Pause();
+            var svcTask = Task.Run(() =>
+            {
+                using var _ = PauseGate.Enter(svcGate);
+                return ServiceCacheCleanup.WithServicesStopped(
+                    ["svc1"],
+                    CancellationToken.None,
+                    _ => true,
+                    name => { stoppedServices.Add(name); return new(name, ServiceStopOutcome.Stopped, [], null); },
+                    name => { restartedServices.Add(name); return true; },
+                    () =>
+                    {
+                        // Even if Pause is requested while service is stopped, WaitCurrentIfPaused is suppressed.
+                        svcGate.Pause();
+                        PauseGate.WaitCurrentIfPaused(CancellationToken.None);
+                        return 42L;
+                    });
+            });
+            await Task.Delay(100);
+            Check(stoppedServices.Count == 0, "ServiceCacheCleanup pauses before stopping services");
+            svcGate.Resume();
+            Check(await svcTask.WaitAsync(TimeSpan.FromSeconds(5)) == 42L
+                && stoppedServices.SequenceEqual(["svc1"]) && restartedServices.SequenceEqual(["svc1"]),
+                "ServiceCacheCleanup completes and restarts services without stalling while paused");
+
+            return "PASS pause: clean-checked disabled when empty/running/paused/re-checked, mid-item pause/resume, between-item pause/resume, cancel-while-paused with partial measurement & pending removal, ServiceCacheCleanup pause safety, and live toolbar button visibility";
+        }
+        finally
+        {
+            vm.OperationQueue.CancelCleanup();
+            vm.OperationQueue.Resume();
+            vm.AllDiskSpaceGroups.Clear();
+            vm.AllDiskSpaceGroups.AddRange(savedAllGroups);
+            vm.DiskSpaceGroups.Replace(savedDisplayedGroups);
+            vm.DiskSpaceScannedOnce = savedScannedOnce;
+            vm.SearchText = savedSearch;
+            vm.SelectedTabIndex = savedTab;
+            vm.NotifyDiskSpaceTestSummaryRefresh();
+            await Layout();
+            if (Directory.Exists(tempDir))
+                Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    private sealed class SteppedCleanup : DiskSpaceCleanupItem
+    {
+        private readonly string _name;
+        private readonly int _stepCount;
+        private readonly string? _partialDeleteFile;
+        private readonly long _remainingBytesAfterPartial;
+        private readonly TaskCompletionSource[] _entered;
+        private readonly TaskCompletionSource[] _gates;
+        private long _bytes;
+
+        public bool SuppressPauseInside { get; init; }
+        public string WorkingText => Jeek.Avalonia.Localization.Localizer.Get("DiskSpaceCleaning");
+        public override string NameKey => _name;
+        public override string DescriptionKey => "TempFilesCleanupDescription";
+
+        public SteppedCleanup(string name, int stepCount, string? partialDeleteFile = null, long remainingBytesAfterPartial = 0)
+        {
+            _name = name;
+            _stepCount = stepCount;
+            _partialDeleteFile = partialDeleteFile;
+            _remainingBytesAfterPartial = remainingBytesAfterPartial;
+            _bytes = partialDeleteFile is not null ? new FileInfo(partialDeleteFile).Length + remainingBytesAfterPartial : 100;
+            _entered = Enumerable.Range(0, stepCount)
+                .Select(_ => new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)).ToArray();
+            _gates = Enumerable.Range(0, stepCount)
+                .Select(_ => new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)).ToArray();
+            SizeBytes = _bytes;
+            State = DiskSpaceItemState.Scanned;
+        }
+
+        public Task WaitForStepEnteredAsync(int stepOneBased) =>
+            _entered[stepOneBased - 1].Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        public bool HasEnteredStep(int stepOneBased) => _entered[stepOneBased - 1].Task.IsCompleted;
+
+        public void ReleaseStep(int stepOneBased) => _gates[stepOneBased - 1].TrySetResult();
+
+        protected override Task<long> ScanCore(CancellationToken cancellationToken) => Task.FromResult(_bytes);
+
+        protected override async Task<bool> CleanCore(CancellationToken cancellationToken)
+        {
+            using var _ = SuppressPauseInside ? PauseGate.Suppress() : null;
+            for (var i = 0; i < _stepCount; i++)
+            {
+                await PauseGate.WaitCurrentIfPausedAsync(cancellationToken);
+                _entered[i].TrySetResult();
+                await _gates[i].Task.WaitAsync(TimeSpan.FromSeconds(10), cancellationToken);
+                if (i == 0 && _partialDeleteFile is not null)
+                {
+                    FileSystemCleaner.DeleteFile(_partialDeleteFile);
+                    _bytes = _remainingBytesAfterPartial;
+                }
+            }
+            _bytes = 0;
+            return true;
         }
     }
 

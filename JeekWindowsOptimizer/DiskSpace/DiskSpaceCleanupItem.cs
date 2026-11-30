@@ -17,7 +17,7 @@ public abstract partial class DiskSpaceCleanupItem : DiskSpaceItem
         _autoCheckApplied = false;
         PropertyChanged += (_, args) =>
         {
-            if (args.PropertyName is nameof(State) or nameof(QueuePosition))
+            if (args.PropertyName is nameof(State) or nameof(QueuePosition) or nameof(IsPaused))
                 OnPropertyChanged(nameof(CleanButtonText));
         };
     }
@@ -74,7 +74,10 @@ public abstract partial class DiskSpaceCleanupItem : DiskSpaceItem
     [ObservableProperty]
     public partial bool IsFreedBytesKnown { get; private set; }
 
+    public bool WasCancelled { get; private set; }
+
     public string CleanButtonText => Localizer.Get(QueuePosition > 0 ? "DiskSpaceQueuedButton"
+        : IsPaused ? "DiskSpacePausedButton"
         : State == DiskSpaceItemState.Working ? "DiskSpaceCleaning" : "CleanDiskSpaceItem");
 
     public virtual bool CanClean => true;
@@ -106,7 +109,10 @@ public abstract partial class DiskSpaceCleanupItem : DiskSpaceItem
     }
 
     /// <summary>Frees the space and returns the bytes actually reclaimed (measured by re-scan).</summary>
-    public async Task<long> CleanAsync(CancellationToken cancellationToken = default)
+    public async Task<long> CleanAsync(
+        CancellationToken cancellationToken = default,
+        PauseGate? pauseGate = null
+    )
     {
         if (IsBusy)
             return 0;
@@ -115,31 +121,42 @@ public abstract partial class DiskSpaceCleanupItem : DiskSpaceItem
         ErrorMessage = null;
         FreedBytes = 0;
         IsFreedBytesKnown = false;
+        WasCancelled = false;
 
         long? before = null;
+        var startedDeleting = false;
         var succeeded = false;
+        var cancelled = false;
         string? failure = null;
         try
         {
-            // Measure immediately before deleting; the last UI scan may be stale.
-            before = await Task.Run(() => ScanCore(cancellationToken), cancellationToken);
-            SizeBytes = before;
-            succeeded = await Task.Run(() => CleanCore(cancellationToken), cancellationToken);
+            if (pauseGate is not null)
+                await pauseGate.WaitIfPausedAsync(cancellationToken);
+            using (PauseGate.Enter(pauseGate))
+            {
+                // Measure immediately before deleting; the last UI scan may be stale.
+                before = await Task.Run(() => ScanCore(cancellationToken), cancellationToken);
+                SizeBytes = before;
+                if (pauseGate is not null)
+                    await pauseGate.WaitIfPausedAsync(cancellationToken);
+                startedDeleting = true;
+                succeeded = await Task.Run(() => CleanCore(cancellationToken), cancellationToken);
+            }
         }
         catch (OperationCanceledException)
         {
-            failure = Localizer.Get("DiskSpaceCleanCancelled");
+            cancelled = true;
         }
         catch (Exception ex)
         {
             failure = ex.Message;
         }
 
-        // Re-measure even after a failure: a run that stopped part way through still freed
-        // whatever it had already deleted, and the row must show what is actually left.
+        // Re-measure even after a failure or cancellation: a run that stopped part way through still
+        // freed whatever it had already deleted, and the row must show what is actually left.
         long? after = null;
         string? measurementFailure = null;
-        if (before is not null)
+        if (before is not null && startedDeleting)
         {
             try
             {
@@ -157,18 +174,34 @@ public abstract partial class DiskSpaceCleanupItem : DiskSpaceItem
             FreedBytes = Math.Max(0, start - remaining);
             IsFreedBytesKnown = true;
         }
-        else
+        else if (startedDeleting)
         {
             // Without both measurements the freed amount is unknown; never report it as zero.
             SizeBytes = null;
         }
+        else if (before is not null)
+        {
+            // Cancelled before deletion started: the pre-scan measurement is still accurate.
+            SizeBytes = before;
+            FreedBytes = 0;
+            IsFreedBytesKnown = true;
+        }
 
+        WasCancelled = cancelled;
         if (succeeded && measurementFailure is null)
         {
             State = DiskSpaceItemState.Done;
         }
         else
         {
+            if (cancelled)
+            {
+                failure = !IsFreedBytesKnown
+                    ? Localizer.Get("DiskSpaceCleanCancelled")
+                    : FreedBytes > 0
+                        ? string.Format(Localizer.Get("DiskSpaceCleanCancelledFreed"), ByteSize.Format(FreedBytes))
+                        : Localizer.Get("DiskSpaceCleanCancelledNone");
+            }
             ErrorMessage = failure ?? measurementFailure ?? ErrorMessage ?? Localizer.Get("DiskSpaceCleanIncomplete");
             State = DiskSpaceItemState.Failed;
         }
@@ -180,6 +213,8 @@ public abstract partial class DiskSpaceCleanupItem : DiskSpaceItem
     {
         if (QueuePosition > 0)
             return string.Format(Localizer.Get("DiskSpaceQueuePosition"), QueuePosition);
+        if (IsPaused)
+            return Localizer.Get("DiskSpacePaused");
         return State switch
         {
             DiskSpaceItemState.Working => Localizer.Get("DiskSpaceCleaning"),

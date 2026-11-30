@@ -34,6 +34,9 @@ internal static class ServiceCacheCleanup
         Func<string, bool> isRunning, Func<string, ServiceStopResult> stop, Func<string, bool> start,
         Func<long> clean)
     {
+        // Pause only before stopping system services so services are never left stopped during a user pause.
+        PauseGate.WaitCurrentIfPaused(token);
+        using var _ = PauseGate.Suppress();
         var restore = new Stack<string>();
         try
         {

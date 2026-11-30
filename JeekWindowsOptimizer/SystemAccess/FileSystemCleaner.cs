@@ -78,7 +78,7 @@ public static class FileSystemCleaner
                 var file in new DirectoryInfo(directoryPath).EnumerateFiles("*", RecursiveOptions)
             )
             {
-                cancellationToken.ThrowIfCancellationRequested();
+                PauseGate.WaitCurrentIfPaused(cancellationToken);
                 try
                 {
                     total += file.Length;
@@ -120,7 +120,7 @@ public static class FileSystemCleaner
                 )
             )
             {
-                cancellationToken.ThrowIfCancellationRequested();
+                PauseGate.WaitCurrentIfPaused(cancellationToken);
                 try
                 {
                     total += file.Length;
@@ -179,7 +179,7 @@ public static class FileSystemCleaner
                 )
             )
             {
-                cancellationToken.ThrowIfCancellationRequested();
+                PauseGate.WaitCurrentIfPaused(cancellationToken);
                 freed += entry switch
                 {
                     DirectoryInfo dir => DeleteDirectory(dir.FullName, cancellationToken),
@@ -261,7 +261,7 @@ public static class FileSystemCleaner
                 )
             )
             {
-                cancellationToken.ThrowIfCancellationRequested();
+                PauseGate.WaitCurrentIfPaused(cancellationToken);
                 freed += DeleteFile(file);
             }
         }

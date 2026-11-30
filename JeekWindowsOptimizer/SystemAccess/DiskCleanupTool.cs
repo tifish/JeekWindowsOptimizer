@@ -313,10 +313,25 @@ public static class DiskCleanupTool
     private sealed class ProgressCallback(CancellationToken cancellationToken) : IEmptyVolumeCacheCallBack
     {
         public int ScanProgress(ulong dwlSpaceUsed, uint dwFlags, string? pcwszStatus) =>
-            cancellationToken.IsCancellationRequested ? EAbort : SOk;
+            CheckProgress();
 
         public int PurgeProgress(ulong dwlSpaceFreed, ulong dwlSpaceToFree, uint dwFlags, string? pcwszStatus) =>
-            cancellationToken.IsCancellationRequested ? EAbort : SOk;
+            CheckProgress();
+
+        private int CheckProgress()
+        {
+            if (cancellationToken.IsCancellationRequested)
+                return EAbort;
+            try
+            {
+                PauseGate.WaitCurrentIfPaused(cancellationToken);
+            }
+            catch (OperationCanceledException)
+            {
+                return EAbort;
+            }
+            return cancellationToken.IsCancellationRequested ? EAbort : SOk;
+        }
     }
 
     [ComImport]

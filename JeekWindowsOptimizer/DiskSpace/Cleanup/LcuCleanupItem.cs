@@ -49,7 +49,7 @@ public sealed class LcuCleanupItem : FixedDirectoryCleanupItem
         if (!Directory.Exists(DirectoryPath)) return Task.FromResult(true);
         foreach (var entry in new DirectoryInfo(DirectoryPath).EnumerateFileSystemInfos())
         {
-            cancellationToken.ThrowIfCancellationRequested();
+            PauseGate.WaitCurrentIfPaused(cancellationToken);
             // Only servicing can start mid-cleanup. Re-testing timestamps here would both walk
             // the whole tree per entry and flag the directories this loop is emptying as changed.
             if (_busy()) throw new IOException(Localizer.Get("LcuServicingBusy"));

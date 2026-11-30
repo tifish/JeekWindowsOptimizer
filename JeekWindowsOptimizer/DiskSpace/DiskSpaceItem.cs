@@ -39,6 +39,7 @@ public abstract partial class DiskSpaceItem : ObservableObject
     [NotifyPropertyChangedFor(nameof(IsFailed))]
     [NotifyPropertyChangedFor(nameof(IsDone))]
     [NotifyPropertyChangedFor(nameof(IsQueuedOrWorking))]
+    [NotifyPropertyChangedFor(nameof(IsActivelyQueuedOrWorking))]
     [NotifyPropertyChangedFor(nameof(IsLargeSize))]
     public partial DiskSpaceItemState State { get; protected set; }
 
@@ -59,7 +60,14 @@ public abstract partial class DiskSpaceItem : ObservableObject
     [NotifyPropertyChangedFor(nameof(StatusText))]
     [NotifyPropertyChangedFor(nameof(HasStatusText))]
     [NotifyPropertyChangedFor(nameof(IsQueuedOrWorking))]
+    [NotifyPropertyChangedFor(nameof(IsActivelyQueuedOrWorking))]
     public partial int QueuePosition { get; internal set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(StatusText))]
+    [NotifyPropertyChangedFor(nameof(HasStatusText))]
+    [NotifyPropertyChangedFor(nameof(IsActivelyQueuedOrWorking))]
+    public partial bool IsPaused { get; internal set; }
 
     public bool IsBusy => QueuePosition > 0 || State is DiskSpaceItemState.Scanning or DiskSpaceItemState.Working;
     public bool HasNonZeroSize => SizeBytes is > 0;
@@ -67,6 +75,7 @@ public abstract partial class DiskSpaceItem : ObservableObject
     public bool IsFailed => State == DiskSpaceItemState.Failed;
     public bool IsDone => State == DiskSpaceItemState.Done;
     public bool IsQueuedOrWorking => QueuePosition > 0 || State is DiskSpaceItemState.Scanning or DiskSpaceItemState.Working;
+    public bool IsActivelyQueuedOrWorking => IsQueuedOrWorking && !IsPaused;
 
     internal void ReportOperationFailure(string message)
     {

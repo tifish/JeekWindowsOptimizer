@@ -21,6 +21,7 @@ public partial class MainViewModel
     private readonly Dictionary<string, bool> _diskSpaceGroupExpanded = new(StringComparer.Ordinal);
     private string? _selectedDiskSpaceNavKey;
     private bool _diskSpaceItemsCreated;
+    private bool _isConfirmingBatchCleanup;
     internal bool DiskSpaceScannedOnce { get; set; }
     private readonly Dictionary<string, bool> _pendingCleanupSelections = new(StringComparer.Ordinal);
 
@@ -46,24 +47,38 @@ public partial class MainViewModel
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsDiskSpaceActive))]
+    [NotifyPropertyChangedFor(nameof(IsDiskSpaceProgressVisible))]
     [NotifyPropertyChangedFor(nameof(IsAnyOperationActive))]
     [NotifyPropertyChangedFor(nameof(CanScanDiskSpace))]
     [NotifyPropertyChangedFor(nameof(CanCleanDiskSpace))]
+    [NotifyPropertyChangedFor(nameof(CanCleanCheckedDiskSpace))]
     [NotifyPropertyChangedFor(nameof(CanQueueDiskSpace))]
     [NotifyCanExecuteChangedFor(nameof(CleanDiskSpaceItemCommand))]
     [NotifyCanExecuteChangedFor(nameof(ScanDiskSpaceCommand))]
     [NotifyCanExecuteChangedFor(nameof(CleanCheckedDiskSpaceItemsCommand))]
+    [NotifyCanExecuteChangedFor(nameof(TogglePauseDiskSpaceCleanupCommand))]
+    [NotifyCanExecuteChangedFor(nameof(CancelDiskSpaceCleanupCommand))]
     [NotifyCanExecuteChangedFor(nameof(MoveCheckedDiskSpaceItemsCommand))]
     public partial bool IsDiskSpaceBusy { get; set; }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsDiskSpaceActive))]
+    [NotifyPropertyChangedFor(nameof(IsDiskSpaceProgressVisible))]
     [NotifyPropertyChangedFor(nameof(IsAnyOperationActive))]
     [NotifyPropertyChangedFor(nameof(CanScanDiskSpace))]
     [NotifyCanExecuteChangedFor(nameof(ScanDiskSpaceCommand))]
     public partial bool IsDiskSpaceScanning { get; private set; }
 
     public bool IsDiskSpaceActive => IsDiskSpaceBusy || IsDiskSpaceScanning;
+    public bool IsDiskSpaceCleaning => _isConfirmingBatchCleanup || OperationQueue.HasCleanupWork;
+    public bool IsDiskSpacePaused => OperationQueue.IsPaused;
+    public bool IsDiskSpaceProgressVisible => IsDiskSpaceScanning || (IsDiskSpaceBusy && !IsDiskSpacePaused);
+
+    public bool CanPauseOrResumeDiskSpaceCleanup => OperationQueue.CanPause || OperationQueue.CanResume;
+    public bool CanCancelDiskSpaceCleanup => OperationQueue.CanCancelCleanup;
+    public string PauseResumeDiskSpaceCleanupText =>
+        Localizer.Get(IsDiskSpacePaused ? "DiskSpaceResumeCleanup" : "DiskSpacePauseCleanup");
+    public string PauseResumeDiskSpaceCleanupGlyph => IsDiskSpacePaused ? "\uE768" : "\uE769";
 
     [ObservableProperty]
     public partial string DiskSpaceSummaryText { get; set; } = "";
@@ -83,7 +98,11 @@ public partial class MainViewModel
 
     public bool CanScanDiskSpace => !IsDiskSpaceActive;
 
-    public bool CanCleanDiskSpace => CanQueueDiskSpace;
+    public bool CanCleanDiskSpace => CanCleanCheckedDiskSpace;
+
+    public bool CanCleanCheckedDiskSpace => !IsDiskSpaceCleaning
+        && (!IsDiskSpaceBusy || OperationQueue.IsRunning)
+        && DiskSpaceCleanupItems.Any(item => item.IsChecked && CanCleanDiskSpaceItem(item));
 
     public bool CanQueueDiskSpace => (!IsDiskSpaceBusy || OperationQueue.IsRunning)
         && DiskSpaceCleanupItems.Any(CanCleanDiskSpaceItem);
@@ -270,18 +289,64 @@ public partial class MainViewModel
 
     private long CheckedRelocationBytes => CheckedRelocationItems.Sum(item => item.SizeBytes ?? 0);
 
-    [RelayCommand(CanExecute = nameof(CanQueueDiskSpace), AllowConcurrentExecutions = true)]
-    private Task CleanCheckedDiskSpaceItems() => CleanDiskSpaceItemsAsync(
-        DiskSpaceCleanupItems.Where(item => item.IsChecked).ToList(), confirm: true);
+    [RelayCommand(CanExecute = nameof(CanCleanCheckedDiskSpace))]
+    private async Task CleanCheckedDiskSpaceItems()
+    {
+        if (_isConfirmingBatchCleanup || OperationQueue.HasCleanupWork)
+            return;
+        _isConfirmingBatchCleanup = true;
+        UpdateDiskSpaceSummary();
+        try
+        {
+            await CleanDiskSpaceItemsAsync(
+                DiskSpaceCleanupItems.Where(item => item.IsChecked).ToList(),
+                confirm: true,
+                onConfirmedOrCancelled: () =>
+                {
+                    _isConfirmingBatchCleanup = false;
+                    UpdateDiskSpaceSummary();
+                }
+            );
+        }
+        finally
+        {
+            if (_isConfirmingBatchCleanup)
+            {
+                _isConfirmingBatchCleanup = false;
+                UpdateDiskSpaceSummary();
+            }
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanPauseOrResumeDiskSpaceCleanup))]
+    private void TogglePauseDiskSpaceCleanup()
+    {
+        if (OperationQueue.IsPaused)
+            OperationQueue.Resume();
+        else
+            OperationQueue.Pause();
+    }
+
+    [RelayCommand(CanExecute = nameof(CanCancelDiskSpaceCleanup))]
+    private void CancelDiskSpaceCleanup()
+    {
+        OperationQueue.CancelCleanup();
+    }
 
     [RelayCommand(CanExecute = nameof(CanCleanDiskSpaceItem), AllowConcurrentExecutions = true)]
     private Task CleanDiskSpaceItem(DiskSpaceCleanupItem? item) => item is null
         ? Task.CompletedTask : CleanDiskSpaceItemsAsync([item], confirm: true);
 
     /// <summary>Confirm once, enqueue in request order, and await only this request's items.</summary>
-    public async Task<long> CleanDiskSpaceItemsAsync(
+    public Task<long> CleanDiskSpaceItemsAsync(
         IReadOnlyList<DiskSpaceCleanupItem> items,
         bool confirm
+    ) => CleanDiskSpaceItemsAsync(items, confirm, onConfirmedOrCancelled: null);
+
+    private async Task<long> CleanDiskSpaceItemsAsync(
+        IReadOnlyList<DiskSpaceCleanupItem> items,
+        bool confirm,
+        Action? onConfirmedOrCancelled
     )
     {
         EnsureDiskSpaceItems();
@@ -307,20 +372,31 @@ public partial class MainViewModel
                 MsBox.Avalonia.Enums.Icon.Question
             );
             if (result != ButtonResult.Yes)
+            {
+                onConfirmedOrCancelled?.Invoke();
                 return 0;
+            }
         }
 
         // Another confirmation or a relocation may have completed while the dialog was open.
         if (IsDiskSpaceBusy && !OperationQueue.IsRunning)
+        {
+            onConfirmedOrCancelled?.Invoke();
             return 0;
+        }
         var completions = new List<Task<DiskSpaceOperationResult>>();
         foreach (var item in targets)
-            if (CanCleanDiskSpaceItem(item) && OperationQueue.Enqueue(item, async () =>
+            if (CanCleanDiskSpaceItem(item) && OperationQueue.Enqueue(item, async token =>
                 {
-                    var freed = await item.CleanAsync();
-                    return new(item.State == DiskSpaceItemState.Done, freed);
+                    var freed = await item.CleanAsync(token, OperationQueue.PauseGate);
+                    return new DiskSpaceOperationResult(
+                        item.State == DiskSpaceItemState.Done,
+                        freed,
+                        Cancelled: item.WasCancelled
+                    );
                 }) is { } completion)
                 completions.Add(completion);
+        onConfirmedOrCancelled?.Invoke();
         var results = await Task.WhenAll(completions);
         return results.Sum(result => result.FreedBytes);
     }
@@ -329,14 +405,34 @@ public partial class MainViewModel
     {
         IsDiskSpaceBusy = OperationQueue.IsRunning;
         if (OperationQueue.IsRunning)
-            StatusMessage = string.Format(Localizer.Get("DiskSpaceOperationQueueRunning"),
-                OperationQueue.CurrentItem?.Name ?? Localizer.Get("DiskSpaceQueuedButton"), OperationQueue.PendingCount);
+        {
+            if (OperationQueue.IsPaused)
+            {
+                StatusMessage = OperationQueue.CurrentItem is { } pausedItem
+                    ? string.Format(Localizer.Get("DiskSpaceOperationQueuePausedItem"),
+                        pausedItem.Name, OperationQueue.PendingCount)
+                    : string.Format(Localizer.Get("DiskSpaceOperationQueuePaused"),
+                        OperationQueue.PendingCount);
+            }
+            else
+            {
+                StatusMessage = string.Format(Localizer.Get("DiskSpaceOperationQueueRunning"),
+                    OperationQueue.CurrentItem?.Name ?? Localizer.Get("DiskSpaceQueuedButton"),
+                    OperationQueue.PendingCount);
+            }
+        }
         else
         {
             RefreshSystemDriveUsage();
-            StatusMessage = string.Format(Localizer.Get("DiskSpaceOperationQueueCompleted"),
-                OperationQueue.CompletedCount - OperationQueue.FailedCount, OperationQueue.FailedCount,
-                ByteSize.Format(OperationQueue.FreedBytes));
+            StatusMessage = OperationQueue.WasCancelled
+                ? string.Format(Localizer.Get("DiskSpaceOperationQueueCancelled"),
+                    OperationQueue.CompletedCount - OperationQueue.FailedCount,
+                    OperationQueue.CancelledCount,
+                    ByteSize.Format(OperationQueue.FreedBytes))
+                : string.Format(Localizer.Get("DiskSpaceOperationQueueCompleted"),
+                    OperationQueue.CompletedCount - OperationQueue.FailedCount,
+                    OperationQueue.FailedCount,
+                    ByteSize.Format(OperationQueue.FreedBytes));
         }
         UpdateDiskSpaceSummary();
         if (!OperationQueue.IsRunning && OperationQueue.RequiresReboot)
@@ -609,6 +705,8 @@ public partial class MainViewModel
         SystemDriveUsedPercent = usage.UsedPercent;
     }
 
+    internal void NotifyDiskSpaceTestSummaryRefresh() => UpdateDiskSpaceSummary();
+
     private void UpdateDiskSpaceSummary()
     {
         // The reclaimable total lives in the summary card; the header stays short so the tab row fits on one line.
@@ -633,13 +731,23 @@ public partial class MainViewModel
             DiskSpaceSummaryText = summary;
         }
 
+        OnPropertyChanged(nameof(IsDiskSpaceCleaning));
+        OnPropertyChanged(nameof(IsDiskSpacePaused));
+        OnPropertyChanged(nameof(IsDiskSpaceProgressVisible));
+        OnPropertyChanged(nameof(CanPauseOrResumeDiskSpaceCleanup));
+        OnPropertyChanged(nameof(CanCancelDiskSpaceCleanup));
+        OnPropertyChanged(nameof(PauseResumeDiskSpaceCleanupText));
+        OnPropertyChanged(nameof(PauseResumeDiskSpaceCleanupGlyph));
         OnPropertyChanged(nameof(CanCleanDiskSpace));
+        OnPropertyChanged(nameof(CanCleanCheckedDiskSpace));
         OnPropertyChanged(nameof(CanQueueDiskSpace));
         OnPropertyChanged(nameof(CanQueueMoves));
         MoveDiskSpaceItemCommand.NotifyCanExecuteChanged();
         RestoreDiskSpaceItemDefaultCommand.NotifyCanExecuteChanged();
         CleanDiskSpaceItemCommand.NotifyCanExecuteChanged();
         CleanCheckedDiskSpaceItemsCommand.NotifyCanExecuteChanged();
+        TogglePauseDiskSpaceCleanupCommand.NotifyCanExecuteChanged();
+        CancelDiskSpaceCleanupCommand.NotifyCanExecuteChanged();
         MoveCheckedDiskSpaceItemsCommand.NotifyCanExecuteChanged();
     }
 
