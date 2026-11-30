@@ -129,6 +129,31 @@ public sealed class DiskSpaceOperationQueue : IDisposable
         return true;
     }
 
+    public async Task WaitForIdleAsync(TimeSpan timeout)
+    {
+        if (!IsRunning)
+            return;
+
+        var idle = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        void OnChanged()
+        {
+            if (!IsRunning)
+                idle.TrySetResult();
+        }
+
+        Changed += OnChanged;
+        try
+        {
+            if (!IsRunning)
+                return;
+            await Task.WhenAny(idle.Task, Task.Delay(timeout));
+        }
+        finally
+        {
+            Changed -= OnChanged;
+        }
+    }
+
     private void RenumberPending()
     {
         for (var i = 0; i < _pending.Count; i++)

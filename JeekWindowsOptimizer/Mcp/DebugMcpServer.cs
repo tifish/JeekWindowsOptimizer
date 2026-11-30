@@ -161,6 +161,8 @@ internal static class DebugMcpServer
                     (Views.MainWindow)Desktop!.MainWindow!, RequireMainVm()),
                 "progress" => DiskSpaceOperationQueueProbe.RunProgressAsync(
                     (Views.MainWindow)Desktop!.MainWindow!, RequireMainVm()),
+                "exit_guard" => DiskSpaceOperationQueueProbe.RunExitGuardAsync(
+                    Desktop!, (Views.MainWindow)Desktop!.MainWindow!, RequireMainVm()),
                 "large_size" => DiskSpaceCleanupProbe.LargeSizeHighlightAsync(
                     (Views.MainWindow)Desktop!.MainWindow!, RequireMainVm()),
                 _ => DiskSpaceCleanupProbe.RunAsync(scenario),

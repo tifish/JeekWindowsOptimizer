@@ -700,6 +700,14 @@ DiskSpaceCleaningElapsed	Cleaning… ({0})	正在清理…（已耗时 {0}）
 DiskSpaceVerifying	Verifying remaining space…	正在统计剩余空间…
 DiskSpaceCleanCancelledFreed	Cleanup cancelled (freed {0}).	清理已取消（已释放 {0}）。
 DiskSpaceCleanCancelledNone	Cleanup cancelled.	清理已取消。
+DiskSpaceExitConfirmTitle	Confirm exit	确认退出
+DiskSpaceExitCleaningConfirmMessage	Disk space cleanup is in progress ({0}). Exiting now will interrupt the cleanup.\n\nExit anyway?	正在清理磁盘空间（{0}）。现在退出将中断清理。\n\n确定要退出吗？
+DiskSpaceExitPausedConfirmMessage	Disk space cleanup is paused ({0} item(s) remaining). Exiting now will cancel the remaining cleanup.\n\nExit anyway?	磁盘空间清理已暂停（还有 {0} 项未完成）。现在退出将取消剩余清理。\n\n确定要退出吗？
+DiskSpaceExitOperationConfirmMessage	A disk space operation is in progress ({0}). Exiting now may interrupt it.\n\nExit anyway?	磁盘空间操作正在进行中（{0}）。现在退出可能导致操作中断。\n\n确定要退出吗？
+DiskSpaceExitStopAndClose	Stop and exit	停止并退出
+DiskSpaceExitKeepCleaning	Keep cleaning	继续清理
+DiskSpaceExitAnyway	Exit anyway	仍要退出
+DiskSpaceExitStay	Stay	留在此处
 DiskSpaceQueuedSourceChanged	The source location changed while queued. Please rescan and confirm again.	等待期间源位置已发生变化，请重新扫描后再确认迁移。
 DiskSpaceQueuedTargetUnavailable	The selected destination drive is no longer available.	之前选择的目标磁盘已不可用。
 ShadowCopiesCleanupName	Older System Restore snapshots	旧的系统还原快照（卷影副本）

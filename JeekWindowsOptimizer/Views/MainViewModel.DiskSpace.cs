@@ -359,6 +359,55 @@ public partial class MainViewModel
         OperationQueue.CancelCleanup();
     }
 
+    public bool ShouldConfirmExit(
+        out string title,
+        out string message,
+        out string confirmButton,
+        out string stayButton
+    )
+    {
+        if (!OperationQueue.IsRunning)
+        {
+            title = "";
+            message = "";
+            confirmButton = "";
+            stayButton = "";
+            return false;
+        }
+
+        title = Localizer.Get("DiskSpaceExitConfirmTitle");
+        if (OperationQueue.HasCleanupWork)
+        {
+            confirmButton = Localizer.Get("DiskSpaceExitStopAndClose");
+            stayButton = Localizer.Get("DiskSpaceExitKeepCleaning");
+            if (OperationQueue.IsPaused)
+            {
+                var remaining = (OperationQueue.CurrentItem is DiskSpaceCleanupItem ? 1 : 0) + OperationQueue.PendingCount;
+                message = string.Format(Localizer.Get("DiskSpaceExitPausedConfirmMessage"), remaining);
+            }
+            else
+            {
+                var currentName = OperationQueue.CurrentItem?.Name ?? Localizer.Get("DiskSpaceQueuedButton");
+                message = string.Format(Localizer.Get("DiskSpaceExitCleaningConfirmMessage"), currentName);
+            }
+            return true;
+        }
+
+        confirmButton = Localizer.Get("DiskSpaceExitAnyway");
+        stayButton = Localizer.Get("DiskSpaceExitStay");
+        var activeName = OperationQueue.CurrentItem?.Name ?? Localizer.Get("DiskSpaceQueuedButton");
+        message = string.Format(Localizer.Get("DiskSpaceExitOperationConfirmMessage"), activeName);
+        return true;
+    }
+
+    public async Task PrepareExitDuringDiskSpaceOperationAsync()
+    {
+        if (!OperationQueue.HasCleanupWork)
+            return;
+        OperationQueue.CancelCleanup();
+        await OperationQueue.WaitForIdleAsync(TimeSpan.FromSeconds(3));
+    }
+
     [RelayCommand(CanExecute = nameof(CanCleanDiskSpaceItem), AllowConcurrentExecutions = true)]
     private Task CleanDiskSpaceItem(DiskSpaceCleanupItem? item) => item is null
         ? Task.CompletedTask : CleanDiskSpaceItemsAsync([item], confirm: true);

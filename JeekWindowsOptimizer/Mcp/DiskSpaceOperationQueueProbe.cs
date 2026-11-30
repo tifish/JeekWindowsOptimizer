@@ -1,8 +1,11 @@
 using Avalonia.Controls;
+using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using Jeek.Avalonia.Localization;
 using JeekTools;
 using JeekWindowsOptimizer.Views;
+using MsBox.Avalonia.ViewModels;
 
 namespace JeekWindowsOptimizer.Mcp;
 
@@ -430,6 +433,93 @@ internal static class DiskSpaceOperationQueueProbe
             await Layout();
             if (Directory.Exists(tempDir))
                 Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    public static async Task<string> RunExitGuardAsync(
+        IClassicDesktopStyleApplicationLifetime desktop,
+        MainWindow window,
+        MainViewModel vm
+    )
+    {
+        if (vm.IsDiskSpaceActive)
+            throw new InvalidOperationException("Wait until the current disk operation/scan finishes.");
+
+        Check(!vm.ShouldConfirmExit(out _, out _, out _, out _), "no exit confirmation when idle");
+
+        var itemA = new SteppedCleanup("ExitA", stepCount: 2);
+        var itemB = new SteppedCleanup("ExitB", stepCount: 1);
+        var batchTask = vm.CleanDiskSpaceItemsAsync([itemA, itemB], confirm: false);
+        try
+        {
+            await itemA.WaitForStepEnteredAsync(1);
+            Check(vm.ShouldConfirmExit(out var runningTitle, out var runningMsg, out var stopBtn, out var stayBtn)
+                && runningTitle.Length > 0 && runningMsg.Contains(itemA.Name)
+                && stopBtn != stayBtn, "active cleanup requires exit confirmation");
+
+            // 1. Trigger a real MainWindow.Close() and click "Keep cleaning" on the real modal dialog.
+            var existingWindows = desktop.Windows.ToHashSet();
+            window.Close();
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+            var dialog = desktop.Windows.Single(w => !existingWindows.Contains(w) && w.DataContext is MsBoxCustomViewModel);
+            try
+            {
+                // Duplicate close while dialog is open must not open a second dialog.
+                window.Close();
+                await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+                var dialogs = desktop.Windows.Where(w => !existingWindows.Contains(w) && w.DataContext is MsBoxCustomViewModel).ToList();
+                Check(dialogs.Count == 1, "duplicate close does not stack exit confirmation dialogs");
+
+                var model = (MsBoxCustomViewModel)dialog.DataContext!;
+                Check(model.ContentMessage.Contains(itemA.Name), "exit dialog displays active item name");
+                model.ButtonClick(stayBtn);
+                await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+            }
+            finally
+            {
+                if (dialog.IsVisible)
+                    dialog.Close();
+            }
+
+            Check(window.IsVisible && vm.OperationQueue.IsRunning && !itemA.WasCancelled,
+                "choosing Keep cleaning leaves window open and cleanup running");
+
+            // 2. Pause cleanup and verify paused wording, then confirm exit -> cancels cleanup cleanly before closing.
+            vm.TogglePauseDiskSpaceCleanupCommand.Execute(null);
+            Check(vm.ShouldConfirmExit(out _, out var pausedMsg, out _, out _)
+                && pausedMsg.Contains('2'), "paused cleanup exit confirmation reports remaining items");
+
+            var closeRequested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var promptCount = 0;
+            window.ExitConfirmationOverride = (_, message, _, _) =>
+            {
+                promptCount++;
+                Check(message == pausedMsg, "paused exit prompt receives paused message");
+                return Task.FromResult(true);
+            };
+            window.CloseWindowOverride = () => closeRequested.TrySetResult();
+
+            window.Close();
+            await closeRequested.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            await batchTask.WaitAsync(TimeSpan.FromSeconds(10));
+
+            Check(promptCount == 1 && !vm.OperationQueue.IsRunning && !vm.OperationQueue.IsPaused
+                && vm.OperationQueue.WasCancelled && itemA.WasCancelled
+                && itemB.QueuePosition == 0 && !itemB.HasEnteredStep(1),
+                "confirming exit cancels paused/running cleanup cleanly before closing");
+
+            return "PASS exit_guard: idle skips prompt, real modal dialog on Close() cancels exit & blocks duplicate prompts, Keep cleaning continues cleanup, paused exit wording, and confirming exit cleanly cancels & drains cleanup before closing";
+        }
+        finally
+        {
+            window.ExitConfirmationOverride = null;
+            window.CloseWindowOverride = null;
+            vm.OperationQueue.CancelCleanup();
+            vm.OperationQueue.Resume();
+            itemA.ReleaseStep(1);
+            itemA.ReleaseStep(2);
+            itemB.ReleaseStep(1);
+            await batchTask.WaitAsync(TimeSpan.FromSeconds(10));
         }
     }
 

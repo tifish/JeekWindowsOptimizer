@@ -10,6 +10,8 @@ using Avalonia.VisualTree;
 using Jeek.Avalonia.Localization;
 using JeekTools;
 using Microsoft.Extensions.Logging;
+using MsBox.Avalonia;
+using MsBox.Avalonia.Dto;
 using ZLogger;
 
 namespace JeekWindowsOptimizer.Views;
@@ -19,6 +21,11 @@ public partial class MainWindow : Window
     private static readonly ILogger Log = LogManager.CreateLogger<MainViewModel>();
 
     private MainViewModel? _subscribedViewModel;
+    private bool _allowCloseWithoutPrompt;
+    private bool _isCloseConfirmationOpen;
+
+    internal Func<string, string, string, string, Task<bool>>? ExitConfirmationOverride { get; set; }
+    internal Action? CloseWindowOverride { get; set; }
 
     public MainWindow()
     {
@@ -95,6 +102,17 @@ public partial class MainWindow : Window
 
     private void OnClosing(object? sender, WindowClosingEventArgs e)
     {
+        if (!_allowCloseWithoutPrompt
+            && e.CloseReason is not (WindowCloseReason.OSShutdown or WindowCloseReason.ApplicationShutdown)
+            && DataContext is MainViewModel vm
+            && vm.ShouldConfirmExit(out var title, out var message, out var confirmButton, out var stayButton))
+        {
+            e.Cancel = true;
+            if (!_isCloseConfirmationOpen)
+                _ = ConfirmAndCloseAsync(vm, title, message, confirmButton, stayButton);
+            return;
+        }
+
         SaveUncheckedOptimizationItemsIfChanged();
         if (_subscribedViewModel is not null)
         {
@@ -103,6 +121,66 @@ public partial class MainWindow : Window
         }
         if (DataContext is IDisposable disposable)
             disposable.Dispose();
+    }
+
+    private async Task ConfirmAndCloseAsync(
+        MainViewModel vm,
+        string title,
+        string message,
+        string confirmButton,
+        string stayButton
+    )
+    {
+        _isCloseConfirmationOpen = true;
+        try
+        {
+            var confirmed = ExitConfirmationOverride is not null
+                ? await ExitConfirmationOverride(title, message, confirmButton, stayButton)
+                : await ShowExitConfirmationDialogAsync(title, message, confirmButton, stayButton);
+            if (!confirmed)
+                return;
+
+            await vm.PrepareExitDuringDiskSpaceOperationAsync();
+            if (CloseWindowOverride is not null)
+            {
+                CloseWindowOverride();
+                return;
+            }
+            _allowCloseWithoutPrompt = true;
+            Close();
+        }
+        catch (Exception ex)
+        {
+            Log.ZLogError(ex, $"Failed to confirm exit during active disk space operation");
+        }
+        finally
+        {
+            _isCloseConfirmationOpen = false;
+        }
+    }
+
+    internal async Task<bool> ShowExitConfirmationDialogAsync(
+        string title,
+        string message,
+        string confirmButton,
+        string stayButton
+    )
+    {
+        var box = MessageBoxManager.GetMessageBoxCustom(new MessageBoxCustomParams
+        {
+            ContentTitle = title,
+            ContentMessage = message,
+            ButtonDefinitions =
+            [
+                new() { Name = confirmButton },
+                new() { Name = stayButton, IsDefault = true, IsCancel = true },
+            ],
+            Icon = MsBox.Avalonia.Enums.Icon.Warning,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            FontFamily = Localizer.Get("DefaultFontName"),
+        });
+        var answer = await box.ShowWindowDialogAsync(this);
+        return answer == confirmButton;
     }
 
     private void GroupNavigation_OnPointerPressed(object? sender, PointerPressedEventArgs e)
