@@ -41,14 +41,16 @@ internal sealed class NuGetCache
     public async Task ClearAsync(string kind, string expectedPath, CancellationToken cancellationToken)
     {
         // Resolve again before mutation and pin it for the child process.
+        CleanupProgress.SetPreparingDetail("DiskSpacePreparingValidating");
         var path = await GetPathAsync(kind, cancellationToken);
         if (!string.Equals(path, expectedPath, StringComparison.OrdinalIgnoreCase))
             throw new IOException(Localizer.Get("NuGetCacheQueryFailed"));
         ValidatePath(expectedPath, cancellationToken);
+        CleanupProgress.BeginActiveCleaning();
         await RunAsync(kind, "--clear", cancellationToken, expectedPath);
     }
 
-    internal static void ValidatePath(string path, CancellationToken cancellationToken = default)
+    internal static long ValidateAndMeasurePath(string path, CancellationToken cancellationToken = default)
     {
         var full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
         var protectedPaths = new[] { Path.GetPathRoot(full)!, AppPaths.ProgramDir,
@@ -62,22 +64,36 @@ internal sealed class NuGetCache
             || !FileSystemCleaner.IsPlainDirectoryPath(full))
             throw new IOException(Localizer.Get("NuGetCacheUnsafePath"));
         if (!Directory.Exists(full))
-            return;
-        // The external tool owns deletion; do not give it a tree containing links.
+            return 0;
+        // Walk the tree once to reject links and (when measuring) sum file sizes together.
+        long total = 0;
         var pending = new Stack<string>();
         pending.Push(full);
         while (pending.TryPop(out var directory))
         {
             foreach (var entry in new DirectoryInfo(directory).EnumerateFileSystemInfos())
             {
-                cancellationToken.ThrowIfCancellationRequested();
+                PauseGate.WaitCurrentIfPaused(cancellationToken);
                 if ((entry.Attributes & FileAttributes.ReparsePoint) != 0)
                     throw new IOException(Localizer.Get("NuGetCacheUnsafePath"));
+                CleanupProgress.ReportPreparingItem("DiskSpacePreparingValidating");
                 if (entry is DirectoryInfo)
+                {
                     pending.Push(entry.FullName);
+                }
+                else if (entry is FileInfo file)
+                {
+                    var length = file.Length;
+                    total = checked(total + length);
+                    CleanupProgress.ReportMeasuredFile(length);
+                }
             }
         }
+        return total;
     }
+
+    internal static void ValidatePath(string path, CancellationToken cancellationToken = default) =>
+        _ = ValidateAndMeasurePath(path, cancellationToken);
 
     private async Task<string> RunAsync(string kind, string operation, CancellationToken cancellationToken,
         string? pinnedPath = null)

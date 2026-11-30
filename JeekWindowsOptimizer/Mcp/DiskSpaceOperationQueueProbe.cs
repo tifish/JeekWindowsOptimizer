@@ -404,7 +404,7 @@ internal static class DiskSpaceOperationQueueProbe
             elapsedItem.FinishGate.TrySetResult();
             await elapsedTask.WaitAsync(TimeSpan.FromSeconds(10));
 
-            // 4. DiskCleanupTool COM callback forwards dwlSpaceFreed/dwlSpaceToFree into CleanupProgress.
+            // 4. DiskCleanupTool COM callback forwards ScanProgress (Preparing) and PurgeProgress (Cleaning).
             var comSnapshots = new List<CleanupProgressSnapshot>();
             using (var comTracker = CleanupProgress.Begin(s => { lock (comSnapshots) comSnapshots.Add(s); }))
             {
@@ -414,10 +414,30 @@ internal static class DiskSpaceOperationQueueProbe
                     "COM handler progress run succeeds");
             }
             lock (comSnapshots)
-                Check(comSnapshots.Any(s => s.IsDeterminate && s.Percent >= 50 && s.TotalBytes == 8192),
+            {
+                Check(comSnapshots.Any(s => s.Phase == CleanupPhase.Preparing && s.ProcessedBytes == 8192),
+                    "DiskCleanupTool ScanProgress reports Preparing bytes");
+                Check(comSnapshots.Any(s => s.Phase == CleanupPhase.Cleaning && s.IsDeterminate && s.Percent >= 50 && s.TotalBytes == 8192),
                     "DiskCleanupTool PurgeProgress updates CleanupProgress determinately");
+            }
 
-            return "PASS progress: FileSystemCleaner byte progress, row & toolbar determinate ProgressBars, pause percentage freeze, step progress (2/4), indeterminate elapsed timer & pause hide, COM PurgeProgress forwarding, and post-clean reset";
+            // 5. NuGetCache.ValidateAndMeasurePath reports live Preparing item count and measures in one pass.
+            var validateDir = Path.Join(tempDir, "validate");
+            Directory.CreateDirectory(validateDir);
+            File.WriteAllBytes(Path.Join(validateDir, "f1.bin"), new byte[128]);
+            File.WriteAllBytes(Path.Join(validateDir, "f2.bin"), new byte[256]);
+            var prepSnapshots = new List<CleanupProgressSnapshot>();
+            using (var prepTracker = CleanupProgress.Begin(s => { lock (prepSnapshots) prepSnapshots.Add(s); }))
+            {
+                prepTracker.SetPhase(CleanupPhase.Cleaning, expectedTotalBytes: 384);
+                var measured = NuGetCache.ValidateAndMeasurePath(validateDir);
+                Check(measured == 384, "ValidateAndMeasurePath sums bytes in the same walk");
+            }
+            lock (prepSnapshots)
+                Check(prepSnapshots.Any(s => s.Phase == CleanupPhase.Preparing && s.DetailKey == "DiskSpacePreparingValidating" && s.FilesProcessed >= 1),
+                    "ValidateAndMeasurePath emits Preparing validation progress");
+
+            return "PASS progress: FileSystemCleaner byte progress, row & toolbar determinate ProgressBars, pause percentage freeze, step progress (2/4), indeterminate elapsed timer & pause hide, COM ScanProgress/PurgeProgress forwarding, single-pass validation Preparing progress, and post-clean reset";
         }
         finally
         {
@@ -636,7 +656,12 @@ internal static class DiskSpaceOperationQueueProbe
     {
         public int Initialize(IntPtr hkRegKey, string pcwszVolume, ref IntPtr ppwszDisplayName, ref IntPtr ppwszDescription, ref uint pdwFlags) => 0;
         public int InitializeEx(IntPtr hkRegKey, string pcwszVolume, string pcwszKeyName, ref IntPtr ppwszDisplayName, ref IntPtr ppwszDescription, ref IntPtr ppwszBtnText, ref uint pdwFlags) => 0;
-        public int GetSpaceUsed(out ulong pdwlSpaceUsed, DiskCleanupTool.IEmptyVolumeCacheCallBack? picb) { pdwlSpaceUsed = 8192; return 0; }
+        public int GetSpaceUsed(out ulong pdwlSpaceUsed, DiskCleanupTool.IEmptyVolumeCacheCallBack? picb)
+        {
+            pdwlSpaceUsed = 8192;
+            picb?.ScanProgress(8192, 0, null);
+            return 0;
+        }
         public int Purge(ulong dwlSpaceToFree, DiskCleanupTool.IEmptyVolumeCacheCallBack? picb)
         {
             picb?.PurgeProgress(4096, 8192, 0, null);

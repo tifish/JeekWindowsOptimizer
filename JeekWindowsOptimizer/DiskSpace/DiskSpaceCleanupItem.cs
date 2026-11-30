@@ -321,6 +321,7 @@ public abstract partial class DiskSpaceCleanupItem : DiskSpaceItem
                 : snapshot.ActiveElapsedSeconds >= 2
                     ? string.Format(Localizer.Get("DiskSpaceMeasuringElapsed"), FormatElapsed(snapshot.ActiveElapsedSeconds))
                     : Localizer.Get("DiskSpaceMeasuring"),
+            CleanupPhase.Preparing => FormatPreparingProgress(snapshot),
             CleanupPhase.Verifying => Localizer.Get("DiskSpaceVerifying"),
             _ => snapshot.TotalSteps > 0
                 ? string.Format(
@@ -342,6 +343,18 @@ public abstract partial class DiskSpaceCleanupItem : DiskSpaceItem
                             ? string.Format(Localizer.Get("DiskSpaceCleaningElapsed"), FormatElapsed(snapshot.ActiveElapsedSeconds))
                             : Localizer.Get("DiskSpaceCleaning"),
         };
+
+    private static string FormatPreparingProgress(CleanupProgressSnapshot snapshot)
+    {
+        var label = Localizer.Get(snapshot.DetailKey ?? "DiskSpacePreparing");
+        if (snapshot.FilesProcessed > 0)
+            return string.Format(Localizer.Get("DiskSpacePreparingItemsProgress"), label, snapshot.FilesProcessed);
+        if (snapshot.ProcessedBytes > 0)
+            return string.Format(Localizer.Get("DiskSpacePreparingBytesProgress"), label, ByteSize.Format(snapshot.ProcessedBytes));
+        if (snapshot.ActiveElapsedSeconds >= 1)
+            return string.Format(Localizer.Get("DiskSpacePreparingElapsed"), label, FormatElapsed(snapshot.ActiveElapsedSeconds));
+        return label;
+    }
 
     private static string FormatElapsed(int totalSeconds)
     {

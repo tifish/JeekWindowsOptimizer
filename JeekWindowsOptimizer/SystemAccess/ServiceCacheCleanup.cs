@@ -40,12 +40,18 @@ internal static class ServiceCacheCleanup
         var restore = new Stack<string>();
         try
         {
+            var stoppedAny = false;
             foreach (var name in services)
             {
                 token.ThrowIfCancellationRequested();
                 if (!isRunning(name))
                     continue;
 
+                if (!stoppedAny)
+                {
+                    stoppedAny = true;
+                    CleanupProgress.SetPreparingDetail("DiskSpacePreparingServices");
+                }
                 // A timeout can leave an accepted stop request pending.
                 restore.Push(name);
                 var result = stop(name);
@@ -55,6 +61,7 @@ internal static class ServiceCacheCleanup
                     throw new IOException($"Could not stop {name}: {result.Error ?? result.Outcome.ToString()}");
             }
             token.ThrowIfCancellationRequested();
+            CleanupProgress.BeginActiveCleaning();
             return clean();
         }
         finally

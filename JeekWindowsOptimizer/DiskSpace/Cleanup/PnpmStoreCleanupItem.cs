@@ -20,8 +20,7 @@ public sealed class PnpmStoreCleanupItem : DiskSpaceCleanupItem
     {
         StorePath = await _store.GetPathAsync(cancellationToken);
         if (StorePath is null || !DiskSpaceItemManager.IsOnSystemDrive(StorePath)) return 0;
-        PnpmStore.ValidateStore(StorePath, cancellationToken);
-        return FixedDirectoryCleanupItem.Measure(StorePath, cancellationToken);
+        return PnpmStore.ValidateAndMeasureStore(StorePath, cancellationToken);
     }
 
     protected override Task<long> MeasureRemainingCore(CancellationToken cancellationToken)
@@ -34,7 +33,7 @@ public sealed class PnpmStoreCleanupItem : DiskSpaceCleanupItem
     protected override async Task<bool> CleanCore(CancellationToken cancellationToken)
     {
         if (StorePath is null || !DiskSpaceItemManager.IsOnSystemDrive(StorePath)) return true;
-        PnpmStore.ValidateStore(StorePath, cancellationToken);
+        // _store.PruneAsync validates the store right before invoking pnpm prune; avoid walking twice.
         await _store.PruneAsync(StorePath, cancellationToken);
         // Referenced packages remaining after a successful prune are expected.
         return true;

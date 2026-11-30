@@ -55,14 +55,25 @@ public sealed class DeveloperCacheCleanupItem : DiskSpaceCleanupItem
         catch (IOException) { throw new IOException(Localizer.Get("DeveloperCacheUnsafePath")); }
     }
 
+    private long ValidateAndMeasure(string path, CancellationToken token)
+    {
+        try { return _paths.ValidateAndMeasure(path, token); }
+        catch (IOException) { throw new IOException(Localizer.Get("DeveloperCacheUnsafePath")); }
+    }
+
+    private void ValidateRootOnly(string path)
+    {
+        try { _paths.ValidateRoot(path); }
+        catch (IOException) { throw new IOException(Localizer.Get("DeveloperCacheUnsafePath")); }
+    }
+
     protected override Task<long> ScanCore(CancellationToken cancellationToken)
     {
         CachePaths = Resolve();
         long size = 0;
         foreach (var path in CachePaths)
         {
-            Validate(path, cancellationToken);
-            size = checked(size + FixedDirectoryCleanupItem.Measure(path, cancellationToken));
+            size = checked(size + ValidateAndMeasure(path, cancellationToken));
         }
         return Task.FromResult(size);
     }
@@ -71,14 +82,15 @@ public sealed class DeveloperCacheCleanupItem : DiskSpaceCleanupItem
     {
         if (!CachePaths.SequenceEqual(Resolve(), StringComparer.OrdinalIgnoreCase))
             throw new IOException(Localizer.Get("DeveloperCachePathChanged"));
-        // Validate every target before deleting anything.
+        // Validate every target once before deleting anything.
         foreach (var path in CachePaths) Validate(path, cancellationToken);
+        CleanupProgress.BeginActiveCleaning();
         var complete = true;
         foreach (var path in CachePaths)
         {
-            cancellationToken.ThrowIfCancellationRequested();
+            PauseGate.WaitCurrentIfPaused(cancellationToken);
             if (_busy()) throw new IOException(Localizer.Get("DeveloperCacheBusy"));
-            Validate(path, cancellationToken);
+            ValidateRootOnly(path);
             FileSystemCleaner.DeleteDirectoryContents(path, cancellationToken);
             complete &= !Directory.Exists(path) || !Directory.EnumerateFileSystemEntries(path).Any();
         }

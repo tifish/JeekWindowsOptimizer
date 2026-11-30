@@ -26,8 +26,7 @@ public sealed class NuGetCacheCleanupItem : DiskSpaceCleanupItem
         _path = await _cache.GetPathAsync(Kind, cancellationToken);
         if (_path is null || !IsOnSystemDrive(_path))
             return 0;
-        NuGetCache.ValidatePath(_path, cancellationToken);
-        return FileSystemCleaner.GetDirectorySize(_path, cancellationToken);
+        return NuGetCache.ValidateAndMeasurePath(_path, cancellationToken);
     }
 
     protected override Task<long> MeasureRemainingCore(CancellationToken cancellationToken)

@@ -19,6 +19,7 @@ public sealed class OldDriversCleanupItem : DiskSpaceCleanupItem
     {
         // Enumerate once at deletion time: re-enumerating per package spawns pnputil again for
         // every candidate, and PnPUtil supplies the final in-use guard for each deletion anyway.
+        CleanupProgress.SetPreparingDetail("DiskSpacePreparingDrivers");
         var candidates = await DriverStoreCleanup.Candidates(cancellationToken);
         var complete = true;
         var total = candidates.Count;

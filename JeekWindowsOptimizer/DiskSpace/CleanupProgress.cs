@@ -5,6 +5,7 @@ namespace JeekWindowsOptimizer;
 public enum CleanupPhase
 {
     Measuring,
+    Preparing,
     Cleaning,
     Verifying,
 }
@@ -18,7 +19,8 @@ public readonly record struct CleanupProgressSnapshot(
     int FilesProcessed,
     int CompletedSteps,
     int TotalSteps,
-    int ActiveElapsedSeconds
+    int ActiveElapsedSeconds,
+    string? DetailKey = null
 );
 
 /// <summary>
@@ -46,6 +48,18 @@ public static class CleanupProgress
     public static void ReportMeasuredFile(long fileLength) =>
         Ambient.Value?.ReportMeasuredFile(fileLength);
 
+    public static void SetPreparingDetail(string detailKey) =>
+        Ambient.Value?.SetPreparingDetail(detailKey);
+
+    public static void ReportPreparingItem(string? detailKey = null) =>
+        Ambient.Value?.ReportPreparingItem(detailKey);
+
+    public static void ReportPreparingBytes(long bytes, string? detailKey = null) =>
+        Ambient.Value?.ReportPreparingBytes(bytes, detailKey);
+
+    public static void BeginActiveCleaning() =>
+        Ambient.Value?.BeginActiveCleaning();
+
     public static void ReportBytesDelta(long processedDelta, long freedDelta, int filesDelta = 1) =>
         Ambient.Value?.ReportBytesDelta(processedDelta, freedDelta, filesDelta);
 
@@ -68,10 +82,13 @@ public sealed class CleanupProgressTracker : IDisposable
     private readonly Timer _elapsedTimer;
 
     private volatile int _phase = (int)CleanupPhase.Measuring;
+    private volatile string? _detailKey;
     private long _expectedTotalBytes;
     private long _externalTotalBytes;
     private long _processedBytes;
+    private long _preparingBytes;
     private int _filesProcessed;
+    private int _preparingItems;
     private int _completedSteps;
     private int _totalSteps;
     private int _activeElapsedSeconds;
@@ -98,10 +115,13 @@ public sealed class CleanupProgressTracker : IDisposable
             return;
 
         _phase = (int)phase;
+        _detailKey = null;
         Interlocked.Exchange(ref _expectedTotalBytes, Math.Max(0, expectedTotalBytes));
         Interlocked.Exchange(ref _externalTotalBytes, 0);
         Interlocked.Exchange(ref _processedBytes, 0);
+        Interlocked.Exchange(ref _preparingBytes, 0);
         Interlocked.Exchange(ref _filesProcessed, 0);
+        Interlocked.Exchange(ref _preparingItems, 0);
         Interlocked.Exchange(ref _completedSteps, 0);
         Interlocked.Exchange(ref _totalSteps, 0);
         Interlocked.Exchange(ref _activeElapsedSeconds, 0);
@@ -120,34 +140,105 @@ public sealed class CleanupProgressTracker : IDisposable
         Emit(force: false);
     }
 
-    public void ReportBytesDelta(long processedDelta, long freedDelta, int filesDelta = 1)
+    public void SetPreparingDetail(string detailKey)
     {
-        if (_disposed || _phase != (int)CleanupPhase.Cleaning)
+        if (_disposed || _phase is not ((int)CleanupPhase.Cleaning or (int)CleanupPhase.Preparing))
             return;
 
+        _phase = (int)CleanupPhase.Preparing;
+        _detailKey = detailKey;
+        Interlocked.Exchange(ref _preparingItems, 0);
+        Interlocked.Exchange(ref _preparingBytes, 0);
+        Emit(force: true);
+    }
+
+    public void ReportPreparingItem(string? detailKey = null)
+    {
+        if (_disposed || _phase is not ((int)CleanupPhase.Cleaning or (int)CleanupPhase.Preparing))
+            return;
+
+        var enteredPreparing = _phase != (int)CleanupPhase.Preparing;
+        if (enteredPreparing)
+        {
+            _phase = (int)CleanupPhase.Preparing;
+            Interlocked.Exchange(ref _preparingItems, 0);
+            Interlocked.Exchange(ref _preparingBytes, 0);
+        }
+        if (detailKey is not null)
+            _detailKey = detailKey;
+        Interlocked.Increment(ref _preparingItems);
+        Emit(force: enteredPreparing);
+    }
+
+    public void ReportPreparingBytes(long bytes, string? detailKey = null)
+    {
+        if (_disposed || _phase is not ((int)CleanupPhase.Cleaning or (int)CleanupPhase.Preparing))
+            return;
+
+        var enteredPreparing = _phase != (int)CleanupPhase.Preparing;
+        if (enteredPreparing)
+        {
+            _phase = (int)CleanupPhase.Preparing;
+            Interlocked.Exchange(ref _preparingItems, 0);
+        }
+        if (detailKey is not null)
+            _detailKey = detailKey;
+        Interlocked.Exchange(ref _preparingBytes, Math.Max(0, bytes));
+        Emit(force: enteredPreparing);
+    }
+
+    public void BeginActiveCleaning()
+    {
+        if (_disposed || _phase != (int)CleanupPhase.Preparing)
+            return;
+
+        _phase = (int)CleanupPhase.Cleaning;
+        _detailKey = null;
+        Emit(force: true);
+    }
+
+    public void ReportBytesDelta(long processedDelta, long freedDelta, int filesDelta = 1)
+    {
+        if (_disposed || _phase is not ((int)CleanupPhase.Cleaning or (int)CleanupPhase.Preparing))
+            return;
+
+        var transitioned = _phase == (int)CleanupPhase.Preparing;
+        if (transitioned)
+        {
+            _phase = (int)CleanupPhase.Cleaning;
+            _detailKey = null;
+        }
         Interlocked.Add(ref _processedBytes, Math.Max(0, processedDelta));
         Interlocked.Add(ref _filesProcessed, Math.Max(0, filesDelta));
         _hasByteProgress = true;
-        Emit(force: false);
+        Emit(force: transitioned);
     }
 
     public void SetByteProgress(long processedBytes, long totalBytes)
     {
-        if (_disposed || _phase != (int)CleanupPhase.Cleaning)
+        if (_disposed || _phase is not ((int)CleanupPhase.Cleaning or (int)CleanupPhase.Preparing))
             return;
 
+        var transitioned = _phase == (int)CleanupPhase.Preparing;
+        if (transitioned)
+        {
+            _phase = (int)CleanupPhase.Cleaning;
+            _detailKey = null;
+        }
         Interlocked.Exchange(ref _processedBytes, Math.Max(0, processedBytes));
         if (totalBytes > 0)
             Interlocked.Exchange(ref _externalTotalBytes, totalBytes);
         _hasByteProgress = true;
-        Emit(force: false);
+        Emit(force: transitioned);
     }
 
     public void SetStepProgress(int completedSteps, int totalSteps)
     {
-        if (_disposed || _phase != (int)CleanupPhase.Cleaning || totalSteps <= 0)
+        if (_disposed || _phase is not ((int)CleanupPhase.Cleaning or (int)CleanupPhase.Preparing) || totalSteps <= 0)
             return;
 
+        _phase = (int)CleanupPhase.Cleaning;
+        _detailKey = null;
         Interlocked.Exchange(ref _completedSteps, Math.Clamp(completedSteps, 0, totalSteps));
         Interlocked.Exchange(ref _totalSteps, totalSteps);
         _hasStepProgress = true;
@@ -190,11 +281,16 @@ public sealed class CleanupProgressTracker : IDisposable
     private CleanupProgressSnapshot BuildSnapshot()
     {
         var phase = (CleanupPhase)_phase;
-        var processedBytes = Interlocked.Read(ref _processedBytes);
+        var detailKey = _detailKey;
+        var processedBytes = phase == CleanupPhase.Preparing
+            ? Interlocked.Read(ref _preparingBytes)
+            : Interlocked.Read(ref _processedBytes);
         var expectedTotal = Interlocked.Read(ref _expectedTotalBytes);
         var externalTotal = Interlocked.Read(ref _externalTotalBytes);
         var totalBytes = Math.Max(expectedTotal, externalTotal);
-        var files = Volatile.Read(ref _filesProcessed);
+        var files = phase == CleanupPhase.Preparing
+            ? Volatile.Read(ref _preparingItems)
+            : Volatile.Read(ref _filesProcessed);
         var completedSteps = Volatile.Read(ref _completedSteps);
         var totalSteps = Volatile.Read(ref _totalSteps);
         var elapsed = Volatile.Read(ref _activeElapsedSeconds);
@@ -227,7 +323,8 @@ public sealed class CleanupProgressTracker : IDisposable
             files,
             completedSteps,
             totalSteps,
-            elapsed
+            elapsed,
+            detailKey
         );
     }
 

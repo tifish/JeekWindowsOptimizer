@@ -19,6 +19,7 @@ public sealed class ShadowCopiesCleanupItem : DiskSpaceCleanupItem
 
     protected override async Task<bool> CleanCore(CancellationToken cancellationToken)
     {
+        CleanupProgress.SetPreparingDetail("DiskSpacePreparingSnapshots");
         var candidates = ShadowCopyStorage.KeepNewest(ShadowCopyStorage.List());
         var complete = true;
         var total = candidates.Count;

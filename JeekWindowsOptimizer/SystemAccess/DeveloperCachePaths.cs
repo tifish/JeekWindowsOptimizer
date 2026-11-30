@@ -95,12 +95,15 @@ internal sealed class DeveloperCachePaths
             .Select(path => Path.Join(path, "ComponentModelCache")).ToArray();
     }
 
-    internal void Validate(string path, CancellationToken token)
+    internal long ValidateAndMeasure(string path, CancellationToken token)
     {
         ValidateRoot(path);
         // Direct directory deletion requires rejecting links throughout the tree.
-        NuGetCache.ValidatePath(path, token);
+        return NuGetCache.ValidateAndMeasurePath(path, token);
     }
+
+    internal void Validate(string path, CancellationToken token) =>
+        _ = ValidateAndMeasure(path, token);
 
     internal void ValidateRoot(string path)
     {

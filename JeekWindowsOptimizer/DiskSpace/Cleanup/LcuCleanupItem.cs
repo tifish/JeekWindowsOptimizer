@@ -25,8 +25,14 @@ public sealed class LcuCleanupItem : FixedDirectoryCleanupItem
         var boot = _boot();
         var options = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = false,
             AttributesToSkip = FileAttributes.ReparsePoint };
-        return new DirectoryInfo(DirectoryPath).EnumerateFileSystemInfos("*", options)
-            .Any(entry => entry.CreationTimeUtc >= boot || entry.LastWriteTimeUtc >= boot);
+        foreach (var entry in new DirectoryInfo(DirectoryPath).EnumerateFileSystemInfos("*", options))
+        {
+            PauseGate.WaitCurrentIfPaused(CancellationToken.None);
+            CleanupProgress.ReportPreparingItem("DiskSpacePreparingValidating");
+            if (entry.CreationTimeUtc >= boot || entry.LastWriteTimeUtc >= boot)
+                return true;
+        }
+        return false;
     }
 
     protected override async Task<long> ScanCore(CancellationToken cancellationToken)

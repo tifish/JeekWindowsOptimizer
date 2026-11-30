@@ -317,8 +317,13 @@ public static class DiskCleanupTool
 
     private sealed class ProgressCallback(CancellationToken cancellationToken, ulong priorFreedBytes) : IEmptyVolumeCacheCallBack
     {
-        public int ScanProgress(ulong dwlSpaceUsed, uint dwFlags, string? pcwszStatus) =>
-            CheckProgress();
+        public int ScanProgress(ulong dwlSpaceUsed, uint dwFlags, string? pcwszStatus)
+        {
+            var scanned = ClampToInt64(priorFreedBytes + dwlSpaceUsed);
+            if (scanned > 0)
+                CleanupProgress.ReportPreparingBytes(scanned, "DiskSpacePreparingScan");
+            return CheckProgress();
+        }
 
         public int PurgeProgress(ulong dwlSpaceFreed, ulong dwlSpaceToFree, uint dwFlags, string? pcwszStatus)
         {

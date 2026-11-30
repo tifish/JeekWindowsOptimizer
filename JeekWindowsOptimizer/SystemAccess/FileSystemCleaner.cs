@@ -173,11 +173,19 @@ public static class FileSystemCleaner
         if (!Directory.Exists(directoryPath) || !IsPlainDirectoryPath(directoryPath))
             return 0;
 
+        return DeleteDirectoryContentsValidated(new DirectoryInfo(directoryPath), cancellationToken);
+    }
+
+    private static long DeleteDirectoryContentsValidated(
+        DirectoryInfo directory,
+        CancellationToken cancellationToken
+    )
+    {
         long freed = 0;
         try
         {
             foreach (
-                var entry in new DirectoryInfo(directoryPath).EnumerateFileSystemInfos(
+                var entry in directory.EnumerateFileSystemInfos(
                     "*",
                     TopLevelOptions
                 )
@@ -186,7 +194,7 @@ public static class FileSystemCleaner
                 PauseGate.WaitCurrentIfPaused(cancellationToken);
                 freed += entry switch
                 {
-                    DirectoryInfo dir => DeleteDirectory(dir.FullName, cancellationToken),
+                    DirectoryInfo dir => DeleteDirectoryValidated(dir, cancellationToken),
                     FileInfo file => DeleteFile(file),
                     _ => 0,
                 };
@@ -199,6 +207,38 @@ public static class FileSystemCleaner
         catch
         {
             // Root became inaccessible.
+        }
+
+        return freed;
+    }
+
+    private static long DeleteDirectoryValidated(
+        DirectoryInfo directory,
+        CancellationToken cancellationToken
+    )
+    {
+        if ((directory.Attributes & FileAttributes.ReparsePoint) != 0)
+        {
+            // Remove the link itself, never its target.
+            try
+            {
+                directory.Delete(false);
+            }
+            catch
+            {
+                // Leave it.
+            }
+            return 0;
+        }
+
+        var freed = DeleteDirectoryContentsValidated(directory, cancellationToken);
+        try
+        {
+            directory.Delete(false);
+        }
+        catch
+        {
+            // Not empty (locked files) or in use; leave it.
         }
 
         return freed;

@@ -74,6 +74,7 @@ internal sealed class PnpmStore : IPnpmStore
 
     public async Task PruneAsync(string expectedPath, CancellationToken token)
     {
+        CleanupProgress.SetPreparingDetail("DiskSpacePreparingValidating");
         if (!string.Equals(expectedPath, await GetPathAsync(token), StringComparison.OrdinalIgnoreCase))
             throw new IOException(Localizer.Get("DeveloperCachePathChanged"));
         // store path includes pnpm's layout version, while --store-dir expects its parent.
@@ -83,6 +84,7 @@ internal sealed class PnpmStore : IPnpmStore
         if (!string.Equals(expectedPath, ParsePath(await RunAsync("path", storeRoot, token)), StringComparison.OrdinalIgnoreCase))
             throw new IOException(Localizer.Get("DeveloperCachePathChanged"));
         ValidateStore(expectedPath, token);
+        CleanupProgress.BeginActiveCleaning();
         // prune also clears metadata caches. Pin that side effect to an isolated directory,
         // so only the measured store is affected by this item (and by temporary-store probes).
         var metadata = Path.Join(Path.GetTempPath(), "JeekPnpmMetadata-" + Guid.NewGuid().ToString("N"));
@@ -91,12 +93,13 @@ internal sealed class PnpmStore : IPnpmStore
         finally { FileSystemCleaner.DeleteDirectory(metadata); }
     }
 
-    internal static void ValidateStore(string path, CancellationToken token)
+    internal static long ValidateAndMeasureStore(string path, CancellationToken token)
     {
         try
         {
             new DeveloperCachePaths().ValidateRoot(path);
-            if (!Directory.Exists(path)) return;
+            if (!Directory.Exists(path)) return 0;
+            long total = 0;
             var projects = Path.Join(path, "projects");
             var pending = new Stack<string>();
             pending.Push(path);
@@ -104,19 +107,33 @@ internal sealed class PnpmStore : IPnpmStore
             {
                 foreach (var entry in new DirectoryInfo(directory).EnumerateFileSystemInfos())
                 {
-                    token.ThrowIfCancellationRequested();
+                    PauseGate.WaitCurrentIfPaused(token);
                     if ((entry.Attributes & FileAttributes.ReparsePoint) != 0)
                     {
                         // pnpm itself manages project registration junctions. Do not follow or delete their targets.
                         if (string.Equals(directory, projects, StringComparison.OrdinalIgnoreCase)) continue;
                         throw new IOException("Unexpected link in pnpm store.");
                     }
-                    if (entry is DirectoryInfo) pending.Push(entry.FullName);
+                    CleanupProgress.ReportPreparingItem("DiskSpacePreparingValidating");
+                    if (entry is DirectoryInfo)
+                    {
+                        pending.Push(entry.FullName);
+                    }
+                    else if (entry is FileInfo file)
+                    {
+                        var length = file.Length;
+                        total = checked(total + length);
+                        CleanupProgress.ReportMeasuredFile(length);
+                    }
                 }
             }
+            return total;
         }
         catch (IOException) { throw new IOException(Localizer.Get("DeveloperCacheUnsafePath")); }
     }
+
+    internal static void ValidateStore(string path, CancellationToken token) =>
+        _ = ValidateAndMeasureStore(path, token);
 
     private async Task<string> RunAsync(string operation, string? storeRoot, CancellationToken token, string? metadataCache = null)
     {
