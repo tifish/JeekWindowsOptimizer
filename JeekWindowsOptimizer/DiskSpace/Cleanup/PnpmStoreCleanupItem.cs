@@ -24,6 +24,13 @@ public sealed class PnpmStoreCleanupItem : DiskSpaceCleanupItem
         return FixedDirectoryCleanupItem.Measure(StorePath, cancellationToken);
     }
 
+    protected override Task<long> MeasureRemainingCore(CancellationToken cancellationToken)
+    {
+        if (StorePath is null || !DiskSpaceItemManager.IsOnSystemDrive(StorePath))
+            return Task.FromResult(0L);
+        return Task.FromResult(FixedDirectoryCleanupItem.Measure(StorePath, cancellationToken));
+    }
+
     protected override async Task<bool> CleanCore(CancellationToken cancellationToken)
     {
         if (StorePath is null || !DiskSpaceItemManager.IsOnSystemDrive(StorePath)) return true;

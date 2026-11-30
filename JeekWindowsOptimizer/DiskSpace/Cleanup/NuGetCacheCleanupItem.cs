@@ -30,6 +30,13 @@ public sealed class NuGetCacheCleanupItem : DiskSpaceCleanupItem
         return FileSystemCleaner.GetDirectorySize(_path, cancellationToken);
     }
 
+    protected override Task<long> MeasureRemainingCore(CancellationToken cancellationToken)
+    {
+        if (_path is null || !IsOnSystemDrive(_path))
+            return Task.FromResult(0L);
+        return Task.FromResult(FileSystemCleaner.GetDirectorySize(_path, cancellationToken));
+    }
+
     private static bool IsOnSystemDrive(string path) => string.Equals(
         Path.GetPathRoot(path), DiskSpaceItemManager.SystemDriveRoot, StringComparison.OrdinalIgnoreCase);
 

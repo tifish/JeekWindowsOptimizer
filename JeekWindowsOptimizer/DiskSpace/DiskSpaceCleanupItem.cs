@@ -100,8 +100,23 @@ public abstract partial class DiskSpaceCleanupItem : DiskSpaceItem
 
     public bool WasCancelled { get; private set; }
 
+    /// <summary>
+    ///     Reuses the size measured by a recent <see cref="RefreshAsync" /> instead of walking the
+    ///     same directory tree a second time immediately before deleting it.
+    /// </summary>
+    public static readonly TimeSpan FreshScanMaxAge = TimeSpan.FromMinutes(5);
+
     private int _cleanRunId;
+    private long? _lastScannedTick;
     private CleanupProgressSnapshot? _lastProgressSnapshot;
+
+    internal Func<long> Clock { get; set; } = static () => Environment.TickCount64;
+
+    internal bool HasFreshScan =>
+        State == DiskSpaceItemState.Scanned
+        && SizeBytes is not null
+        && _lastScannedTick is { } tick
+        && Clock() - tick <= (long)FreshScanMaxAge.TotalMilliseconds;
 
     public string CleanButtonText => Localizer.Get(QueuePosition > 0 ? "DiskSpaceQueuedButton"
         : IsPaused ? "DiskSpacePausedButton"
@@ -124,7 +139,9 @@ public abstract partial class DiskSpaceCleanupItem : DiskSpaceItem
 
     protected override async Task RefreshCoreAsync(CancellationToken cancellationToken)
     {
+        _lastScannedTick = null;
         SizeBytes = await Task.Run(() => ScanCore(cancellationToken), cancellationToken);
+        _lastScannedTick = Clock();
 
         if (!_autoCheckApplied && AutoCheckAfterScan is { } shouldCheck)
         {
@@ -143,6 +160,10 @@ public abstract partial class DiskSpaceCleanupItem : DiskSpaceItem
     {
         if (IsBusy)
             return 0;
+
+        // Capture before flipping State to Working, which clears HasFreshScan.
+        var reusableBefore = HasFreshScan ? SizeBytes : null;
+        _lastScannedTick = null;
 
         State = DiskSpaceItemState.Working;
         ErrorMessage = null;
@@ -169,10 +190,17 @@ public abstract partial class DiskSpaceCleanupItem : DiskSpaceItem
                     await pauseGate.WaitIfPausedAsync(cancellationToken);
                 using (PauseGate.Enter(pauseGate))
                 {
-                    // Measure immediately before deleting; the last UI scan may be stale.
-                    tracker.SetPhase(CleanupPhase.Measuring);
-                    before = await Task.Run(() => ScanCore(cancellationToken), cancellationToken);
-                    SizeBytes = before;
+                    if (reusableBefore is { } cachedBefore)
+                    {
+                        before = cachedBefore;
+                    }
+                    else
+                    {
+                        // No fresh scan available; measure before deleting so FreedBytes stays accurate.
+                        tracker.SetPhase(CleanupPhase.Measuring);
+                        before = await Task.Run(() => ScanCore(cancellationToken), cancellationToken);
+                        SizeBytes = before;
+                    }
                     if (pauseGate is not null)
                         await pauseGate.WaitIfPausedAsync(cancellationToken);
                     startedDeleting = true;
@@ -196,7 +224,7 @@ public abstract partial class DiskSpaceCleanupItem : DiskSpaceItem
                 tracker.SetPhase(CleanupPhase.Verifying);
                 try
                 {
-                    after = await Task.Run(() => ScanCore(CancellationToken.None), CancellationToken.None);
+                    after = await Task.Run(() => MeasureRemainingCore(CancellationToken.None), CancellationToken.None);
                 }
                 catch (Exception ex)
                 {
@@ -353,6 +381,14 @@ public abstract partial class DiskSpaceCleanupItem : DiskSpaceItem
 
     /// <summary>Runs on a thread-pool thread. Returns reclaimable bytes.</summary>
     protected abstract Task<long> ScanCore(CancellationToken cancellationToken);
+
+    /// <summary>
+    ///     Runs on a thread-pool thread after <see cref="CleanCore" /> to measure remaining bytes.
+    ///     Defaults to <see cref="ScanCore" />; subclasses with expensive path discovery can measure
+    ///     the already-resolved directory directly.
+    /// </summary>
+    protected virtual Task<long> MeasureRemainingCore(CancellationToken cancellationToken) =>
+        ScanCore(cancellationToken);
 
     /// <summary>Runs on a thread-pool thread. Returns false when the cleanup did not complete.</summary>
     protected abstract Task<bool> CleanCore(CancellationToken cancellationToken);

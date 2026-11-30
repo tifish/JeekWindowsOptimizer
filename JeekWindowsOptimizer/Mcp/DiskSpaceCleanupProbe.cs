@@ -92,9 +92,20 @@ internal static class DiskSpaceCleanupProbe
         if (scenario != "accuracy")
             throw new ArgumentException("Unknown scenario: " + scenario);
 
-        var item = new MeasurementItem();
+        // Fresh scan from initialization is reused without a redundant pre-clean scan.
+        var clockMs = 1_000_000L;
+        var fresh = new MeasurementItem { Clock = () => clockMs };
+        await fresh.RefreshAsync();
+        Require(fresh.ScanCalls == 1 && fresh.SizeBytes == 1000, "initial scan recorded");
+        Require(await fresh.CleanAsync() == 960 && fresh.IsFreedBytesKnown && fresh.ScanCalls == 2,
+            "fresh scan skips redundant pre-clean measurement");
+
+        // Once the scan goes stale, CleanAsync re-measures before deleting.
+        var item = new MeasurementItem { Clock = () => clockMs };
         await item.RefreshAsync(); // Old UI estimate is deliberately different.
-        Require(await item.CleanAsync() == 60 && item.IsFreedBytesKnown, "fresh measurement");
+        clockMs += (long)DiskSpaceCleanupItem.FreshScanMaxAge.TotalMilliseconds + 1;
+        Require(await item.CleanAsync() == 60 && item.IsFreedBytesKnown && item.ScanCalls == 3,
+            "stale scan re-measures before cleaning");
         item.FailRescan = true;
         Require(await item.CleanAsync() == 0 && !item.IsFreedBytesKnown
             && item.SizeBytes is null && item.State == DiskSpaceItemState.Failed
@@ -114,7 +125,7 @@ internal static class DiskSpaceCleanupProbe
         item.PartialClean = false;
         Require(await item.CleanAsync() == 60 && item.State == DiskSpaceItemState.Done,
             "successful retry");
-        return "PASS accuracy: fresh measurement, rescan failure, stale result reset, cancellation, cleanup exception, partial cleanup, retry";
+        return "PASS accuracy: fresh scan reuse, stale scan re-measurement, rescan failure, stale result reset, cancellation, cleanup exception, partial cleanup, retry";
     }
 
     internal static void Require(bool condition, string name)
@@ -723,10 +734,12 @@ internal static class DiskSpaceCleanupProbe
         public bool CancelClean { get; set; }
         public bool FailClean { get; set; }
         public bool PartialClean { get; set; }
+        public int ScanCalls { get; private set; }
         private bool _afterClean;
 
         protected override Task<long> ScanCore(CancellationToken cancellationToken)
         {
+            ScanCalls++;
             if (State == DiskSpaceItemState.Scanning)
                 return Task.FromResult(1000L);
             if (_afterClean)
