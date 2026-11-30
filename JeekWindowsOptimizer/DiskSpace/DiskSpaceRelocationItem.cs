@@ -88,11 +88,20 @@ public abstract partial class DiskSpaceRelocationItem : DiskSpaceItem
     [ObservableProperty]
     public partial double ProgressPercent { get; protected set; }
 
+    private long _operationStartedTick;
+
     public bool IsProgressBarVisible => State == DiskSpaceItemState.Working;
     public bool IsProgressIndeterminate => !HasDeterminateProgress;
+    public string ActiveTargetPath { get; private set; } = "";
+    public bool IsRestoring { get; private set; }
+    internal long LiveTransferredBytes { get; private set; }
+    internal double ActiveElapsedSeconds =>
+        _operationStartedTick > 0 ? Math.Max(0, (Environment.TickCount64 - _operationStartedTick) / 1000.0) : 0;
 
-    protected void ReportProgress(string text, double? percent = null)
+    protected void ReportProgress(string text, double? percent = null, long? transferredBytes = null)
     {
+        if (transferredBytes is { } bytes)
+            LiveTransferredBytes = Math.Max(0, bytes);
         ProgressText = text;
         if (percent is { } value)
         {
@@ -236,6 +245,10 @@ public abstract partial class DiskSpaceRelocationItem : DiskSpaceItem
 
         // Only an operation that actually starts may rewrite the finished row's status text.
         _lastOperationWasRestore = isRestore;
+        IsRestoring = isRestore;
+        ActiveTargetPath = describeDestination();
+        _operationStartedTick = Environment.TickCount64;
+        LiveTransferredBytes = 0;
         State = DiskSpaceItemState.Working;
         ErrorMessage = null;
         ProgressText = "";
@@ -256,6 +269,10 @@ public abstract partial class DiskSpaceRelocationItem : DiskSpaceItem
             ProgressText = "";
             HasDeterminateProgress = false;
             ProgressPercent = 0;
+            ActiveTargetPath = "";
+            IsRestoring = false;
+            _operationStartedTick = 0;
+            LiveTransferredBytes = 0;
         }
 
         if (!result.Succeeded)

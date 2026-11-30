@@ -104,6 +104,8 @@ public abstract partial class DiskSpaceCleanupItem : DiskSpaceItem
     private bool _hasScannedResult;
     private CleanupProgressSnapshot? _lastProgressSnapshot;
 
+    internal CleanupProgressSnapshot? LastProgressSnapshot => _lastProgressSnapshot;
+
     internal bool HasScannedResult =>
         _hasScannedResult
         && SizeBytes is not null

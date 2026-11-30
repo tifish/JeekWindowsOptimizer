@@ -59,7 +59,7 @@ public sealed class DockerRelocationItem : DiskSpaceRelocationItem
     {
         var anchor = _anchor ?? throw new IOException(Localizer.Get("DockerMigrationMissing"));
         var source = CurrentLocation;
-        var progress = new Progress<DockerDiskStorage.ProgressUpdate>(update => ReportProgress(update.Text, update.Percent));
+        var progress = new Progress<DockerDiskStorage.ProgressUpdate>(update => ReportProgress(update.Text, update.Percent, update.TransferredBytes));
         try
         {
             await Task.Run(() => DockerDiskStorage.MoveAsync(anchor, source, target, restore,

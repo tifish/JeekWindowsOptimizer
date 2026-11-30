@@ -117,7 +117,8 @@ public sealed class WslRelocationItem : DiskSpaceRelocationItem
                     ByteSize.Format(expectedBytes),
                     (int)Math.Round(percent)
                 ),
-                percent
+                percent,
+                clamped
             );
         }
     }

@@ -689,6 +689,19 @@ DiskSpaceResumeCleanup	Resume	继续
 DiskSpaceCancelCleanup	Stop	停止
 DiskSpaceStopping	Stopping…	正在停止…
 DiskSpaceStoppingOperation	Stopping: {0}…	正在停止：{0}…
+DiskSpaceProgressScanningTitle	Scanning disk space	正在扫描磁盘空间
+DiskSpaceScanIndexingMft	Reading NTFS file index ($MFT)…	正在读取 NTFS 文件索引 ($MFT)…
+DiskSpaceScanItemsProgress	Measuring items ({0} / {1})…	正在检测各项占用（{0} / {1}）…
+DiskSpaceProgressCleaningTitle	Cleaning: {0}	正在清理：{0}
+DiskSpaceProgressMovingToTitle	Moving: {0} → {1}	正在迁移：{0} → {1}
+DiskSpaceProgressRestoringToTitle	Restoring: {0} → {1}	正在迁回：{0} → {1}
+DiskSpaceProgressPausedTitle	Paused: {0}	已暂停：{0}
+DiskSpaceProgressPausedIdleTitle	Cleanup paused	已暂停清理
+DiskSpaceProgressStoppingDetail	Waiting for the current task to stop safely…	正在等待当前任务安全结束…
+DiskSpaceProgressPendingSuffix	{0} queued	还有 {0} 项排队
+DiskSpaceProgressFreedStat	Freed {0}	已释放 {0}
+DiskSpaceProgressFilesStat	{0:N0} files	{0:N0} 个文件
+DiskSpaceProgressSpeedStat	{0}/s	{0}/s
 DiskSpacePaused	Paused	已暂停
 DiskSpacePausedProgress	Paused ({0}%)	已暂停（{0}%）
 DiskSpacePausedButton	Paused	已暂停

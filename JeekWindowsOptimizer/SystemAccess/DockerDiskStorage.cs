@@ -11,7 +11,7 @@ namespace JeekWindowsOptimizer;
 internal static class DockerDiskStorage
 {
     internal const string DiskName = "docker_data.vhdx";
-    internal readonly record struct ProgressUpdate(string Text, double? Percent);
+    internal readonly record struct ProgressUpdate(string Text, double? Percent, long? TransferredBytes = null);
 
     internal static string? Discover()
     {
@@ -207,7 +207,8 @@ internal static class DockerDiskStorage
                                 ByteSize.Format(total),
                                 copyPct
                             ),
-                            percent
+                            percent,
+                            copied
                         ));
                     }
                 }

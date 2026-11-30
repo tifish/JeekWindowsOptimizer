@@ -375,6 +375,16 @@ internal static class DiskSpaceOperationQueueProbe
                 ?? throw new InvalidOperationException("Missing #DiskSpaceToolbarProgressBar");
             var toolbarText = window.FindControl<TextBlock>("DiskSpaceToolbarProgressText")
                 ?? throw new InvalidOperationException("Missing #DiskSpaceToolbarProgressText");
+            var progressBanner = window.FindControl<Border>("DiskSpaceProgressBanner")
+                ?? throw new InvalidOperationException("Missing #DiskSpaceProgressBanner");
+            var progressTitleText = window.FindControl<TextBlock>("DiskSpaceProgressTitleText")
+                ?? throw new InvalidOperationException("Missing #DiskSpaceProgressTitleText");
+            var progressQueueBadgeText = window.FindControl<TextBlock>("DiskSpaceProgressQueueBadgeText")
+                ?? throw new InvalidOperationException("Missing #DiskSpaceProgressQueueBadgeText");
+            var progressStatsText = window.FindControl<TextBlock>("DiskSpaceProgressStatsText")
+                ?? throw new InvalidOperationException("Missing #DiskSpaceProgressStatsText");
+            var progressDetailText = window.FindControl<TextBlock>("DiskSpaceProgressDetailText")
+                ?? throw new InvalidOperationException("Missing #DiskSpaceProgressDetailText");
             var itemsControl = window.FindControl<ItemsControl>("DiskSpaceGroupsItemsControl")
                 ?? throw new InvalidOperationException("Missing #DiskSpaceGroupsItemsControl");
 
@@ -393,6 +403,12 @@ internal static class DiskSpaceOperationQueueProbe
             Check(vm.IsDiskSpaceProgressVisible && !toolbarBar.IsIndeterminate && toolbarBar.Value >= 20
                 && toolbarText.IsVisible && toolbarText.Text!.EndsWith('%'),
                 "toolbar shows determinate batch ProgressBar and percentage text");
+            Check(progressBanner.IsVisible
+                && progressTitleText.Text!.Contains(byteItem.Name)
+                && progressQueueBadgeText.Text == "1 / 2"
+                && progressStatsText.IsVisible && progressStatsText.Text!.Length > 0
+                && progressDetailText.IsVisible && progressDetailText.Text!.Contains('%'),
+                "progress banner displays current item title, batch badge, live stats, and detail");
             Check(byteItem.StatusText.Contains('%') && vm.StatusMessage.Contains('%'),
                 "row status pill and footer status bar both display live percentage");
 
@@ -486,8 +502,12 @@ internal static class DiskSpaceOperationQueueProbe
             Check(relocBar.IsVisible && !relocBar.IsIndeterminate && Math.Abs(relocBar.Value - 62) < 0.5
                 && !toolbarBar.IsIndeterminate && Math.Abs(toolbarBar.Value - 62) < 0.5
                 && toolbarText.IsVisible && toolbarText.Text == "62%"
+                && progressBanner.IsVisible
+                && progressTitleText.Text!.Contains(relocItem.Name)
+                && progressTitleText.Text!.Contains(relocItem.GetTargetPath(drive))
+                && progressDetailText.Text == "Copying… 62%"
                 && relocItem.StatusText == "Copying… 62%" && vm.StatusMessage.Contains("62%"),
-                "relocation determinate progress updates row ProgressBar, toolbar ProgressBar, and status text");
+                "relocation determinate progress updates row ProgressBar, top banner title/target/detail, toolbar ProgressBar, and status text");
 
             relocItem.SetProgress("Cleaning up source files…", null);
             await Layout();

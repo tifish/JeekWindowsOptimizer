@@ -23,6 +23,10 @@ public partial class MainViewModel
     private bool _diskSpaceItemsCreated;
     private bool _isConfirmingBatchCleanup;
     private DiskSpaceItem? _trackedQueueItem;
+    private bool _diskSpaceScanIndexingMft;
+    private int _diskSpaceScanCompleted;
+    private int _diskSpaceScanTotal;
+    private long _diskSpaceScanStartedTick;
     internal bool DiskSpaceScannedOnce { get; set; }
     private readonly Dictionary<string, bool> _pendingCleanupSelections = new(StringComparer.Ordinal);
 
@@ -74,12 +78,15 @@ public partial class MainViewModel
     public bool IsDiskSpaceCleaning => _isConfirmingBatchCleanup || OperationQueue.HasCleanupWork;
     public bool IsDiskSpacePaused => OperationQueue.IsPaused;
     public bool HasDeterminateDiskSpaceProgress =>
-        !IsDiskSpaceScanning
-        && OperationQueue.IsRunning
-        && (
-            OperationQueue.TotalSessionCount > 1
-            || OperationQueue.CurrentItem is DiskSpaceCleanupItem { HasDeterminateProgress: true }
-            || OperationQueue.CurrentItem is DiskSpaceRelocationItem { HasDeterminateProgress: true }
+        (IsDiskSpaceScanning && !_diskSpaceScanIndexingMft && _diskSpaceScanTotal > 0)
+        || (
+            !IsDiskSpaceScanning
+            && OperationQueue.IsRunning
+            && (
+                OperationQueue.TotalSessionCount > 1
+                || OperationQueue.CurrentItem is DiskSpaceCleanupItem { HasDeterminateProgress: true }
+                || OperationQueue.CurrentItem is DiskSpaceRelocationItem { HasDeterminateProgress: true }
+            )
         );
     public bool IsDiskSpaceProgressIndeterminate => !HasDeterminateDiskSpaceProgress;
     public double DiskSpaceProgressPercent
@@ -88,6 +95,8 @@ public partial class MainViewModel
         {
             if (!HasDeterminateDiskSpaceProgress)
                 return 0;
+            if (IsDiskSpaceScanning)
+                return Math.Clamp(_diskSpaceScanCompleted * 100.0 / Math.Max(1, _diskSpaceScanTotal), 0, 100);
             var total = Math.Max(1, OperationQueue.TotalSessionCount);
             var currentFraction = OperationQueue.CurrentItem switch
             {
@@ -103,6 +112,173 @@ public partial class MainViewModel
     public bool HasDiskSpaceProgressPercentText => DiskSpaceProgressPercentText.Length > 0;
     public bool IsDiskSpaceProgressVisible =>
         IsDiskSpaceScanning || (IsDiskSpaceBusy && (HasDeterminateDiskSpaceProgress || !IsDiskSpacePaused));
+
+    public string DiskSpaceProgressTitle
+    {
+        get
+        {
+            if (IsDiskSpaceScanning)
+                return Localizer.Get("DiskSpaceProgressScanningTitle");
+            if (!OperationQueue.IsRunning)
+                return "";
+
+            var current = OperationQueue.CurrentItem;
+            if (OperationQueue.IsCancelling)
+                return string.Format(Localizer.Get("DiskSpaceStoppingOperation"), current?.Name ?? Localizer.Get("DiskSpaceQueuedButton"));
+            if (OperationQueue.IsPaused)
+                return current is not null
+                    ? string.Format(Localizer.Get("DiskSpaceProgressPausedTitle"), current.Name)
+                    : Localizer.Get("DiskSpaceProgressPausedIdleTitle");
+            if (current is DiskSpaceRelocationItem relocation)
+            {
+                if (relocation.ActiveTargetPath.Length > 0)
+                    return string.Format(
+                        Localizer.Get(relocation.IsRestoring ? "DiskSpaceProgressRestoringToTitle" : "DiskSpaceProgressMovingToTitle"),
+                        relocation.Name,
+                        relocation.ActiveTargetPath
+                    );
+                return string.Format(
+                    Localizer.Get(relocation.IsRestoring ? "DiskSpaceRestoringItem" : "DiskSpaceMovingItem"),
+                    relocation.Name
+                );
+            }
+            if (current is not null)
+                return string.Format(Localizer.Get("DiskSpaceProgressCleaningTitle"), current.Name);
+            return Localizer.Get("DiskSpaceQueuedButton");
+        }
+    }
+
+    public string DiskSpaceProgressQueueBadge
+    {
+        get
+        {
+            if (IsDiskSpaceScanning && _diskSpaceScanTotal > 0)
+                return $"{_diskSpaceScanCompleted} / {_diskSpaceScanTotal}";
+            if (OperationQueue.IsRunning && OperationQueue.TotalSessionCount > 1)
+            {
+                var currentIndex = Math.Min(OperationQueue.TotalSessionCount, OperationQueue.FinishedSessionCount + (OperationQueue.CurrentItem is not null ? 1 : 0));
+                return $"{currentIndex} / {OperationQueue.TotalSessionCount}";
+            }
+            return "";
+        }
+    }
+    public bool HasDiskSpaceProgressQueueBadge => DiskSpaceProgressQueueBadge.Length > 0;
+
+    public string DiskSpaceProgressStatsText
+    {
+        get
+        {
+            var parts = new List<string>(4);
+            if (IsDiskSpaceScanning)
+            {
+                if (_diskSpaceScanStartedTick > 0)
+                {
+                    var elapsed = (Environment.TickCount64 - _diskSpaceScanStartedTick) / 1000.0;
+                    if (elapsed >= 1)
+                        parts.Add(FormatProgressElapsed(elapsed));
+                }
+                return string.Join(" · ", parts);
+            }
+
+            if (!OperationQueue.IsRunning)
+                return "";
+
+            var current = OperationQueue.CurrentItem;
+            if (current is DiskSpaceCleanupItem cleanup)
+            {
+                if (cleanup.LastProgressSnapshot is { } snap)
+                {
+                    var liveFreed = OperationQueue.FreedBytes + (snap.Phase == CleanupPhase.Cleaning ? Math.Max(0, snap.ProcessedBytes) : 0);
+                    if (liveFreed > 0)
+                        parts.Add(string.Format(Localizer.Get("DiskSpaceProgressFreedStat"), ByteSize.Format(liveFreed)));
+                    if (snap.FilesProcessed > 0)
+                        parts.Add(string.Format(Localizer.Get("DiskSpaceProgressFilesStat"), snap.FilesProcessed));
+                    if (snap is { Phase: CleanupPhase.Cleaning, ProcessedBytes: > 0, ActiveElapsedSeconds: >= 1 })
+                    {
+                        var speed = (long)(snap.ProcessedBytes / snap.ActiveElapsedSeconds);
+                        if (speed > 0)
+                            parts.Add(string.Format(Localizer.Get("DiskSpaceProgressSpeedStat"), ByteSize.Format(speed)));
+                    }
+                    if (snap.ActiveElapsedSeconds >= 1)
+                        parts.Add(FormatProgressElapsed(snap.ActiveElapsedSeconds));
+                }
+                else if (OperationQueue.FreedBytes > 0)
+                {
+                    parts.Add(string.Format(Localizer.Get("DiskSpaceProgressFreedStat"), ByteSize.Format(OperationQueue.FreedBytes)));
+                }
+            }
+            else if (current is DiskSpaceRelocationItem relocation)
+            {
+                if (OperationQueue.FreedBytes > 0)
+                    parts.Add(string.Format(Localizer.Get("DiskSpaceProgressFreedStat"), ByteSize.Format(OperationQueue.FreedBytes)));
+                var elapsed = relocation.ActiveElapsedSeconds;
+                if (relocation.LiveTransferredBytes > 0 && elapsed >= 1)
+                {
+                    var speed = (long)(relocation.LiveTransferredBytes / elapsed);
+                    if (speed > 0)
+                        parts.Add(string.Format(Localizer.Get("DiskSpaceProgressSpeedStat"), ByteSize.Format(speed)));
+                }
+                if (elapsed >= 1)
+                    parts.Add(FormatProgressElapsed(elapsed));
+            }
+            else if (OperationQueue.FreedBytes > 0)
+            {
+                parts.Add(string.Format(Localizer.Get("DiskSpaceProgressFreedStat"), ByteSize.Format(OperationQueue.FreedBytes)));
+            }
+
+            return string.Join(" · ", parts);
+        }
+    }
+    public bool HasDiskSpaceProgressStatsText => DiskSpaceProgressStatsText.Length > 0;
+
+    public string DiskSpaceProgressDetail
+    {
+        get
+        {
+            if (IsDiskSpaceScanning)
+            {
+                if (_diskSpaceScanIndexingMft)
+                    return Localizer.Get("DiskSpaceScanIndexingMft");
+                if (_diskSpaceScanTotal > 0)
+                    return string.Format(Localizer.Get("DiskSpaceScanItemsProgress"), _diskSpaceScanCompleted, _diskSpaceScanTotal);
+                return Localizer.Get("DiskSpaceScanningAll");
+            }
+
+            if (!OperationQueue.IsRunning)
+                return "";
+
+            var parts = new List<string>(2);
+            if (OperationQueue.IsCancelling)
+            {
+                parts.Add(Localizer.Get("DiskSpaceProgressStoppingDetail"));
+            }
+            else
+            {
+                var itemProgress = OperationQueue.CurrentItem switch
+                {
+                    DiskSpaceCleanupItem { ProgressText.Length: > 0 } cleanup => cleanup.ProgressText,
+                    DiskSpaceRelocationItem { ProgressText.Length: > 0 } relocation => relocation.ProgressText,
+                    DiskSpaceCleanupItem => Localizer.Get("DiskSpaceCleaning"),
+                    DiskSpaceRelocationItem => Localizer.Get("DiskSpaceMoving"),
+                    _ => "",
+                };
+                if (itemProgress.Length > 0)
+                    parts.Add(itemProgress);
+            }
+
+            if (OperationQueue.PendingCount > 0)
+                parts.Add(string.Format(Localizer.Get("DiskSpaceProgressPendingSuffix"), OperationQueue.PendingCount));
+
+            return string.Join(" · ", parts);
+        }
+    }
+    public bool HasDiskSpaceProgressDetail => DiskSpaceProgressDetail.Length > 0;
+
+    private static string FormatProgressElapsed(double seconds)
+    {
+        var span = TimeSpan.FromSeconds(Math.Max(0, (int)seconds));
+        return span.Hours > 0 ? $"{span.Hours}:{span.Minutes:D2}:{span.Seconds:D2}" : $"{span.Minutes}:{span.Seconds:D2}";
+    }
 
     public bool CanPauseOrResumeDiskSpaceCleanup => OperationQueue.CanPause || OperationQueue.CanResume;
     public bool CanCancelDiskSpaceCleanup => OperationQueue.CanCancelCleanup;
@@ -246,8 +422,13 @@ public partial class MainViewModel
 
     private async Task ScanDiskSpaceCoreAsync()
     {
+        _diskSpaceScanStartedTick = Environment.TickCount64;
+        _diskSpaceScanIndexingMft = true;
+        _diskSpaceScanCompleted = 0;
+        _diskSpaceScanTotal = 0;
         IsDiskSpaceScanning = true;
         DiskSpaceScannedOnce = true;
+        NotifyDiskSpaceProgressChanged();
         StatusMessage = Localizer.Get("DiskSpaceScanningAll");
         try
         {
@@ -275,8 +456,25 @@ public partial class MainViewModel
             using var mftScope = NtfsMftScanner.BeginScanScope();
             await Task.Run(() => mftScope.PreloadVolume(DiskSpaceItemManager.SystemDriveRoot));
 
+            var itemsToScan = DiskSpaceItems.ToList();
+            _diskSpaceScanIndexingMft = false;
+            _diskSpaceScanTotal = itemsToScan.Count;
+            _diskSpaceScanCompleted = 0;
+            NotifyDiskSpaceProgressChanged();
+
             // Items are independent and some take a while, so run them together.
-            await Task.WhenAll(DiskSpaceItems.Select(item => item.RefreshAsync()));
+            await Task.WhenAll(itemsToScan.Select(async item =>
+            {
+                try
+                {
+                    await item.RefreshAsync();
+                }
+                finally
+                {
+                    _diskSpaceScanCompleted++;
+                    NotifyDiskSpaceProgressChanged();
+                }
+            }));
         }
         catch (Exception ex)
         {
@@ -284,7 +482,12 @@ public partial class MainViewModel
         }
         finally
         {
+            _diskSpaceScanIndexingMft = false;
+            _diskSpaceScanCompleted = 0;
+            _diskSpaceScanTotal = 0;
+            _diskSpaceScanStartedTick = 0;
             IsDiskSpaceScanning = false;
+            NotifyDiskSpaceProgressChanged();
             UpdateDiskSpaceSummary();
             if (!IsDiskSpaceBusy)
             {
@@ -490,6 +693,7 @@ public partial class MainViewModel
         UpdateTrackedQueueItem(OperationQueue.CurrentItem);
         IsDiskSpaceBusy = OperationQueue.IsRunning;
         UpdateOperationQueueStatusMessage();
+        NotifyDiskSpaceProgressChanged();
         UpdateDiskSpaceSummary();
         if (!OperationQueue.IsRunning && OperationQueue.RequiresReboot)
         {
@@ -584,6 +788,13 @@ public partial class MainViewModel
         OnPropertyChanged(nameof(DiskSpaceProgressPercentText));
         OnPropertyChanged(nameof(HasDiskSpaceProgressPercentText));
         OnPropertyChanged(nameof(IsDiskSpaceProgressVisible));
+        OnPropertyChanged(nameof(DiskSpaceProgressTitle));
+        OnPropertyChanged(nameof(DiskSpaceProgressQueueBadge));
+        OnPropertyChanged(nameof(HasDiskSpaceProgressQueueBadge));
+        OnPropertyChanged(nameof(DiskSpaceProgressStatsText));
+        OnPropertyChanged(nameof(HasDiskSpaceProgressStatsText));
+        OnPropertyChanged(nameof(DiskSpaceProgressDetail));
+        OnPropertyChanged(nameof(HasDiskSpaceProgressDetail));
     }
 
     [RelayCommand(CanExecute = nameof(CanMoveDiskSpaceItem), AllowConcurrentExecutions = true)]
@@ -982,6 +1193,7 @@ public partial class MainViewModel
 
         RefreshSystemDriveUsage();
         UpdateDiskSpaceSummary();
+        NotifyDiskSpaceProgressChanged();
         OnPropertyChanged(nameof(SelectedTabTitle));
         foreach (var nav in DiskSpaceGroupNavItems)
             nav.NotifyDisplayChanged();

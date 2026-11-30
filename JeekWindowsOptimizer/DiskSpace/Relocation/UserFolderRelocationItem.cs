@@ -177,7 +177,8 @@ public class UserFolderRelocationItem(
                         ByteSize.Format(expectedBytes),
                         (int)Math.Round(percent)
                     ),
-                    percent
+                    percent,
+                    clamped
                 );
             }
             else
