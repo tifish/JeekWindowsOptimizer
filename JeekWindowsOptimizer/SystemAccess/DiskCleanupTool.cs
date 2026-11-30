@@ -73,7 +73,8 @@ public static class DiskCleanupTool
         IEnumerable<string> handlerNames,
         IEnumerable<string> directPurgeHandlers,
         ulong knownSpaceBytes,
-        CancellationToken cancellationToken = default
+        CancellationToken cancellationToken = default,
+        ulong initialPriorFreedBytes = 0
     )
     {
         var specs = handlerNames.Select(name => new HandlerSpec(name, null)).ToList();
@@ -81,6 +82,7 @@ public static class DiskCleanupTool
             specs,
             directPurgeHandlers,
             knownSpaceBytes,
+            initialPriorFreedBytes,
             NormalizeVolumeRoot(DiskSpaceItemManager.SystemDriveRoot),
             cancellationToken
         );
@@ -91,7 +93,8 @@ public static class DiskCleanupTool
         IEnumerable<string> directPurgeHandlers,
         ulong knownSpaceBytes,
         string volumeRoot,
-        CancellationToken cancellationToken = default
+        CancellationToken cancellationToken = default,
+        ulong initialPriorFreedBytes = 0
     )
     {
         var specs = handlers.Select(h => new HandlerSpec(h.Name, h.CreateInstance)).ToList();
@@ -99,6 +102,7 @@ public static class DiskCleanupTool
             specs,
             directPurgeHandlers,
             knownSpaceBytes,
+            initialPriorFreedBytes,
             NormalizeVolumeRoot(volumeRoot),
             cancellationToken
         );
@@ -108,6 +112,7 @@ public static class DiskCleanupTool
         IReadOnlyList<HandlerSpec> specs,
         IEnumerable<string> directPurgeHandlers,
         ulong knownSpaceBytes,
+        ulong initialPriorFreedBytes,
         string normalizedVolume,
         CancellationToken cancellationToken
     )
@@ -121,7 +126,7 @@ public static class DiskCleanupTool
         {
             var executedCount = 0;
             var allSucceeded = true;
-            ulong completedHandlersFreed = 0;
+            ulong completedHandlersFreed = initialPriorFreedBytes;
             try
             {
                 foreach (var spec in specs)

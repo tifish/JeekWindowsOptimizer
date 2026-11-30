@@ -687,6 +687,8 @@ DiskSpaceOperationQueueCompleted	Queue finished: {0} succeeded, {1} failed. Free
 DiskSpacePauseCleanup	Pause	暂停
 DiskSpaceResumeCleanup	Resume	继续
 DiskSpaceCancelCleanup	Stop	停止
+DiskSpaceStopping	Stopping…	正在停止…
+DiskSpaceStoppingOperation	Stopping: {0}…	正在停止：{0}…
 DiskSpacePaused	Paused	已暂停
 DiskSpacePausedProgress	Paused ({0}%)	已暂停（{0}%）
 DiskSpacePausedButton	Paused	已暂停

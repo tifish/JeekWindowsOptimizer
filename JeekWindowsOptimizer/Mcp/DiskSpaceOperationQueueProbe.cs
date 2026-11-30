@@ -244,6 +244,36 @@ internal static class DiskSpaceOperationQueueProbe
             Check(vm.OperationQueue.WasCancelled && vm.OperationQueue.CancelledCount == 2,
                 "queue reports cancelled counts");
 
+            // 4b. Cancel while actively unwinding shows immediate Stopping UI state and disables Stop/Pause.
+            var slowCancel = new DelayedCancelCleanup("SlowCancel");
+            var pendingAfterSlow = new SteppedCleanup("PendingAfterSlow", stepCount: 1);
+            var slowCancelTask = vm.CleanDiskSpaceItemsAsync([slowCancel, pendingAfterSlow], confirm: false);
+            await slowCancel.Started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            await Layout();
+            Check(vm.OperationQueue.CanCancelCleanup && !vm.OperationQueue.IsCancelling && !slowCancel.IsCancelling,
+                "active item is cancellable before Stop is pressed");
+
+            vm.CancelDiskSpaceCleanupCommand.Execute(null);
+            await Layout();
+            var stoppingText = Localizer.Get("DiskSpaceStopping");
+            var stoppingStatus = string.Format(Localizer.Get("DiskSpaceStoppingOperation"), slowCancel.Name);
+            Check(vm.OperationQueue.IsCancelling && slowCancel.IsCancelling
+                && !vm.OperationQueue.CanCancelCleanup && !vm.OperationQueue.CanPause && !vm.OperationQueue.CanResume
+                && !cancelBtn.IsEffectivelyEnabled && !pauseBtn.IsEffectivelyEnabled,
+                "Stop immediately enters IsCancelling and disables Stop/Pause while item unwinds");
+            Check(slowCancel.CleanButtonText == stoppingText && slowCancel.StatusText == stoppingText
+                && vm.StatusMessage == stoppingStatus,
+                "row button, row status, and footer status immediately show Stopping state");
+            Check(pendingAfterSlow.QueuePosition == 0 && !pendingAfterSlow.HasEnteredStep(1),
+                "pending cleanup items are removed immediately when Stop is pressed");
+
+            slowCancel.FinishUnwind.TrySetResult();
+            await slowCancelTask.WaitAsync(TimeSpan.FromSeconds(10));
+            await Layout();
+            Check(!vm.OperationQueue.IsCancelling && !slowCancel.IsCancelling && !vm.IsDiskSpaceBusy
+                && slowCancel.WasCancelled,
+                "IsCancelling clears once the cancelled item finishes unwinding");
+
             // 5. ServiceCacheCleanup waits before stopping services and never pauses while services are stopped.
             using var svcGate = new PauseGate();
             var stoppedServices = new List<string>();
@@ -671,6 +701,34 @@ internal static class DiskSpaceOperationQueueProbe
         }
         public int ShowProperties(IntPtr hwnd) => 0;
         public int Deactivate(out uint pdwFlags) { pdwFlags = 0; return 0; }
+    }
+
+    private sealed class DelayedCancelCleanup : DiskSpaceCleanupItem
+    {
+        private readonly string _name;
+        public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource FinishUnwind { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public override string NameKey => _name;
+        public override string DescriptionKey => "TempFilesCleanupDescription";
+        protected override bool TracksFreedBytesDuringClean => true;
+
+        public DelayedCancelCleanup(string name)
+        {
+            _name = name;
+            SizeBytes = 500;
+            State = DiskSpaceItemState.Scanned;
+        }
+
+        protected override Task<long> ScanCore(CancellationToken cancellationToken) => Task.FromResult(500L);
+
+        protected override async Task<bool> CleanCore(CancellationToken cancellationToken)
+        {
+            Started.TrySetResult();
+            // Simulate a native handler that cannot unwind immediately upon cancellation.
+            await FinishUnwind.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            cancellationToken.ThrowIfCancellationRequested();
+            return true;
+        }
     }
 
     private sealed class SteppedCleanup : DiskSpaceCleanupItem

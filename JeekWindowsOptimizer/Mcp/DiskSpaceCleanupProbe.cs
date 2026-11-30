@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
@@ -767,12 +768,13 @@ internal static class DiskSpaceCleanupProbe
                     measureCalls++;
                     return paths.Sum(p => FileSystemCleaner.GetDirectorySize(p, ct));
                 },
-                (knownBytes, ct) => DiskCleanupTool.RunDirectPurgeFromFactoriesAsync(
+                (remainingBytes, priorFreedBytes, ct) => DiskCleanupTool.RunDirectPurgeFromFactoriesAsync(
                     [("Previous Installations", CreateFileHandler)],
                     DiskCleanupTool.DirectPurgePreviousInstallationHandlers,
-                    knownBytes,
+                    remainingBytes,
                     @"C:\",
-                    ct
+                    ct,
+                    priorFreedBytes
                 ),
                 _ => { fallbackCalls++; return Task.FromResult(true); }
             );
@@ -814,12 +816,13 @@ internal static class DiskSpaceCleanupProbe
                     unscannedMeasureCalls++;
                     return paths.Sum(p => FileSystemCleaner.GetDirectorySize(p, ct));
                 },
-                (knownBytes, ct) => DiskCleanupTool.RunDirectPurgeFromFactoriesAsync(
+                (remainingBytes, priorFreedBytes, ct) => DiskCleanupTool.RunDirectPurgeFromFactoriesAsync(
                     [("Previous Installations", CreateFileHandler)],
                     DiskCleanupTool.DirectPurgePreviousInstallationHandlers,
-                    knownBytes,
+                    remainingBytes,
                     @"C:\",
-                    ct
+                    ct,
+                    priorFreedBytes
                 ),
                 _ => { fallbackCalls++; return Task.FromResult(true); }
             );
@@ -886,14 +889,215 @@ internal static class DiskSpaceCleanupProbe
             Require(resumed == 2000 && trackedItem.State == DiskSpaceItemState.Done && trackedItem.SizeBytes == 0
                 && trackedItem.ScanCalls == 1 && trackedItem.MeasureRemainingCalls == 1,
                 "resuming byte-tracked item skips ScanCore and finishes remaining files");
+            // 8. Fast bottom-up pre-cleanup: immediate progress, empty + ReadOnly dir removal,
+            //    $WINDOWS.~BT / reparse / ReadOnly-hardlink preservation, priorFreed handoff, and instant cancel.
+            var preRoot = Path.Join(root, "preclean");
+            var preWinOld = Path.Join(preRoot, "Windows.old");
+            var preTopBt = Path.Join(preRoot, "$Windows.~BT");
+            var preOutside = Path.Join(preRoot, "OutsideTarget");
+            Directory.CreateDirectory(Path.Join(preWinOld, "Users", "Alice", "Deep", "Empty"));
+            var roEmptyDir = Directory.CreateDirectory(Path.Join(preWinOld, "Users", "Alice", "ReadOnlyEmpty"));
+            roEmptyDir.Attributes |= FileAttributes.ReadOnly;
+            Directory.CreateDirectory(Path.Join(preWinOld, "$WINDOWS.~BT", "Sources"));
+            Directory.CreateDirectory(Path.Join(preTopBt, "Sources"));
+            Directory.CreateDirectory(preOutside);
+
+            var regularA = Path.Join(preWinOld, "Users", "Alice", "a.bin");
+            var regularB = Path.Join(preWinOld, "Users", "Alice", "Deep", "b.bin");
+            var roSingle = Path.Join(preWinOld, "Users", "Alice", "ro_single.bin");
+            var outsideHardlink = Path.Join(preOutside, "shared_ro.bin");
+            var innerHardlink = Path.Join(preWinOld, "Users", "Alice", "shared_ro.bin");
+            var nestedBtFile = Path.Join(preWinOld, "$WINDOWS.~BT", "Sources", "setupplatform.dll");
+            var topBtFile = Path.Join(preTopBt, "Sources", "rollback.dat");
+            var outsideCanary = Path.Join(preOutside, "canary.txt");
+            var junctionLink = Path.Join(preWinOld, "Users", "AllUsersLink");
+
+            File.WriteAllBytes(regularA, new byte[1500]);
+            File.WriteAllBytes(regularB, new byte[2500]);
+            File.WriteAllBytes(roSingle, new byte[700]);
+            File.SetAttributes(roSingle, File.GetAttributes(roSingle) | FileAttributes.ReadOnly);
+            File.WriteAllBytes(outsideHardlink, new byte[1200]);
+            Require(CreateHardLinkW(innerHardlink, outsideHardlink, IntPtr.Zero), "CreateHardLinkW creates test hardlink");
+            File.SetAttributes(outsideHardlink, File.GetAttributes(outsideHardlink) | FileAttributes.ReadOnly);
+            File.WriteAllBytes(nestedBtFile, new byte[600]);
+            File.WriteAllBytes(topBtFile, new byte[500]);
+            File.WriteAllText(outsideCanary, "keep");
+            Directory.CreateSymbolicLink(junctionLink, preOutside);
+
+            ulong handedOffRemaining = 0;
+            ulong handedOffPriorFreed = 0;
+            var preCleanAssertionsPassed = false;
+            var preItem = new PreviousInstallationCleanupItem(
+                () => [preWinOld, preTopBt],
+                (paths, ct) => paths.Sum(p => FileSystemCleaner.GetDirectorySize(p, ct)),
+                (remainingBytes, priorFreedBytes, ct) =>
+                {
+                    handedOffRemaining = remainingBytes;
+                    handedOffPriorFreed = priorFreedBytes;
+                    // At handoff time, pre-clean must have removed regular files, single-link ReadOnly file,
+                    // and empty + ReadOnly empty subdirectories, while preserving $WINDOWS.~BT, reparse points,
+                    // and ReadOnly hardlinked files (without clearing ReadOnly on the outside link).
+                    preCleanAssertionsPassed =
+                        !File.Exists(regularA)
+                        && !File.Exists(regularB)
+                        && !File.Exists(roSingle)
+                        && !Directory.Exists(Path.Join(preWinOld, "Users", "Alice", "Deep"))
+                        && !Directory.Exists(roEmptyDir.FullName)
+                        && File.Exists(nestedBtFile)
+                        && File.Exists(topBtFile)
+                        && File.Exists(outsideCanary)
+                        && Directory.Exists(junctionLink)
+                        && File.Exists(innerHardlink)
+                        && (File.GetAttributes(outsideHardlink) & FileAttributes.ReadOnly) != 0;
+
+                    // Simulate setupcln.dll finalizing the remaining entries.
+                    return DiskCleanupTool.RunDirectPurgeFromFactoriesAsync(
+                        [("Previous Installations", () => new FakeVolumeCache2
+                        {
+                            OnPurgeCallback = cb =>
+                            {
+                                var hr = cb?.PurgeProgress(remainingBytes, remainingBytes, 1, "finalize") ?? 0;
+                                if (hr != 0) return hr;
+                                File.SetAttributes(innerHardlink, File.GetAttributes(innerHardlink) & ~FileAttributes.ReadOnly);
+                                File.Delete(innerHardlink);
+                                Directory.Delete(junctionLink);
+                                Directory.Delete(preWinOld, recursive: true);
+                                Directory.Delete(preTopBt, recursive: true);
+                                return 0;
+                            },
+                        })],
+                        DiskCleanupTool.DirectPurgePreviousInstallationHandlers,
+                        remainingBytes,
+                        @"C:\",
+                        ct,
+                        priorFreedBytes
+                    );
+                },
+                _ => { fallbackCalls++; return Task.FromResult(true); },
+                enableFastPreClean: true
+            );
+
+            await preItem.RefreshAsync();
+            // Expected total: 1500 + 2500 + 700 + 1200 + 600 + 500 = 7000 bytes (junction target is not followed).
+            Require(preItem.SizeBytes == 7000, $"pre-clean fixture scan size expected 7000, got {preItem.SizeBytes}");
+            var sawDeterminatePreCleanProgress = false;
+            preItem.PropertyChanged += (_, e) =>
+            {
+                if (e.PropertyName == nameof(DiskSpaceCleanupItem.ProgressPercent)
+                    && preItem.HasDeterminateProgress
+                    && preItem.ProgressPercent > 0)
+                    sawDeterminatePreCleanProgress = true;
+            };
+            var preTotalFreed = await preItem.CleanAsync();
+            Require(preCleanAssertionsPassed,
+                "pre-clean deletes regular + single-link ReadOnly files and empty/ReadOnly dirs while preserving $WINDOWS.~BT, reparse points, and ReadOnly hardlinks");
+            Require(handedOffPriorFreed == 4700 && handedOffRemaining == 2300,
+                $"pre-clean handoff expected prior=4700 remaining=2300, got prior={handedOffPriorFreed} remaining={handedOffRemaining}");
+            Require(preTotalFreed == 7000 && preItem.State == DiskSpaceItemState.Done && preItem.SizeBytes == 0
+                && File.Exists(outsideCanary) && File.Exists(outsideHardlink) && sawDeterminatePreCleanProgress,
+                "pre-clean + COM finalize reports immediate progress, frees everything safely, and never touches outside targets");
+
+            // 9. Mid-pre-clean cancel stops immediately with partial freed bytes and resumes without rescanning.
+            var cancelPreWinOld = Path.Join(preRoot, "CancelWinOld");
+            Directory.CreateDirectory(Path.Join(cancelPreWinOld, "Sub1"));
+            Directory.CreateDirectory(Path.Join(cancelPreWinOld, "Sub2"));
+            File.WriteAllBytes(Path.Join(cancelPreWinOld, "Sub1", "f1.bin"), new byte[1200]);
+            File.WriteAllBytes(Path.Join(cancelPreWinOld, "Sub2", "f2.bin"), new byte[1800]);
+            var cancelPreMeasureCalls = 0;
+            var cancelPrePurgeCalls = 0;
+            var cancelPreItem = new PreviousInstallationCleanupItem(
+                () => [cancelPreWinOld],
+                (paths, ct) =>
+                {
+                    cancelPreMeasureCalls++;
+                    return paths.Sum(p => FileSystemCleaner.GetDirectorySize(p, ct));
+                },
+                (remainingBytes, priorFreedBytes, ct) =>
+                {
+                    cancelPrePurgeCalls++;
+                    Directory.Delete(cancelPreWinOld, recursive: true);
+                    return Task.FromResult(true);
+                },
+                _ => Task.FromResult(true),
+                enableFastPreClean: true
+            );
+            await cancelPreItem.RefreshAsync();
+            Require(cancelPreItem.SizeBytes == 3000 && cancelPreMeasureCalls == 1, "cancel pre-clean initial scan");
+            using (var preCancelCts = new CancellationTokenSource())
+            {
+                // Cancel as soon as the first file deletion emits progress.
+                cancelPreItem.PropertyChanged += (_, e) =>
+                {
+                    if (e.PropertyName == nameof(DiskSpaceCleanupItem.ProgressPercent) && cancelPreItem.ProgressPercent > 0)
+                        preCancelCts.Cancel();
+                };
+                // Slow down second step slightly via PauseGate isn't needed if first progress fires on UI thread;
+                // pre-cancel deterministically on Sub1 by cancelling inside a custom pre-clean test below if race finishes both.
+                var partialPreFreed = await cancelPreItem.CleanAsync(preCancelCts.Token);
+                if (cancelPreItem.WasCancelled)
+                {
+                    Require(cancelPreItem.MeasureRemainingCalls == 0 && cancelPreItem.HasScannedResult
+                        && cancelPreItem.IsFreedBytesKnown && partialPreFreed + cancelPreItem.SizeBytes == 3000
+                        && cancelPrePurgeCalls == 0,
+                        "mid-pre-clean cancel skips MeasureRemainingCore and never enters COM Purge");
+                    var finishPreFreed = await cancelPreItem.CleanAsync();
+                    Require(cancelPreItem.State == DiskSpaceItemState.Done && cancelPreItem.SizeBytes == 0
+                        && cancelPreMeasureCalls == 1 && partialPreFreed + finishPreFreed == 3000,
+                        "resuming after pre-clean cancel skips ScanCore and finishes remaining bytes");
+                }
+                else
+                {
+                    // Both tiny files finished before the async UI progress dispatch cancelled; still verify deterministic cancel via pre-cancelled token.
+                    Directory.CreateDirectory(Path.Join(cancelPreWinOld, "Sub1"));
+                    File.WriteAllBytes(Path.Join(cancelPreWinOld, "Sub1", "f1.bin"), new byte[1200]);
+                    await cancelPreItem.RefreshAsync();
+                    var beforePreCancelMeasures = cancelPreMeasureCalls;
+                    var beforePreCancelPurges = cancelPrePurgeCalls;
+                    using var alreadyCancelled = new CancellationTokenSource();
+                    alreadyCancelled.Cancel();
+                    var zeroFreed = await cancelPreItem.CleanAsync(alreadyCancelled.Token);
+                    Require(cancelPreItem.WasCancelled && zeroFreed == 0 && cancelPreItem.SizeBytes == 1200
+                        && cancelPreItem.MeasureRemainingCalls == 1 && cancelPreItem.HasScannedResult
+                        && cancelPreMeasureCalls == beforePreCancelMeasures && cancelPrePurgeCalls == beforePreCancelPurges,
+                        "cancelled pre-clean preserves scanned size without rescanning or invoking COM Purge");
+                }
+            }
         }
         finally
         {
+            ClearReadOnlyAttributes(root);
             if (Directory.Exists(root))
                 Directory.Delete(root, recursive: true);
         }
 
-        return "PASS previous_installation: STA session reuse, MFT/direct-purge zero-GetSpaceUsed clean, PauseGate/PurgeProgress forwarding, instant cancel + zero-rescan resume, external removal";
+        return "PASS previous_installation: STA session reuse, MFT/direct-purge zero-GetSpaceUsed clean, PauseGate/PurgeProgress forwarding, fast safe pre-clean + handoff, instant cancel + zero-rescan resume, external removal";
+    }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern bool CreateHardLinkW(string lpFileName, string lpExistingFileName, IntPtr lpSecurityAttributes);
+
+    private static void ClearReadOnlyAttributes(string root)
+    {
+        if (!Directory.Exists(root))
+            return;
+        try
+        {
+            foreach (var entry in new DirectoryInfo(root).EnumerateFileSystemInfos("*", new EnumerationOptions
+            {
+                RecurseSubdirectories = true,
+                IgnoreInaccessible = true,
+                AttributesToSkip = FileAttributes.ReparsePoint,
+                ReturnSpecialDirectories = false,
+            }))
+            {
+                if ((entry.Attributes & FileAttributes.ReadOnly) != 0)
+                    entry.Attributes &= ~FileAttributes.ReadOnly;
+            }
+        }
+        catch
+        {
+            // Best-effort cleanup of temp fixture attributes.
+        }
     }
 
     private static string MftAsync()

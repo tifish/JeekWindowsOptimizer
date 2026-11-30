@@ -18,7 +18,7 @@ public abstract partial class DiskSpaceCleanupItem : DiskSpaceItem
         _autoCheckApplied = false;
         PropertyChanged += (_, args) =>
         {
-            if (args.PropertyName is nameof(State) or nameof(QueuePosition) or nameof(IsPaused))
+            if (args.PropertyName is nameof(State) or nameof(QueuePosition) or nameof(IsPaused) or nameof(IsCancelling))
             {
                 OnPropertyChanged(nameof(CleanButtonText));
                 OnPropertyChanged(nameof(IsProgressBarVisible));
@@ -117,6 +117,7 @@ public abstract partial class DiskSpaceCleanupItem : DiskSpaceItem
     protected virtual bool TracksFreedBytesDuringClean => false;
 
     public string CleanButtonText => Localizer.Get(QueuePosition > 0 ? "DiskSpaceQueuedButton"
+        : IsCancelling ? "DiskSpaceStopping"
         : IsPaused ? "DiskSpacePausedButton"
         : State == DiskSpaceItemState.Working ? "DiskSpaceCleaning" : "CleanDiskSpaceItem");
 
@@ -384,6 +385,8 @@ public abstract partial class DiskSpaceCleanupItem : DiskSpaceItem
     {
         if (QueuePosition > 0)
             return string.Format(Localizer.Get("DiskSpaceQueuePosition"), QueuePosition);
+        if (IsCancelling)
+            return Localizer.Get("DiskSpaceStopping");
         if (IsPaused)
             return HasDeterminateProgress
                 ? string.Format(Localizer.Get("DiskSpacePausedProgress"), (int)Math.Round(ProgressPercent))

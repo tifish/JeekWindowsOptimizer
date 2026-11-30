@@ -23,13 +23,14 @@ public sealed class DiskSpaceOperationQueue : IDisposable
     public event Action? Changed;
     public bool IsRunning { get; private set; }
     public bool IsPaused => IsRunning && PauseGate.IsPaused;
+    public bool IsCancelling { get; private set; }
     public DiskSpaceItem? CurrentItem { get; private set; }
     public int PendingCount => _pending.Count;
     public bool HasCleanupWork =>
         CurrentItem is DiskSpaceCleanupItem || _pending.Any(entry => entry.Item is DiskSpaceCleanupItem);
-    public bool CanPause => IsRunning && HasCleanupWork && !IsPaused;
-    public bool CanResume => IsRunning && IsPaused;
-    public bool CanCancelCleanup => IsRunning && HasCleanupWork;
+    public bool CanPause => IsRunning && HasCleanupWork && !IsPaused && !IsCancelling;
+    public bool CanResume => IsRunning && IsPaused && !IsCancelling;
+    public bool CanCancelCleanup => IsRunning && HasCleanupWork && !IsCancelling;
     public long FreedBytes { get; private set; }
     public int FailedCount { get; private set; }
     public int CompletedCount { get; private set; }
@@ -121,6 +122,8 @@ public sealed class DiskSpaceOperationQueue : IDisposable
         if (CurrentItem is DiskSpaceCleanupItem current)
         {
             current.IsPaused = false;
+            current.IsCancelling = true;
+            IsCancelling = true;
             _currentItemCts?.Cancel();
         }
 
@@ -214,12 +217,15 @@ public sealed class DiskSpaceOperationQueue : IDisposable
             finally
             {
                 entry.Item.IsPaused = false;
+                entry.Item.IsCancelling = false;
+                IsCancelling = false;
                 if (ReferenceEquals(_currentItemCts, itemCts))
                     _currentItemCts = null;
                 CurrentItem = null;
             }
         }
         PauseGate.Resume();
+        IsCancelling = false;
         CurrentItem = null;
         IsRunning = false;
         Changed?.Invoke();

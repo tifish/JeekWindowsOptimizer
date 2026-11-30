@@ -69,6 +69,11 @@ public abstract partial class DiskSpaceItem : ObservableObject
     [NotifyPropertyChangedFor(nameof(IsActivelyQueuedOrWorking))]
     public partial bool IsPaused { get; internal set; }
 
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(StatusText))]
+    [NotifyPropertyChangedFor(nameof(HasStatusText))]
+    public partial bool IsCancelling { get; internal set; }
+
     public bool IsBusy => QueuePosition > 0 || State is DiskSpaceItemState.Scanning or DiskSpaceItemState.Working;
     public bool HasNonZeroSize => SizeBytes is > 0;
     public bool IsLargeSize => State != DiskSpaceItemState.Scanning && SizeBytes is >= LargeSizeThresholdBytes;

@@ -522,7 +522,12 @@ public partial class MainViewModel
     {
         if (OperationQueue.IsRunning)
         {
-            if (OperationQueue.IsPaused)
+            if (OperationQueue.IsCancelling)
+            {
+                var itemName = OperationQueue.CurrentItem?.Name ?? Localizer.Get("DiskSpaceQueuedButton");
+                StatusMessage = string.Format(Localizer.Get("DiskSpaceStoppingOperation"), itemName);
+            }
+            else if (OperationQueue.IsPaused)
             {
                 if (OperationQueue.CurrentItem is DiskSpaceCleanupItem { HasDeterminateProgress: true } pausedCleanup)
                     StatusMessage = string.Format(Localizer.Get("DiskSpaceOperationQueuePausedItemProgress"),
