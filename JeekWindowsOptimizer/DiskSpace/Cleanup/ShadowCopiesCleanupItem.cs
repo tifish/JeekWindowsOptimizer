@@ -21,12 +21,19 @@ public sealed class ShadowCopiesCleanupItem : DiskSpaceCleanupItem
     {
         var candidates = ShadowCopyStorage.KeepNewest(ShadowCopyStorage.List());
         var complete = true;
-        foreach (var snapshot in candidates)
+        var total = candidates.Count;
+        if (total > 0)
+            CleanupProgress.SetStepProgress(0, total);
+        for (var i = 0; i < total; i++)
         {
+            var snapshot = candidates[i];
             await PauseGate.WaitCurrentIfPausedAsync(cancellationToken);
             // Revalidate each ID: another process may have removed the latest snapshot meanwhile.
             if (!ShadowCopyStorage.KeepNewest(ShadowCopyStorage.List()).Any(s => s.Id == snapshot.Id))
+            {
+                CleanupProgress.SetStepProgress(i + 1, total);
                 continue;
+            }
             try
             {
                 await CleanupCommand.Run("vssadmin.exe", "delete shadows /shadow=" + snapshot.Id + " /quiet", cancellationToken);
@@ -36,6 +43,7 @@ public sealed class ShadowCopiesCleanupItem : DiskSpaceCleanupItem
                 // A snapshot in use by a backup must not discard the snapshots already deleted.
                 complete = false;
             }
+            CleanupProgress.SetStepProgress(i + 1, total);
         }
         return complete && ShadowCopyStorage.List().Count <= 1;
     }

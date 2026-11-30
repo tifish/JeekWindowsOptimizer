@@ -22,6 +22,7 @@ public partial class MainViewModel
     private string? _selectedDiskSpaceNavKey;
     private bool _diskSpaceItemsCreated;
     private bool _isConfirmingBatchCleanup;
+    private DiskSpaceItem? _trackedQueueItem;
     internal bool DiskSpaceScannedOnce { get; set; }
     private readonly Dictionary<string, bool> _pendingCleanupSelections = new(StringComparer.Ordinal);
 
@@ -72,7 +73,32 @@ public partial class MainViewModel
     public bool IsDiskSpaceActive => IsDiskSpaceBusy || IsDiskSpaceScanning;
     public bool IsDiskSpaceCleaning => _isConfirmingBatchCleanup || OperationQueue.HasCleanupWork;
     public bool IsDiskSpacePaused => OperationQueue.IsPaused;
-    public bool IsDiskSpaceProgressVisible => IsDiskSpaceScanning || (IsDiskSpaceBusy && !IsDiskSpacePaused);
+    public bool HasDeterminateDiskSpaceProgress =>
+        !IsDiskSpaceScanning
+        && OperationQueue.IsRunning
+        && (
+            OperationQueue.TotalSessionCount > 1
+            || OperationQueue.CurrentItem is DiskSpaceCleanupItem { HasDeterminateProgress: true }
+        );
+    public bool IsDiskSpaceProgressIndeterminate => !HasDeterminateDiskSpaceProgress;
+    public double DiskSpaceProgressPercent
+    {
+        get
+        {
+            if (!HasDeterminateDiskSpaceProgress)
+                return 0;
+            var total = Math.Max(1, OperationQueue.TotalSessionCount);
+            var currentFraction = OperationQueue.CurrentItem is DiskSpaceCleanupItem { HasDeterminateProgress: true } cleanup
+                ? Math.Clamp(cleanup.ProgressPercent / 100.0, 0, 1)
+                : 0d;
+            return Math.Clamp((OperationQueue.FinishedSessionCount + currentFraction) * 100.0 / total, 0, 100);
+        }
+    }
+    public string DiskSpaceProgressPercentText =>
+        HasDeterminateDiskSpaceProgress ? $"{(int)Math.Round(DiskSpaceProgressPercent)}%" : "";
+    public bool HasDiskSpaceProgressPercentText => DiskSpaceProgressPercentText.Length > 0;
+    public bool IsDiskSpaceProgressVisible =>
+        IsDiskSpaceScanning || (IsDiskSpaceBusy && (HasDeterminateDiskSpaceProgress || !IsDiskSpacePaused));
 
     public bool CanPauseOrResumeDiskSpaceCleanup => OperationQueue.CanPause || OperationQueue.CanResume;
     public bool CanCancelDiskSpaceCleanup => OperationQueue.CanCancelCleanup;
@@ -403,22 +429,71 @@ public partial class MainViewModel
 
     private async void OnOperationQueueChanged()
     {
+        UpdateTrackedQueueItem(OperationQueue.CurrentItem);
         IsDiskSpaceBusy = OperationQueue.IsRunning;
+        UpdateOperationQueueStatusMessage();
+        UpdateDiskSpaceSummary();
+        if (!OperationQueue.IsRunning && OperationQueue.RequiresReboot)
+        {
+            try { await OptimizationItem.PromptReboot(); }
+            catch (Exception ex) { Log.ZLogError(ex, $"Failed to show reboot prompt"); }
+        }
+    }
+
+    private void UpdateTrackedQueueItem(DiskSpaceItem? current)
+    {
+        if (ReferenceEquals(_trackedQueueItem, current))
+            return;
+        if (_trackedQueueItem is not null)
+            _trackedQueueItem.PropertyChanged -= OnTrackedQueueItemPropertyChanged;
+        _trackedQueueItem = current;
+        if (_trackedQueueItem is not null)
+            _trackedQueueItem.PropertyChanged += OnTrackedQueueItemPropertyChanged;
+    }
+
+    private void OnTrackedQueueItemPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(DiskSpaceCleanupItem.ProgressPercent)
+            or nameof(DiskSpaceCleanupItem.HasDeterminateProgress)
+            or nameof(DiskSpaceCleanupItem.ProgressText)
+            or nameof(DiskSpaceRelocationItem.ProgressText)
+            or nameof(DiskSpaceItem.IsPaused))
+        {
+            UpdateOperationQueueStatusMessage();
+            NotifyDiskSpaceProgressChanged();
+        }
+    }
+
+    private void UpdateOperationQueueStatusMessage()
+    {
         if (OperationQueue.IsRunning)
         {
             if (OperationQueue.IsPaused)
             {
-                StatusMessage = OperationQueue.CurrentItem is { } pausedItem
-                    ? string.Format(Localizer.Get("DiskSpaceOperationQueuePausedItem"),
-                        pausedItem.Name, OperationQueue.PendingCount)
-                    : string.Format(Localizer.Get("DiskSpaceOperationQueuePaused"),
+                if (OperationQueue.CurrentItem is DiskSpaceCleanupItem { HasDeterminateProgress: true } pausedCleanup)
+                    StatusMessage = string.Format(Localizer.Get("DiskSpaceOperationQueuePausedItemProgress"),
+                        pausedCleanup.Name, (int)Math.Round(pausedCleanup.ProgressPercent), OperationQueue.PendingCount);
+                else if (OperationQueue.CurrentItem is { } pausedItem)
+                    StatusMessage = string.Format(Localizer.Get("DiskSpaceOperationQueuePausedItem"),
+                        pausedItem.Name, OperationQueue.PendingCount);
+                else
+                    StatusMessage = string.Format(Localizer.Get("DiskSpaceOperationQueuePaused"),
                         OperationQueue.PendingCount);
             }
             else
             {
-                StatusMessage = string.Format(Localizer.Get("DiskSpaceOperationQueueRunning"),
-                    OperationQueue.CurrentItem?.Name ?? Localizer.Get("DiskSpaceQueuedButton"),
-                    OperationQueue.PendingCount);
+                var progress = OperationQueue.CurrentItem switch
+                {
+                    DiskSpaceCleanupItem { ProgressText.Length: > 0 } cleanup => cleanup.ProgressText,
+                    DiskSpaceRelocationItem { ProgressText.Length: > 0 } relocation => relocation.ProgressText,
+                    _ => null,
+                };
+                var itemName = OperationQueue.CurrentItem?.Name ?? Localizer.Get("DiskSpaceQueuedButton");
+                StatusMessage = progress is not null
+                    ? string.Format(Localizer.Get("DiskSpaceOperationQueueRunningProgress"),
+                        itemName, progress, OperationQueue.PendingCount)
+                    : string.Format(Localizer.Get("DiskSpaceOperationQueueRunning"),
+                        itemName, OperationQueue.PendingCount);
             }
         }
         else
@@ -434,12 +509,16 @@ public partial class MainViewModel
                     OperationQueue.FailedCount,
                     ByteSize.Format(OperationQueue.FreedBytes));
         }
-        UpdateDiskSpaceSummary();
-        if (!OperationQueue.IsRunning && OperationQueue.RequiresReboot)
-        {
-            try { await OptimizationItem.PromptReboot(); }
-            catch (Exception ex) { Log.ZLogError(ex, $"Failed to show reboot prompt"); }
-        }
+    }
+
+    private void NotifyDiskSpaceProgressChanged()
+    {
+        OnPropertyChanged(nameof(HasDeterminateDiskSpaceProgress));
+        OnPropertyChanged(nameof(IsDiskSpaceProgressIndeterminate));
+        OnPropertyChanged(nameof(DiskSpaceProgressPercent));
+        OnPropertyChanged(nameof(DiskSpaceProgressPercentText));
+        OnPropertyChanged(nameof(HasDiskSpaceProgressPercentText));
+        OnPropertyChanged(nameof(IsDiskSpaceProgressVisible));
     }
 
     [RelayCommand(CanExecute = nameof(CanMoveDiskSpaceItem), AllowConcurrentExecutions = true)]
@@ -733,7 +812,7 @@ public partial class MainViewModel
 
         OnPropertyChanged(nameof(IsDiskSpaceCleaning));
         OnPropertyChanged(nameof(IsDiskSpacePaused));
-        OnPropertyChanged(nameof(IsDiskSpaceProgressVisible));
+        NotifyDiskSpaceProgressChanged();
         OnPropertyChanged(nameof(CanPauseOrResumeDiskSpaceCleanup));
         OnPropertyChanged(nameof(CanCancelDiskSpaceCleanup));
         OnPropertyChanged(nameof(PauseResumeDiskSpaceCleanupText));

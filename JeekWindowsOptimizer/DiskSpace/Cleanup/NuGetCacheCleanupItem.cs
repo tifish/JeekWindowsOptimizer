@@ -37,7 +37,43 @@ public sealed class NuGetCacheCleanupItem : DiskSpaceCleanupItem
     {
         if (_path is null || !IsOnSystemDrive(_path))
             return true;
-        await _cache.ClearAsync(Kind, _path, cancellationToken);
+        var initialEntries = CountTopLevelEntries(_path);
+        using var pollCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var pollTask = initialEntries > 0 ? PollProgressAsync(_path, initialEntries, pollCts.Token) : Task.CompletedTask;
+        try
+        {
+            await _cache.ClearAsync(Kind, _path, cancellationToken);
+        }
+        finally
+        {
+            await pollCts.CancelAsync();
+            try { await pollTask; }
+            catch (OperationCanceledException) { }
+        }
         return FileSystemCleaner.GetDirectorySize(_path, cancellationToken) == 0;
+    }
+
+    private static int CountTopLevelEntries(string path)
+    {
+        try
+        {
+            return Directory.Exists(path) ? Directory.EnumerateFileSystemEntries(path).Count() : 0;
+        }
+        catch
+        {
+            return 0;
+        }
+    }
+
+    private static async Task PollProgressAsync(string path, int initialEntries, CancellationToken token)
+    {
+        while (!token.IsCancellationRequested)
+        {
+            await Task.Delay(500, token);
+            var remaining = CountTopLevelEntries(path);
+            var removed = Math.Max(0, initialEntries - remaining);
+            if (removed > 0)
+                CleanupProgress.SetStepProgress(removed, initialEntries);
+        }
     }
 }

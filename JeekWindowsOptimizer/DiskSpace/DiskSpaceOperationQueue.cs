@@ -34,6 +34,8 @@ public sealed class DiskSpaceOperationQueue : IDisposable
     public int FailedCount { get; private set; }
     public int CompletedCount { get; private set; }
     public int CancelledCount { get; private set; }
+    public int FinishedSessionCount => CompletedCount + CancelledCount;
+    public int TotalSessionCount => FinishedSessionCount + (CurrentItem is not null ? 1 : 0) + _pending.Count;
     public bool WasCancelled => CancelledCount > 0;
     public bool RequiresReboot { get; private set; }
 

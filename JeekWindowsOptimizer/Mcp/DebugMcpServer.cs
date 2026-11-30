@@ -159,6 +159,8 @@ internal static class DebugMcpServer
                 "queue" => DiskSpaceOperationQueueProbe.RunAsync(RequireMainVm()),
                 "pause" => DiskSpaceOperationQueueProbe.RunPauseAsync(
                     (Views.MainWindow)Desktop!.MainWindow!, RequireMainVm()),
+                "progress" => DiskSpaceOperationQueueProbe.RunProgressAsync(
+                    (Views.MainWindow)Desktop!.MainWindow!, RequireMainVm()),
                 "large_size" => DiskSpaceCleanupProbe.LargeSizeHighlightAsync(
                     (Views.MainWindow)Desktop!.MainWindow!, RequireMainVm()),
                 _ => DiskSpaceCleanupProbe.RunAsync(scenario),
@@ -708,7 +710,7 @@ internal static class DebugMcpServer
         sb.AppendLine($"summary={vm.DiskSpaceSummaryText}");
         sb.AppendLine($"busy={vm.IsDiskSpaceBusy}");
         sb.AppendLine($"queueRunning={vm.OperationQueue.IsRunning} queuePaused={vm.OperationQueue.IsPaused} hasCleanupWork={vm.OperationQueue.HasCleanupWork} isCleaning={vm.IsDiskSpaceCleaning} queueCurrent={vm.OperationQueue.CurrentItem?.NameKey} queuePending={vm.OperationQueue.PendingCount} canQueue={vm.CanQueueDiskSpace}");
-        sb.AppendLine($"scanning={vm.IsDiskSpaceScanning} canScan={vm.CanScanDiskSpace} canClean={vm.CanCleanDiskSpace} progressVisible={vm.IsDiskSpaceProgressVisible}");
+        sb.AppendLine($"scanning={vm.IsDiskSpaceScanning} canScan={vm.CanScanDiskSpace} canClean={vm.CanCleanDiskSpace} progressVisible={vm.IsDiskSpaceProgressVisible} progressIndeterminate={vm.IsDiskSpaceProgressIndeterminate} progressPercent={vm.DiskSpaceProgressPercent:0.#}");
         sb.AppendLine($"scanCommandEnabled={vm.ScanDiskSpaceCommand.CanExecute(null)} cleanCommandEnabled={vm.CleanCheckedDiskSpaceItemsCommand.CanExecute(null)} pauseCommandEnabled={vm.TogglePauseDiskSpaceCleanupCommand.CanExecute(null)} cancelCommandEnabled={vm.CancelDiskSpaceCleanupCommand.CanExecute(null)} moveCommandEnabled={vm.MoveCheckedDiskSpaceItemsCommand.CanExecute(null)}");
 
         for (var groupIndex = 0; groupIndex < vm.AllDiskSpaceGroups.Count; groupIndex++)
@@ -728,6 +730,10 @@ internal static class DebugMcpServer
                         sb.Append($" checked={cleanup.IsChecked} slow={cleanup.IsSlow} upperBound={cleanup.IsReclaimableUpperBound}");
                         sb.Append($" freedBytesKnown={cleanup.IsFreedBytesKnown}");
                         sb.Append($" queuePosition={cleanup.QueuePosition} paused={cleanup.IsPaused} canClean={vm.CleanDiskSpaceItemCommand.CanExecute(cleanup)}");
+                        if (cleanup.HasDeterminateProgress)
+                            sb.Append($" progressPercent={cleanup.ProgressPercent:0.#}");
+                        if (cleanup.ProgressText.Length > 0)
+                            sb.Append($" progress=\"{cleanup.ProgressText}\"");
                         if (cleanup.FreedBytes > 0)
                             sb.Append($" freed={cleanup.FreedBytes}");
                         break;

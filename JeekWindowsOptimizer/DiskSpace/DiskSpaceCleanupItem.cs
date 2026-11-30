@@ -1,3 +1,4 @@
+using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Jeek.Avalonia.Localization;
 
@@ -18,7 +19,10 @@ public abstract partial class DiskSpaceCleanupItem : DiskSpaceItem
         PropertyChanged += (_, args) =>
         {
             if (args.PropertyName is nameof(State) or nameof(QueuePosition) or nameof(IsPaused))
+            {
                 OnPropertyChanged(nameof(CleanButtonText));
+                OnPropertyChanged(nameof(IsProgressBarVisible));
+            }
         };
     }
 
@@ -74,7 +78,30 @@ public abstract partial class DiskSpaceCleanupItem : DiskSpaceItem
     [ObservableProperty]
     public partial bool IsFreedBytesKnown { get; private set; }
 
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(StatusText))]
+    [NotifyPropertyChangedFor(nameof(HasStatusText))]
+    public partial string ProgressText { get; private set; } = "";
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsProgressBarVisible))]
+    [NotifyPropertyChangedFor(nameof(IsProgressIndeterminate))]
+    [NotifyPropertyChangedFor(nameof(StatusText))]
+    public partial bool HasDeterminateProgress { get; private set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(StatusText))]
+    public partial double ProgressPercent { get; private set; }
+
+    public bool IsProgressBarVisible =>
+        State == DiskSpaceItemState.Working && (HasDeterminateProgress || !IsPaused);
+
+    public bool IsProgressIndeterminate => !HasDeterminateProgress;
+
     public bool WasCancelled { get; private set; }
+
+    private int _cleanRunId;
+    private CleanupProgressSnapshot? _lastProgressSnapshot;
 
     public string CleanButtonText => Localizer.Get(QueuePosition > 0 ? "DiskSpaceQueuedButton"
         : IsPaused ? "DiskSpacePausedButton"
@@ -122,51 +149,67 @@ public abstract partial class DiskSpaceCleanupItem : DiskSpaceItem
         FreedBytes = 0;
         IsFreedBytesKnown = false;
         WasCancelled = false;
+        ProgressText = "";
+        HasDeterminateProgress = false;
+        ProgressPercent = 0;
+        var runId = ++_cleanRunId;
 
         long? before = null;
         var startedDeleting = false;
         var succeeded = false;
         var cancelled = false;
         string? failure = null;
-        try
-        {
-            if (pauseGate is not null)
-                await pauseGate.WaitIfPausedAsync(cancellationToken);
-            using (PauseGate.Enter(pauseGate))
-            {
-                // Measure immediately before deleting; the last UI scan may be stale.
-                before = await Task.Run(() => ScanCore(cancellationToken), cancellationToken);
-                SizeBytes = before;
-                if (pauseGate is not null)
-                    await pauseGate.WaitIfPausedAsync(cancellationToken);
-                startedDeleting = true;
-                succeeded = await Task.Run(() => CleanCore(cancellationToken), cancellationToken);
-            }
-        }
-        catch (OperationCanceledException)
-        {
-            cancelled = true;
-        }
-        catch (Exception ex)
-        {
-            failure = ex.Message;
-        }
-
-        // Re-measure even after a failure or cancellation: a run that stopped part way through still
-        // freed whatever it had already deleted, and the row must show what is actually left.
         long? after = null;
         string? measurementFailure = null;
-        if (before is not null && startedDeleting)
+        using (var tracker = CleanupProgress.Begin(s => ApplyProgressSnapshot(runId, s), pauseGate))
         {
             try
             {
-                after = await Task.Run(() => ScanCore(CancellationToken.None), CancellationToken.None);
+                if (pauseGate is not null)
+                    await pauseGate.WaitIfPausedAsync(cancellationToken);
+                using (PauseGate.Enter(pauseGate))
+                {
+                    // Measure immediately before deleting; the last UI scan may be stale.
+                    tracker.SetPhase(CleanupPhase.Measuring);
+                    before = await Task.Run(() => ScanCore(cancellationToken), cancellationToken);
+                    SizeBytes = before;
+                    if (pauseGate is not null)
+                        await pauseGate.WaitIfPausedAsync(cancellationToken);
+                    startedDeleting = true;
+                    tracker.SetPhase(CleanupPhase.Cleaning, expectedTotalBytes: Math.Max(0, before.Value));
+                    succeeded = await Task.Run(() => CleanCore(cancellationToken), cancellationToken);
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                cancelled = true;
             }
             catch (Exception ex)
             {
-                measurementFailure = Localizer.Get("DiskSpaceCleanMeasurementFailed") + " " + ex.Message;
+                failure = ex.Message;
+            }
+
+            // Re-measure even after a failure or cancellation: a run that stopped part way through still
+            // freed whatever it had already deleted, and the row must show what is actually left.
+            if (before is not null && startedDeleting)
+            {
+                tracker.SetPhase(CleanupPhase.Verifying);
+                try
+                {
+                    after = await Task.Run(() => ScanCore(CancellationToken.None), CancellationToken.None);
+                }
+                catch (Exception ex)
+                {
+                    measurementFailure = Localizer.Get("DiskSpaceCleanMeasurementFailed") + " " + ex.Message;
+                }
             }
         }
+
+        _cleanRunId++;
+        _lastProgressSnapshot = null;
+        ProgressText = "";
+        HasDeterminateProgress = false;
+        ProgressPercent = 0;
 
         if (before is { } start && after is { } remaining)
         {
@@ -209,15 +252,89 @@ public abstract partial class DiskSpaceCleanupItem : DiskSpaceItem
         return FreedBytes;
     }
 
+    private void ApplyProgressSnapshot(int runId, CleanupProgressSnapshot snapshot)
+    {
+        if (Dispatcher.UIThread.CheckAccess())
+        {
+            ApplyProgressOnUi(runId, snapshot);
+            return;
+        }
+        Dispatcher.UIThread.Post(() => ApplyProgressOnUi(runId, snapshot));
+    }
+
+    private void ApplyProgressOnUi(int runId, CleanupProgressSnapshot snapshot)
+    {
+        if (runId != _cleanRunId || State != DiskSpaceItemState.Working)
+            return;
+
+        _lastProgressSnapshot = snapshot;
+        if (snapshot.Phase == CleanupPhase.Verifying)
+        {
+            if (HasDeterminateProgress)
+                ProgressPercent = 100;
+        }
+        else
+        {
+            HasDeterminateProgress = snapshot.IsDeterminate;
+            ProgressPercent = snapshot.Percent;
+        }
+        ProgressText = FormatProgress(snapshot);
+    }
+
+    private static string FormatProgress(CleanupProgressSnapshot snapshot) =>
+        snapshot.Phase switch
+        {
+            CleanupPhase.Measuring => snapshot.FilesProcessed > 0
+                ? string.Format(
+                    Localizer.Get("DiskSpaceMeasuringProgress"),
+                    snapshot.FilesProcessed,
+                    ByteSize.Format(snapshot.ProcessedBytes)
+                )
+                : snapshot.ActiveElapsedSeconds >= 2
+                    ? string.Format(Localizer.Get("DiskSpaceMeasuringElapsed"), FormatElapsed(snapshot.ActiveElapsedSeconds))
+                    : Localizer.Get("DiskSpaceMeasuring"),
+            CleanupPhase.Verifying => Localizer.Get("DiskSpaceVerifying"),
+            _ => snapshot.TotalSteps > 0
+                ? string.Format(
+                    Localizer.Get("DiskSpaceCleaningStepProgress"),
+                    snapshot.CompletedSteps,
+                    snapshot.TotalSteps,
+                    (int)Math.Round(snapshot.Percent)
+                )
+                : snapshot.IsDeterminate && snapshot.TotalBytes > 0
+                    ? string.Format(
+                        Localizer.Get("DiskSpaceCleaningByteProgress"),
+                        (int)Math.Round(snapshot.Percent),
+                        ByteSize.Format(snapshot.ProcessedBytes),
+                        ByteSize.Format(snapshot.TotalBytes)
+                    )
+                    : snapshot.FilesProcessed > 0
+                        ? string.Format(Localizer.Get("DiskSpaceCleaningFileProgress"), snapshot.FilesProcessed)
+                        : snapshot.ActiveElapsedSeconds >= 1
+                            ? string.Format(Localizer.Get("DiskSpaceCleaningElapsed"), FormatElapsed(snapshot.ActiveElapsedSeconds))
+                            : Localizer.Get("DiskSpaceCleaning"),
+        };
+
+    private static string FormatElapsed(int totalSeconds)
+    {
+        var minutes = totalSeconds / 60;
+        var seconds = totalSeconds % 60;
+        return $"{minutes}:{seconds:D2}";
+    }
+
     protected override string BuildStatusText()
     {
         if (QueuePosition > 0)
             return string.Format(Localizer.Get("DiskSpaceQueuePosition"), QueuePosition);
         if (IsPaused)
-            return Localizer.Get("DiskSpacePaused");
+            return HasDeterminateProgress
+                ? string.Format(Localizer.Get("DiskSpacePausedProgress"), (int)Math.Round(ProgressPercent))
+                : Localizer.Get("DiskSpacePaused");
         return State switch
         {
-            DiskSpaceItemState.Working => Localizer.Get("DiskSpaceCleaning"),
+            DiskSpaceItemState.Working => ProgressText.Length > 0
+                ? ProgressText
+                : Localizer.Get("DiskSpaceCleaning"),
             DiskSpaceItemState.Done => string.Format(
                 Localizer.Get("DiskSpaceCleaned"),
                 ByteSize.Format(FreedBytes)
@@ -228,6 +345,8 @@ public abstract partial class DiskSpaceCleanupItem : DiskSpaceItem
 
     public override void NotifyLanguageChanged()
     {
+        if (_lastProgressSnapshot is { } snapshot && State == DiskSpaceItemState.Working)
+            ProgressText = FormatProgress(snapshot);
         base.NotifyLanguageChanged();
         OnPropertyChanged(nameof(CleanButtonText));
     }

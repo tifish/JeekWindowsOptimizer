@@ -21,8 +21,12 @@ public sealed class OldDriversCleanupItem : DiskSpaceCleanupItem
         // every candidate, and PnPUtil supplies the final in-use guard for each deletion anyway.
         var candidates = await DriverStoreCleanup.Candidates(cancellationToken);
         var complete = true;
-        foreach (var package in candidates)
+        var total = candidates.Count;
+        if (total > 0)
+            CleanupProgress.SetStepProgress(0, total);
+        for (var i = 0; i < total; i++)
         {
+            var package = candidates[i];
             await PauseGate.WaitCurrentIfPausedAsync(cancellationToken);
             try
             {
@@ -33,6 +37,7 @@ public sealed class OldDriversCleanupItem : DiskSpaceCleanupItem
                 // A package that became busy or in use must not discard the packages already removed.
                 complete = false;
             }
+            CleanupProgress.SetStepProgress(i + 1, total);
         }
         return complete && (await DriverStoreCleanup.Candidates(cancellationToken)).Count == 0;
     }

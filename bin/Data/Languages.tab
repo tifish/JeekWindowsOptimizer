@@ -678,7 +678,9 @@ CleanDiskSpaceItem	Clean	清理
 DiskSpaceQueuedButton	Queued	排队中
 DiskSpaceQueuePosition	Queued (#{0})	排队中（第 {0} 项）
 DiskSpaceOperationQueueRunning	Running: {0} ({1} waiting)	正在执行：{0}（还有 {1} 项等待）
+DiskSpaceOperationQueueRunningProgress	Running: {0} · {1} ({2} waiting)	正在执行：{0} · {1}（还有 {2} 项等待）
 DiskSpaceOperationQueuePausedItem	Paused: {0} ({1} waiting)	已暂停：{0}（还有 {1} 项等待）
+DiskSpaceOperationQueuePausedItemProgress	Paused: {0} ({1}%, {2} waiting)	已暂停：{0}（{1}%，还有 {2} 项等待）
 DiskSpaceOperationQueuePaused	Cleanup paused ({0} waiting)	已暂停清理（还有 {0} 项等待）
 DiskSpaceOperationQueueCancelled	Cleanup stopped: {0} completed, {1} cancelled. Freed about {2}.	已停止清理：完成 {0} 项，取消 {1} 项，已释放约 {2}。
 DiskSpaceOperationQueueCompleted	Queue finished: {0} succeeded, {1} failed. Freed about {2}.	队列执行完成：成功 {0} 项，失败 {1} 项，共释放约 {2}。
@@ -686,7 +688,16 @@ DiskSpacePauseCleanup	Pause	暂停
 DiskSpaceResumeCleanup	Resume	继续
 DiskSpaceCancelCleanup	Stop	停止
 DiskSpacePaused	Paused	已暂停
+DiskSpacePausedProgress	Paused ({0}%)	已暂停（{0}%）
 DiskSpacePausedButton	Paused	已暂停
+DiskSpaceMeasuring	Measuring files…	正在统计待清理文件…
+DiskSpaceMeasuringProgress	Measuring… {0:N0} files ({1})	正在统计… {0:N0} 个文件（{1}）
+DiskSpaceMeasuringElapsed	Measuring… ({0})	正在统计…（已耗时 {0}）
+DiskSpaceCleaningByteProgress	Cleaning… {0}% ({1} / {2})	正在清理… {0}%（{1} / {2}）
+DiskSpaceCleaningStepProgress	Cleaning… {0} / {1} ({2}%)	正在清理… {0} / {1}（{2}%）
+DiskSpaceCleaningFileProgress	Cleaning… {0:N0} files	正在清理… 已处理 {0:N0} 个文件
+DiskSpaceCleaningElapsed	Cleaning… ({0})	正在清理…（已耗时 {0}）
+DiskSpaceVerifying	Verifying remaining space…	正在统计剩余空间…
 DiskSpaceCleanCancelledFreed	Cleanup cancelled (freed {0}).	清理已取消（已释放 {0}）。
 DiskSpaceCleanCancelledNone	Cleanup cancelled.	清理已取消。
 DiskSpaceQueuedSourceChanged	The source location changed while queued. Please rescan and confirm again.	等待期间源位置已发生变化，请重新扫描后再确认迁移。

@@ -1,5 +1,6 @@
 using Avalonia.Controls;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using JeekTools;
 using JeekWindowsOptimizer.Views;
 
@@ -165,7 +166,7 @@ internal static class DiskSpaceOperationQueueProbe
             await Layout();
             Check(vm.IsDiskSpacePaused && vm.OperationQueue.IsPaused && checkedItem.IsPaused,
                 "mid-item pause updates queue and current item");
-            Check(!vm.IsDiskSpaceProgressVisible, "progress indicator pauses/hides when paused");
+            Check(!vm.IsDiskSpaceProgressIndeterminate, "batch progress stays determinate (no pulsing) when paused");
             Check(!vm.CleanCheckedDiskSpaceItemsCommand.CanExecute(null) && !cleanBtn.IsEffectivelyEnabled,
                 "Clean checked stays disabled while paused");
             Check(vm.PauseResumeDiskSpaceCleanupGlyph == "\uE768", "pause button switches to Resume glyph");
@@ -286,6 +287,275 @@ internal static class DiskSpaceOperationQueueProbe
             if (Directory.Exists(tempDir))
                 Directory.Delete(tempDir, recursive: true);
         }
+    }
+
+    public static async Task<string> RunProgressAsync(MainWindow window, MainViewModel vm)
+    {
+        if (vm.IsDiskSpaceActive)
+            throw new InvalidOperationException("Wait until the current disk operation/scan finishes.");
+
+        vm.EnsureDiskSpaceItems();
+        var savedTab = vm.SelectedTabIndex;
+        var savedSearch = vm.SearchText;
+        var savedScannedOnce = vm.DiskSpaceScannedOnce;
+        var savedAllGroups = vm.AllDiskSpaceGroups.ToList();
+        var savedDisplayedGroups = vm.DiskSpaceGroups.ToList();
+
+        async Task Layout()
+        {
+            await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+            await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+        }
+
+        async Task WaitUntilAsync(Func<bool> predicate, string failureMessage, int timeoutMs = 5000)
+        {
+            var deadline = Environment.TickCount64 + timeoutMs;
+            while (!predicate())
+            {
+                if (Environment.TickCount64 > deadline)
+                    throw new InvalidOperationException("FAIL: " + failureMessage);
+                await Task.Delay(25);
+            }
+        }
+
+        var tempDir = Path.Join(Path.GetTempPath(), "JeekCleanupProgressProbe-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempDir);
+
+        try
+        {
+            var byteItem = new ByteProgressCleanup("ByteItem", tempDir);
+            var stepItem = new StepProgressCleanup("StepItem", totalSteps: 4);
+            var elapsedItem = new ElapsedOnlyCleanup("ElapsedItem");
+
+            vm.AllDiskSpaceGroups.Clear();
+            vm.AllDiskSpaceGroups.Add(new DiskSpaceGroup("DiskSpaceCleanup", [byteItem, stepItem, elapsedItem]));
+            vm.DiskSpaceGroups.Replace([.. vm.AllDiskSpaceGroups]);
+            vm.DiskSpaceScannedOnce = true;
+            vm.SearchText = "";
+            vm.SelectedTabIndex = MainViewModel.DiskSpaceTabIndex;
+            await Layout();
+
+            var toolbarBar = window.FindControl<ProgressBar>("DiskSpaceToolbarProgressBar")
+                ?? throw new InvalidOperationException("Missing #DiskSpaceToolbarProgressBar");
+            var toolbarText = window.FindControl<TextBlock>("DiskSpaceToolbarProgressText")
+                ?? throw new InvalidOperationException("Missing #DiskSpaceToolbarProgressText");
+            var itemsControl = window.FindControl<ItemsControl>("DiskSpaceGroupsItemsControl")
+                ?? throw new InvalidOperationException("Missing #DiskSpaceGroupsItemsControl");
+
+            // 1. Byte-based progress via real FileSystemCleaner + batch progress across 2 items + pause freeze.
+            var batchTask = vm.CleanDiskSpaceItemsAsync([byteItem, stepItem], confirm: false);
+            await byteItem.MidPointReached.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            await WaitUntilAsync(() => byteItem.HasDeterminateProgress && byteItem.ProgressPercent >= 45,
+                "byte-based cleanup reports determinate progress");
+            await Layout();
+
+            var byteCard = itemsControl.GetVisualDescendants().OfType<Border>()
+                .Single(b => b.Classes.Contains("setting-card") && ReferenceEquals(b.DataContext, byteItem));
+            var rowBar = byteCard.GetVisualDescendants().OfType<ProgressBar>().Single();
+            Check(rowBar.IsVisible && !rowBar.IsIndeterminate && rowBar.Value >= 45,
+                "cleanup row shows determinate ProgressBar with live percentage");
+            Check(vm.IsDiskSpaceProgressVisible && !toolbarBar.IsIndeterminate && toolbarBar.Value >= 20
+                && toolbarText.IsVisible && toolbarText.Text!.EndsWith('%'),
+                "toolbar shows determinate batch ProgressBar and percentage text");
+            Check(byteItem.StatusText.Contains('%') && vm.StatusMessage.Contains('%'),
+                "row status pill and footer status bar both display live percentage");
+
+            // Pause freezes determinate progress bar and shows paused percentage.
+            vm.TogglePauseDiskSpaceCleanupCommand.Execute(null);
+            await Layout();
+            Check(rowBar.IsVisible && !rowBar.IsIndeterminate && byteItem.StatusText.Contains('%')
+                && vm.IsDiskSpaceProgressVisible && !toolbarBar.IsIndeterminate,
+                "paused determinate cleanup keeps progress bar frozen at percentage");
+            vm.TogglePauseDiskSpaceCleanupCommand.Execute(null);
+            byteItem.ContinueGate.TrySetResult();
+
+            // 2. Step-based progress on second item (1/4 -> 2/4 -> 4/4) and batch total >= 50%.
+            await stepItem.WaitStepGateAsync(2);
+            await WaitUntilAsync(() => stepItem.HasDeterminateProgress && Math.Abs(stepItem.ProgressPercent - 50) < 0.5,
+                "step-based cleanup reports 2/4 = 50%");
+            await Layout();
+            Check(stepItem.StatusText.Contains("2 / 4") && vm.DiskSpaceProgressPercent >= 74,
+                "step item displays 2 / 4 and batch progress reaches ~75%");
+            stepItem.ReleaseAll();
+            await batchTask.WaitAsync(TimeSpan.FromSeconds(10));
+            await Layout();
+
+            Check(!byteItem.IsProgressBarVisible && !stepItem.IsProgressBarVisible
+                && !byteItem.HasDeterminateProgress && byteItem.ProgressText.Length == 0
+                && !vm.IsDiskSpaceProgressVisible && !vm.HasDiskSpaceProgressPercentText,
+                "progress state and bars clear after completion");
+
+            // 3. Indeterminate cleanup shows live elapsed time and hides pulsing bar on pause.
+            var elapsedTask = vm.CleanDiskSpaceItemsAsync([elapsedItem], confirm: false);
+            await elapsedItem.Started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            await WaitUntilAsync(() => !elapsedItem.HasDeterminateProgress && elapsedItem.ProgressText.Contains("0:0"),
+                "indeterminate cleanup displays live elapsed time");
+            await Layout();
+            Check(vm.IsDiskSpaceProgressVisible && vm.IsDiskSpaceProgressIndeterminate,
+                "single indeterminate item uses indeterminate bar with elapsed text");
+            vm.TogglePauseDiskSpaceCleanupCommand.Execute(null);
+            await Layout();
+            Check(!vm.IsDiskSpaceProgressVisible && !elapsedItem.IsProgressBarVisible,
+                "pausing an indeterminate cleanup hides pulsing progress bars");
+            vm.TogglePauseDiskSpaceCleanupCommand.Execute(null);
+            elapsedItem.FinishGate.TrySetResult();
+            await elapsedTask.WaitAsync(TimeSpan.FromSeconds(10));
+
+            // 4. DiskCleanupTool COM callback forwards dwlSpaceFreed/dwlSpaceToFree into CleanupProgress.
+            var comSnapshots = new List<CleanupProgressSnapshot>();
+            using (var comTracker = CleanupProgress.Begin(s => { lock (comSnapshots) comSnapshots.Add(s); }))
+            {
+                comTracker.SetPhase(CleanupPhase.Cleaning, expectedTotalBytes: 8192);
+                var comFake = new ProgressCallbackFake();
+                Check(DiskCleanupTool.RunHandlerInstance(comFake, IntPtr.Zero, @"C:\", "FakeProgress", purge: true, out _),
+                    "COM handler progress run succeeds");
+            }
+            lock (comSnapshots)
+                Check(comSnapshots.Any(s => s.IsDeterminate && s.Percent >= 50 && s.TotalBytes == 8192),
+                    "DiskCleanupTool PurgeProgress updates CleanupProgress determinately");
+
+            return "PASS progress: FileSystemCleaner byte progress, row & toolbar determinate ProgressBars, pause percentage freeze, step progress (2/4), indeterminate elapsed timer & pause hide, COM PurgeProgress forwarding, and post-clean reset";
+        }
+        finally
+        {
+            vm.OperationQueue.CancelCleanup();
+            vm.OperationQueue.Resume();
+            vm.AllDiskSpaceGroups.Clear();
+            vm.AllDiskSpaceGroups.AddRange(savedAllGroups);
+            vm.DiskSpaceGroups.Replace(savedDisplayedGroups);
+            vm.DiskSpaceScannedOnce = savedScannedOnce;
+            vm.SearchText = savedSearch;
+            vm.SelectedTabIndex = savedTab;
+            vm.NotifyDiskSpaceTestSummaryRefresh();
+            await Layout();
+            if (Directory.Exists(tempDir))
+                Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    private sealed class ByteProgressCleanup : DiskSpaceCleanupItem
+    {
+        private readonly string _name;
+        private readonly string _dirA;
+        private readonly string _dirB;
+        public TaskCompletionSource MidPointReached { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource ContinueGate { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public override string NameKey => _name;
+        public override string DescriptionKey => "TempFilesCleanupDescription";
+
+        public ByteProgressCleanup(string name, string root)
+        {
+            _name = name;
+            _dirA = Path.Join(root, "partA");
+            _dirB = Path.Join(root, "partB");
+            Directory.CreateDirectory(_dirA);
+            Directory.CreateDirectory(_dirB);
+            File.WriteAllBytes(Path.Join(_dirA, "one.bin"), new byte[1024]);
+            File.WriteAllBytes(Path.Join(_dirB, "two.bin"), new byte[1024]);
+            SizeBytes = 2048;
+            State = DiskSpaceItemState.Scanned;
+        }
+
+        protected override Task<long> ScanCore(CancellationToken cancellationToken) =>
+            Task.FromResult(FileSystemCleaner.GetDirectorySize(_dirA, cancellationToken)
+                + FileSystemCleaner.GetDirectorySize(_dirB, cancellationToken));
+
+        protected override async Task<bool> CleanCore(CancellationToken cancellationToken)
+        {
+            FileSystemCleaner.DeleteDirectoryContents(_dirA, cancellationToken);
+            // Allow throttled emit window so midpoint is guaranteed to emit even on fast disks.
+            await Task.Delay(100, cancellationToken);
+            CleanupProgress.ReportBytesDelta(0, 0, 0);
+            MidPointReached.TrySetResult();
+            await ContinueGate.Task.WaitAsync(TimeSpan.FromSeconds(10), cancellationToken);
+            FileSystemCleaner.DeleteDirectoryContents(_dirB, cancellationToken);
+            return true;
+        }
+    }
+
+    private sealed class StepProgressCleanup : DiskSpaceCleanupItem
+    {
+        private readonly string _name;
+        private readonly int _totalSteps;
+        private readonly TaskCompletionSource[] _reached;
+        private readonly TaskCompletionSource _release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private long _bytes = 400;
+        public override string NameKey => _name;
+        public override string DescriptionKey => "TempFilesCleanupDescription";
+
+        public StepProgressCleanup(string name, int totalSteps)
+        {
+            _name = name;
+            _totalSteps = totalSteps;
+            _reached = Enumerable.Range(0, totalSteps)
+                .Select(_ => new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)).ToArray();
+            SizeBytes = _bytes;
+            State = DiskSpaceItemState.Scanned;
+        }
+
+        public Task WaitStepGateAsync(int stepOneBased) =>
+            _reached[stepOneBased - 1].Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        public void ReleaseAll() => _release.TrySetResult();
+
+        protected override Task<long> ScanCore(CancellationToken cancellationToken) => Task.FromResult(_bytes);
+
+        protected override async Task<bool> CleanCore(CancellationToken cancellationToken)
+        {
+            CleanupProgress.SetStepProgress(0, _totalSteps);
+            for (var i = 0; i < _totalSteps; i++)
+            {
+                CleanupProgress.SetStepProgress(i + 1, _totalSteps);
+                _reached[i].TrySetResult();
+                if (i == 1)
+                    await _release.Task.WaitAsync(TimeSpan.FromSeconds(10), cancellationToken);
+            }
+            _bytes = 0;
+            return true;
+        }
+    }
+
+    private sealed class ElapsedOnlyCleanup : DiskSpaceCleanupItem
+    {
+        private readonly string _name;
+        private long _bytes = 100;
+        public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource FinishGate { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public override string NameKey => _name;
+        public override string DescriptionKey => "TempFilesCleanupDescription";
+
+        public ElapsedOnlyCleanup(string name)
+        {
+            _name = name;
+            SizeBytes = _bytes;
+            State = DiskSpaceItemState.Scanned;
+        }
+
+        protected override Task<long> ScanCore(CancellationToken cancellationToken) => Task.FromResult(_bytes);
+
+        protected override async Task<bool> CleanCore(CancellationToken cancellationToken)
+        {
+            Started.TrySetResult();
+            await FinishGate.Task.WaitAsync(TimeSpan.FromSeconds(10), cancellationToken);
+            _bytes = 0;
+            return true;
+        }
+    }
+
+    private sealed class ProgressCallbackFake : DiskCleanupTool.IEmptyVolumeCache2
+    {
+        public int Initialize(IntPtr hkRegKey, string pcwszVolume, ref IntPtr ppwszDisplayName, ref IntPtr ppwszDescription, ref uint pdwFlags) => 0;
+        public int InitializeEx(IntPtr hkRegKey, string pcwszVolume, string pcwszKeyName, ref IntPtr ppwszDisplayName, ref IntPtr ppwszDescription, ref IntPtr ppwszBtnText, ref uint pdwFlags) => 0;
+        public int GetSpaceUsed(out ulong pdwlSpaceUsed, DiskCleanupTool.IEmptyVolumeCacheCallBack? picb) { pdwlSpaceUsed = 8192; return 0; }
+        public int Purge(ulong dwlSpaceToFree, DiskCleanupTool.IEmptyVolumeCacheCallBack? picb)
+        {
+            picb?.PurgeProgress(4096, 8192, 0, null);
+            Thread.Sleep(100);
+            picb?.PurgeProgress(6144, 8192, 0, null);
+            return 0;
+        }
+        public int ShowProperties(IntPtr hwnd) => 0;
+        public int Deactivate(out uint pdwFlags) { pdwFlags = 0; return 0; }
     }
 
     private sealed class SteppedCleanup : DiskSpaceCleanupItem

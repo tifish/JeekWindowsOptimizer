@@ -81,7 +81,9 @@ public static class FileSystemCleaner
                 PauseGate.WaitCurrentIfPaused(cancellationToken);
                 try
                 {
-                    total += file.Length;
+                    var length = file.Length;
+                    total += length;
+                    CleanupProgress.ReportMeasuredFile(length);
                 }
                 catch
                 {
@@ -123,7 +125,9 @@ public static class FileSystemCleaner
                 PauseGate.WaitCurrentIfPaused(cancellationToken);
                 try
                 {
-                    total += file.Length;
+                    var length = file.Length;
+                    total += length;
+                    CleanupProgress.ReportMeasuredFile(length);
                 }
                 catch
                 {
@@ -293,17 +297,20 @@ public static class FileSystemCleaner
 
     private static long DeleteFile(FileInfo file)
     {
+        long length = 0;
         try
         {
-            var length = file.Length;
+            length = file.Length;
             if ((file.Attributes & FileAttributes.ReadOnly) != 0)
                 file.Attributes &= ~FileAttributes.ReadOnly;
             file.Delete();
+            CleanupProgress.ReportBytesDelta(length, length, 1);
             return length;
         }
         catch
         {
             // Locked by a running process or access denied.
+            CleanupProgress.ReportBytesDelta(length, 0, 1);
             return 0;
         }
     }

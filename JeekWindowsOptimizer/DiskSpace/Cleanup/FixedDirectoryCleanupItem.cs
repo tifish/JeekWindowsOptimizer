@@ -26,7 +26,12 @@ public abstract class FixedDirectoryCleanupItem : DiskSpaceCleanupItem
         var options = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = false,
             AttributesToSkip = FileAttributes.ReparsePoint };
         foreach (var file in new DirectoryInfo(path).EnumerateFiles("*", options))
-        { token.ThrowIfCancellationRequested(); size = checked(size + file.Length); }
+        {
+            PauseGate.WaitCurrentIfPaused(token);
+            var length = file.Length;
+            size = checked(size + length);
+            CleanupProgress.ReportMeasuredFile(length);
+        }
         return size;
     }
 

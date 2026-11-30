@@ -113,6 +113,7 @@ public static class DiskCleanupTool
     {
         var executedCount = 0;
         var allSucceeded = true;
+        ulong completedHandlersFreed = 0;
 
         foreach (var name in handlerNames)
         {
@@ -162,9 +163,12 @@ public static class DiskCleanupTool
                     volumeRoot,
                     name,
                     purge,
-                    out _,
-                    cancellationToken
+                    out var handlerSpaceUsed,
+                    cancellationToken,
+                    completedHandlersFreed
                 );
+                if (purge && handlerSpaceUsed > 0)
+                    completedHandlersFreed += handlerSpaceUsed;
                 if (!ok)
                     allSucceeded = false;
             }
@@ -187,7 +191,8 @@ public static class DiskCleanupTool
         string handlerName,
         bool purge,
         out ulong spaceUsed,
-        CancellationToken cancellationToken = default
+        CancellationToken cancellationToken = default,
+        ulong priorFreedBytes = 0
     )
     {
         spaceUsed = 0;
@@ -260,7 +265,7 @@ public static class DiskCleanupTool
             return false;
         }
 
-        var callback = new ProgressCallback(cancellationToken);
+        var callback = new ProgressCallback(cancellationToken, priorFreedBytes);
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -310,13 +315,22 @@ public static class DiskCleanupTool
             Marshal.FreeCoTaskMem(ptr);
     }
 
-    private sealed class ProgressCallback(CancellationToken cancellationToken) : IEmptyVolumeCacheCallBack
+    private sealed class ProgressCallback(CancellationToken cancellationToken, ulong priorFreedBytes) : IEmptyVolumeCacheCallBack
     {
         public int ScanProgress(ulong dwlSpaceUsed, uint dwFlags, string? pcwszStatus) =>
             CheckProgress();
 
-        public int PurgeProgress(ulong dwlSpaceFreed, ulong dwlSpaceToFree, uint dwFlags, string? pcwszStatus) =>
-            CheckProgress();
+        public int PurgeProgress(ulong dwlSpaceFreed, ulong dwlSpaceToFree, uint dwFlags, string? pcwszStatus)
+        {
+            var processed = ClampToInt64(priorFreedBytes + dwlSpaceFreed);
+            var total = ClampToInt64(priorFreedBytes + dwlSpaceToFree);
+            if (processed > 0 || total > 0)
+                CleanupProgress.SetByteProgress(processed, total);
+            return CheckProgress();
+        }
+
+        private static long ClampToInt64(ulong value) =>
+            value > long.MaxValue ? long.MaxValue : (long)value;
 
         private int CheckProgress()
         {

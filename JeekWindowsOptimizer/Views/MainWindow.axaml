@@ -1496,13 +1496,30 @@
                                     <TextBlock VerticalAlignment="Center" Text="{l:Localize ScanDiskSpace}" />
                                 </StackPanel>
                             </Button>
-                            <ProgressBar
-                                Width="96"
+                            <StackPanel
                                 Margin="4,0,0,0"
                                 VerticalAlignment="Center"
-                                Classes="thin-bar"
-                                IsIndeterminate="True"
-                                IsVisible="{Binding IsDiskSpaceProgressVisible}" />
+                                Orientation="Horizontal"
+                                Spacing="6"
+                                IsVisible="{Binding IsDiskSpaceProgressVisible}">
+                                <ProgressBar
+                                    x:Name="DiskSpaceToolbarProgressBar"
+                                    Width="120"
+                                    VerticalAlignment="Center"
+                                    Classes="thin-bar"
+                                    Maximum="100"
+                                    Minimum="0"
+                                    Value="{Binding DiskSpaceProgressPercent}"
+                                    IsIndeterminate="{Binding IsDiskSpaceProgressIndeterminate}" />
+                                <TextBlock
+                                    x:Name="DiskSpaceToolbarProgressText"
+                                    VerticalAlignment="Center"
+                                    FontSize="12"
+                                    FontWeight="SemiBold"
+                                    Foreground="{DynamicResource AccentBrush}"
+                                    Text="{Binding DiskSpaceProgressPercentText}"
+                                    IsVisible="{Binding HasDiskSpaceProgressPercentText}" />
+                            </StackPanel>
                         </StackPanel>
 
                         <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4">
@@ -1581,7 +1598,7 @@
                                                 <DataTemplate DataType="local:DiskSpaceCleanupItem" x:DataType="local:DiskSpaceCleanupItem">
                                                     <Border Classes="setting-card" Classes.large-size="{Binding IsLargeSize}">
                                                         <Grid ColumnDefinitions="* Auto">
-                                                            <Grid ColumnDefinitions="Auto *" RowDefinitions="Auto Auto Auto">
+                                                            <Grid ColumnDefinitions="Auto *" RowDefinitions="Auto Auto Auto Auto">
                                                                 <CheckBox
                                                                     Grid.Column="0"
                                                                     Grid.Row="0"
@@ -1627,6 +1644,18 @@
                                                                         Text="{Binding StatusText}"
                                                                         TextWrapping="Wrap" />
                                                                 </Border>
+                                                                <ProgressBar
+                                                                    Grid.Column="1"
+                                                                    Grid.Row="3"
+                                                                    MaxWidth="360"
+                                                                    Margin="0,7,24,0"
+                                                                    HorizontalAlignment="Stretch"
+                                                                    Classes="thin-bar"
+                                                                    IsIndeterminate="{Binding IsProgressIndeterminate}"
+                                                                    IsVisible="{Binding IsProgressBarVisible}"
+                                                                    Maximum="100"
+                                                                    Minimum="0"
+                                                                    Value="{Binding ProgressPercent}" />
                                                             </Grid>
                                                             <StackPanel
                                                                 Grid.Column="1"
