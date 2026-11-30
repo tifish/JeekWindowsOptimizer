@@ -46,7 +46,7 @@
 
 扫描状态与清理 / 迁移的忙碌状态独立：逐项更新汇总，已完成扫描的项目可以立即操作，无需等待耗时项。扫描期间禁止重复全量扫描，清理只包含已完成扫描且不忙碌的项目；汇总会提示仍在扫描。Debug MCP 的 `disk_space_items` 同时返回扫描状态与命令可用性。
 
-清理结果：已完成扫描的项在清理前直接复用已扫描的大小结果（不设时间上限，除非用户再次刷新重新扫描），避免再次遍历整个大目录；未扫描或上次完成/失败后重试时先重新测量。清理完成后通过 `MeasureRemainingCore` 复测剩余空间（NuGet / pnpm 直接测量已解析目录，不再额外拉起 CLI 查询路径）。`IsFreedBytesKnown` 表示本次是否完成前后测量；取消、执行异常或重扫失败时不沿用上次释放量，也不把未知剩余空间当作零。批量汇总提示失败项目。Debug MCP 的 `disk_space_cleanup_probe`（`scenario=accuracy`）可在进程内验证扫描结果复用、未扫描/重试预测量与所有异常分支，不接触真实文件。
+清理结果：已完成扫描的项在清理前直接复用已扫描的大小结果（不设时间上限，除非用户再次刷新重新扫描），避免再次遍历整个大目录；未扫描或上次完成/失败后重试时先重新测量。上一个 Windows 版本（`PreviousInstallationCleanupItem`）在扫描阶段直接通过 `DiskCleanupTool.PrepareSessionAsync`（`DiskCleanupSession`）在专用 STA 线程上初始化并扫描 `VolumeCaches` COM 处理器，保留有可清理空间的处理器会话直到清理、重扫或窗口关闭，清理时直接调用 `Purge` 而不再触发第二次 `GetSpaceUsed` 扫描（行为与系统 `cleanmgr` 一致）。清理完成后通过 `MeasureRemainingCore` 复测剩余空间（NuGet / pnpm 直接测量已解析目录，不再额外拉起 CLI 查询路径；上一个 Windows 版本在相关目录已删除时直接返回 0）。`IsFreedBytesKnown` 表示本次是否完成前后测量；取消、执行异常或重扫失败时不沿用上次释放量，也不把未知剩余空间当作零。批量汇总提示失败项目。Debug MCP 的 `disk_space_cleanup_probe`（`scenario=accuracy` / `previous_installation`）可在进程内验证扫描结果复用、COM 会话复用、未扫描/重试预测量与所有异常分支，不接触真实文件。
 
 浏览器缓存：Edge / Chrome 分别注册，扫描标准 User Data 下 Default、Profile N 和 Guest Profile 的 Cache / Code Cache。运行中拒绝清理，不结束浏览器进程。跳过带重解析点的配置与缓存路径，保留 Cookie、密码、历史和网站存储；占用文件残留时显示未完成。Debug MCP `disk_space_cleanup_probe` 的 `browser` 场景用独立样本验证多配置、运行检查、锁定文件、数据保留和链接跳过。
 

@@ -307,9 +307,14 @@ public abstract partial class DiskSpaceCleanupItem : DiskSpaceItem
                     snapshot.FilesProcessed,
                     ByteSize.Format(snapshot.ProcessedBytes)
                 )
-                : snapshot.ActiveElapsedSeconds >= 2
-                    ? string.Format(Localizer.Get("DiskSpaceMeasuringElapsed"), FormatElapsed(snapshot.ActiveElapsedSeconds))
-                    : Localizer.Get("DiskSpaceMeasuring"),
+                : snapshot.ProcessedBytes > 0
+                    ? string.Format(
+                        Localizer.Get("DiskSpaceMeasuringBytesProgress"),
+                        ByteSize.Format(snapshot.ProcessedBytes)
+                    )
+                    : snapshot.ActiveElapsedSeconds >= 2
+                        ? string.Format(Localizer.Get("DiskSpaceMeasuringElapsed"), FormatElapsed(snapshot.ActiveElapsedSeconds))
+                        : Localizer.Get("DiskSpaceMeasuring"),
             CleanupPhase.Preparing => FormatPreparingProgress(snapshot),
             CleanupPhase.Verifying => Localizer.Get("DiskSpaceVerifying"),
             _ => snapshot.TotalSteps > 0

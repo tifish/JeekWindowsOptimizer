@@ -21,6 +21,7 @@ internal static class DiskSpaceCleanupProbe
         if (scenario == "graphics") return await FixedDirectoryAsync();
         if (scenario == "services") return VerifyServiceRestoration();
         if (scenario == "disk_cleanup") return await DiskCleanupAsync();
+        if (scenario == "previous_installation") return await PreviousInstallationAsync();
         if (scenario == "drivers")
         {
             var packages = DriverStoreCleanup.Parse("Published Name: oem1.inf\nOriginal Name: gpu.inf\nProvider Name: Vendor\nClass Name: Display\nClass GUID: {4d36e968-e325-11ce-bfc1-08002be10318}\nClass Version: 2.0\nDriver Version: 01/01/2025 1.2.0.0\n\n发布名称: oem2.inf\n原始名称: gpu.inf\n提供商名称: Vendor\n类名: Display\n类 GUID: {4d36e968-e325-11ce-bfc1-08002be10318}\n驱动程序版本: 01/01/2026 1.10.0.0");
@@ -633,16 +634,239 @@ internal static class DiskSpaceCleanupProbe
         return "PASS disk_cleanup: live COM dry-run (no cleanmgr.exe), unknown handler, v2 purge, S_FALSE, zero bytes, v1 fallback, E_ABORT cancel, failure handling";
     }
 
+    private static async Task<string> PreviousInstallationAsync()
+    {
+        // 1. DiskCleanupSession scans once on a dedicated STA thread, purges on the same STA thread
+        //    without calling GetSpaceUsed again, forwards PurgeProgress, respects PauseGate, and deactivates.
+        var v2 = new FakeVolumeCache2 { SpaceUsed = 4096 };
+        var v1 = new FakeVolumeCache1 { SpaceUsed = 2048 };
+        var empty = new FakeVolumeCache2 { InitResult = 1, SpaceUsed = 9999 };
+        var zero = new FakeVolumeCache2 { SpaceUsed = 0 };
+        var pauseEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var pauseGate = new PauseGate();
+        var snapshots = new List<CleanupProgressSnapshot>();
+
+        v2.OnPurgeCallback = cb =>
+        {
+            var hr1 = cb?.PurgeProgress(2048, 4096, 0, "half") ?? 0;
+            if (hr1 != 0) return hr1;
+            pauseGate.Pause();
+            pauseEntered.TrySetResult();
+            return cb?.PurgeProgress(4096, 4096, 1, "done") ?? 0;
+        };
+
+        using (var session = await DiskCleanupTool.PrepareSessionFromFactoriesAsync(
+            [
+                ("FakeV2", () => v2),
+                ("FakeEmpty", () => empty),
+                ("FakeZero", () => zero),
+                ("FakeV1", () => v1),
+            ],
+            @"C:\"
+        ))
+        {
+            Require(session.HasHandlers && session.TotalBytes == 6144, "session sums reclaimable bytes across handlers");
+            Require(!empty.GetSpaceCalled && !empty.DeactivateCalled, "S_FALSE handler released immediately without Deactivate");
+            Require(zero.GetSpaceCalls == 1 && zero.DeactivateCalled, "zero-byte handler deactivated immediately during prepare");
+            Require(v2.GetSpaceCalls == 1 && v1.GetSpaceCalls == 1 && v2.PurgeCalls == 0 && v1.PurgeCalls == 0,
+                "prepare calls GetSpaceUsed once and defers Purge");
+            Require(!v2.DeactivateCalled && !v1.DeactivateCalled, "non-zero handlers stay active until purge or dispose");
+
+            using var tracker = CleanupProgress.Begin(s => { lock (snapshots) snapshots.Add(s); }, pauseGate);
+            tracker.SetPhase(CleanupPhase.Cleaning, expectedTotalBytes: session.TotalBytes);
+            using var _ = PauseGate.Enter(pauseGate);
+
+            var purgeTask = session.PurgeAsync();
+            await pauseEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await Task.Delay(50);
+            Require(!purgeTask.IsCompleted && v1.PurgeCalls == 0, "PauseGate pauses COM purge on STA thread");
+            pauseGate.Resume();
+            Require(await purgeTask.WaitAsync(TimeSpan.FromSeconds(5)), "prepared session purge succeeds");
+        }
+
+        Require(v2.GetSpaceCalls == 1 && v1.GetSpaceCalls == 1, "purge never calls GetSpaceUsed a second time");
+        Require(v2.PurgeCalls == 1 && v1.PurgeCalls == 1, "each prepared handler is purged once");
+        Require(v2.InitThreadId == v2.PurgeThreadId && v1.InitThreadId == v1.PurgeThreadId
+            && v2.InitThreadId == v1.InitThreadId, "initialize, scan, and purge share the same STA thread");
+        Require(v2.DeactivateCalled && v1.DeactivateCalled, "prepared handlers deactivate after purge");
+        lock (snapshots)
+        {
+            Require(!snapshots.Any(s => s.Phase is CleanupPhase.Measuring or CleanupPhase.Preparing),
+                "prepared session purge skips Measuring/Preparing rescan phases");
+            Require(snapshots.Any(s => s.Phase == CleanupPhase.Cleaning && s.IsDeterminate && s.TotalBytes == 6144 && s.ProcessedBytes >= 2048),
+                "prepared session purge reports combined determinate byte progress");
+        }
+        pauseGate.Dispose();
+
+        // 2. Disposing an unused session deactivates prepared handlers without purging.
+        var abandoned = new FakeVolumeCache2 { SpaceUsed = 1024 };
+        var abandonedSession = await DiskCleanupTool.PrepareSessionFromFactoriesAsync(
+            [("Abandoned", () => abandoned)], @"C:\");
+        Require(abandonedSession.HasHandlers && !abandoned.DeactivateCalled, "abandoned session holds active handler");
+        abandonedSession.Dispose();
+        Require(abandoned.DeactivateCalled && abandoned.PurgeCalls == 0, "disposing unused session deactivates without purge");
+
+        // 3. PreviousInstallationCleanupItem: initial scan -> clean calls GetSpaceUsed only ONCE total.
+        var root = Path.Join(Path.GetTempPath(), "JeekPrevInstallProbe-" + Guid.NewGuid().ToString("N"));
+        var fakeWindowsOld = Path.Join(root, "Windows.old");
+        Directory.CreateDirectory(fakeWindowsOld);
+        try
+        {
+            var file1 = Path.Join(fakeWindowsOld, "part1.bin");
+            var file2 = Path.Join(fakeWindowsOld, "part2.bin");
+            File.WriteAllBytes(file1, new byte[2000]);
+            File.WriteAllBytes(file2, new byte[3000]);
+
+            var createdHandlers = new List<FakeVolumeCache2>();
+            var fallbackCalls = 0;
+            CancellationTokenSource? cancelMidPurgeCts = null;
+
+            FakeVolumeCache2 CreateFileHandler()
+            {
+                var h = new FakeVolumeCache2
+                {
+                    ComputeSpaceUsed = () => Directory.Exists(fakeWindowsOld)
+                        ? (ulong)FileSystemCleaner.GetDirectorySize(fakeWindowsOld)
+                        : 0UL,
+                    OnPurgeCallback = cb =>
+                    {
+                        if (File.Exists(file1))
+                        {
+                            File.Delete(file1);
+                            var hr = cb?.PurgeProgress(2000, 5000, 0, "part1") ?? 0;
+                            if (hr != 0) return hr;
+                        }
+                        if (cancelMidPurgeCts is not null)
+                        {
+                            cancelMidPurgeCts.Cancel();
+                            return cb?.PurgeProgress(2000, 5000, 0, "cancel") ?? 0;
+                        }
+                        if (File.Exists(file2))
+                        {
+                            File.Delete(file2);
+                            var hr = cb?.PurgeProgress(5000, 5000, 1, "part2") ?? 0;
+                            if (hr != 0) return hr;
+                        }
+                        if (Directory.Exists(fakeWindowsOld) && !Directory.EnumerateFileSystemEntries(fakeWindowsOld).Any())
+                            Directory.Delete(fakeWindowsOld);
+                        return 0;
+                    },
+                };
+                createdHandlers.Add(h);
+                return h;
+            }
+
+            using var item = new PreviousInstallationCleanupItem(
+                () => [fakeWindowsOld],
+                ct => DiskCleanupTool.PrepareSessionFromFactoriesAsync([("Previous Installations", CreateFileHandler)], @"C:\", ct),
+                _ => { fallbackCalls++; return Task.FromResult(true); }
+            );
+
+            await item.RefreshAsync();
+            Require(item.State == DiskSpaceItemState.Scanned && item.SizeBytes == 5000 && item.HasPreparedSession,
+                "initial RefreshAsync prepares COM session and reports size");
+            Require(createdHandlers.Count == 1 && createdHandlers[0].GetSpaceCalls == 1,
+                "initial RefreshAsync scans once");
+
+            var sawPreparingOrMeasuringOnClean = false;
+            item.PropertyChanged += (_, e) =>
+            {
+                if (e.PropertyName == nameof(DiskSpaceCleanupItem.ProgressText)
+                    && item.State == DiskSpaceItemState.Working
+                    && (item.ProgressText.Contains("Preparing", StringComparison.OrdinalIgnoreCase)
+                        || item.ProgressText.Contains("准备")
+                        || item.ProgressText.Contains("Measuring", StringComparison.OrdinalIgnoreCase)
+                        || item.ProgressText.Contains("统计待清理")))
+                    sawPreparingOrMeasuringOnClean = true;
+            };
+
+            var freed = await item.CleanAsync();
+            Require(freed == 5000 && item.State == DiskSpaceItemState.Done && item.SizeBytes == 0 && !item.HasPreparedSession,
+                "CleanAsync after RefreshAsync frees full size and releases session");
+            Require(createdHandlers.Count == 1 && createdHandlers[0].GetSpaceCalls == 1 && createdHandlers[0].PurgeCalls == 1
+                && createdHandlers[0].DeactivateCalled && fallbackCalls == 0 && !sawPreparingOrMeasuringOnClean,
+                "CleanAsync after RefreshAsync never rescans Windows.old");
+
+            // 4. Rescan disposes previous session; Dispose cleans up held session.
+            Directory.CreateDirectory(fakeWindowsOld);
+            File.WriteAllBytes(file1, new byte[2000]);
+            await item.RefreshAsync();
+            var second = createdHandlers[^1];
+            Require(!second.DeactivateCalled && item.HasPreparedSession, "rescan prepares fresh session");
+            await item.RefreshAsync();
+            var third = createdHandlers[^1];
+            Require(second.DeactivateCalled && !third.DeactivateCalled, "second RefreshAsync deactivates prior session");
+            item.Dispose();
+            Require(third.DeactivateCalled && !item.HasPreparedSession, "item.Dispose deactivates held session");
+
+            // 5. Unscanned CleanAsync + mid-purge cancellation + retry: each run scans at most once.
+            File.WriteAllBytes(file1, new byte[2000]);
+            File.WriteAllBytes(file2, new byte[3000]);
+            using var unscannedItem = new PreviousInstallationCleanupItem(
+                () => [fakeWindowsOld],
+                ct => DiskCleanupTool.PrepareSessionFromFactoriesAsync([("Previous Installations", CreateFileHandler)], @"C:\", ct),
+                _ => { fallbackCalls++; return Task.FromResult(true); }
+            );
+            var beforeCount = createdHandlers.Count;
+            using (cancelMidPurgeCts = new CancellationTokenSource())
+            {
+                var partialFreed = await unscannedItem.CleanAsync(cancelMidPurgeCts.Token);
+                Require(partialFreed == 2000 && unscannedItem.WasCancelled && unscannedItem.IsFreedBytesKnown
+                    && unscannedItem.SizeBytes == 3000 && unscannedItem.State == DiskSpaceItemState.Failed
+                    && !unscannedItem.HasPreparedSession,
+                    "cancelled mid-purge reports partial freed space accurately");
+            }
+            cancelMidPurgeCts = null;
+            Require(createdHandlers.Count == beforeCount + 1
+                && createdHandlers[^1].GetSpaceCalls == 1
+                && createdHandlers[^1].PurgeCalls == 1
+                && createdHandlers[^1].DeactivateCalled,
+                "unscanned CleanAsync scans once and immediately reuses prepared session");
+
+            var retryFreed = await unscannedItem.CleanAsync();
+            Require(retryFreed == 3000 && unscannedItem.State == DiskSpaceItemState.Done && unscannedItem.SizeBytes == 0
+                && createdHandlers.Count == beforeCount + 2
+                && createdHandlers[^1].GetSpaceCalls == 1
+                && createdHandlers[^1].PurgeCalls == 1
+                && createdHandlers[^1].DeactivateCalled
+                && fallbackCalls == 0,
+                "retry after partial cancel scans remaining once and finishes cleanly");
+
+            // 6. External removal between RefreshAsync and CleanAsync disposes session without purging.
+            Directory.CreateDirectory(fakeWindowsOld);
+            File.WriteAllBytes(file1, new byte[2000]);
+            await unscannedItem.RefreshAsync();
+            var externalHandler = createdHandlers[^1];
+            Directory.Delete(fakeWindowsOld, recursive: true);
+            await unscannedItem.CleanAsync();
+            Require(unscannedItem.State == DiskSpaceItemState.Done && unscannedItem.SizeBytes == 0
+                && externalHandler.DeactivateCalled && externalHandler.PurgeCalls == 0,
+                "external removal before CleanAsync disposes prepared session without calling Purge");
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+                Directory.Delete(root, recursive: true);
+        }
+
+        return "PASS previous_installation: STA session reuse, single GetSpaceUsed across scan+clean, PauseGate/PurgeProgress forwarding, rescan/dispose cleanup, unscanned+cancel+retry, external removal";
+    }
+
     private sealed class FakeVolumeCache2 : DiskCleanupTool.IEmptyVolumeCache2
     {
         public int InitResult { get; set; }
         public ulong SpaceUsed { get; set; }
+        public Func<ulong>? ComputeSpaceUsed { get; set; }
         public int PurgeResult { get; set; }
         public Func<DiskCleanupTool.IEmptyVolumeCacheCallBack?, int>? OnPurgeCallback { get; set; }
         public bool InitExCalled { get; private set; }
-        public bool GetSpaceCalled { get; private set; }
+        public bool GetSpaceCalled => GetSpaceCalls > 0;
+        public int GetSpaceCalls { get; private set; }
+        public int PurgeCalls { get; private set; }
         public ulong PurgedBytes { get; private set; }
         public bool DeactivateCalled { get; private set; }
+        public int InitThreadId { get; private set; }
+        public int PurgeThreadId { get; private set; }
 
         public int Initialize(IntPtr hkRegKey, string pcwszVolume, ref IntPtr ppwszDisplayName, ref IntPtr ppwszDescription, ref uint pdwFlags) =>
             throw new NotSupportedException("Expected InitializeEx on IEmptyVolumeCache2");
@@ -650,18 +874,22 @@ internal static class DiskSpaceCleanupProbe
         public int InitializeEx(IntPtr hkRegKey, string pcwszVolume, string pcwszKeyName, ref IntPtr ppwszDisplayName, ref IntPtr ppwszDescription, ref IntPtr ppwszBtnText, ref uint pdwFlags)
         {
             InitExCalled = true;
+            InitThreadId = Environment.CurrentManagedThreadId;
             return InitResult;
         }
 
         public int GetSpaceUsed(out ulong pdwlSpaceUsed, DiskCleanupTool.IEmptyVolumeCacheCallBack? picb)
         {
-            GetSpaceCalled = true;
-            pdwlSpaceUsed = SpaceUsed;
-            return picb?.ScanProgress(SpaceUsed, 1, null) ?? 0;
+            GetSpaceCalls++;
+            var space = ComputeSpaceUsed is not null ? ComputeSpaceUsed() : SpaceUsed;
+            pdwlSpaceUsed = space;
+            return picb?.ScanProgress(space, 1, null) ?? 0;
         }
 
         public int Purge(ulong dwlSpaceToFree, DiskCleanupTool.IEmptyVolumeCacheCallBack? picb)
         {
+            PurgeCalls++;
+            PurgeThreadId = Environment.CurrentManagedThreadId;
             PurgedBytes = dwlSpaceToFree;
             if (OnPurgeCallback is not null)
                 return OnPurgeCallback(picb);
@@ -682,25 +910,33 @@ internal static class DiskSpaceCleanupProbe
     {
         public ulong SpaceUsed { get; set; }
         public bool InitCalled { get; private set; }
+        public int GetSpaceCalls { get; private set; }
+        public int PurgeCalls { get; private set; }
         public ulong PurgedBytes { get; private set; }
         public bool DeactivateCalled { get; private set; }
+        public int InitThreadId { get; private set; }
+        public int PurgeThreadId { get; private set; }
 
         public int Initialize(IntPtr hkRegKey, string pcwszVolume, ref IntPtr ppwszDisplayName, ref IntPtr ppwszDescription, ref uint pdwFlags)
         {
             InitCalled = true;
+            InitThreadId = Environment.CurrentManagedThreadId;
             return 0;
         }
 
         public int GetSpaceUsed(out ulong pdwlSpaceUsed, DiskCleanupTool.IEmptyVolumeCacheCallBack? picb)
         {
+            GetSpaceCalls++;
             pdwlSpaceUsed = SpaceUsed;
             return picb?.ScanProgress(SpaceUsed, 1, null) ?? 0;
         }
 
         public int Purge(ulong dwlSpaceToFree, DiskCleanupTool.IEmptyVolumeCacheCallBack? picb)
         {
+            PurgeCalls++;
+            PurgeThreadId = Environment.CurrentManagedThreadId;
             PurgedBytes = dwlSpaceToFree;
-            return 0;
+            return picb?.PurgeProgress(dwlSpaceToFree, dwlSpaceToFree, 1, null) ?? 0;
         }
 
         public int ShowProperties(IntPtr hwnd) => 0;

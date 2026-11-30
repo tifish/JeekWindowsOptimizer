@@ -1912,6 +1912,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
     public void Dispose()
     {
         OperationQueue.Dispose();
+        foreach (var item in DiskSpaceItems.OfType<IDisposable>())
+            item.Dispose();
         Localizer.LanguageChanged -= OnLanguageChanged;
         AppSettingsStore.RoamingSettingsReloaded -= OnRoamingSettingsReloaded;
         _autoUpdateCancellation.Cancel();

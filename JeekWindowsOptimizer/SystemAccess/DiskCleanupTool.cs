@@ -54,6 +54,466 @@ public static class DiskCleanupTool
         );
     }
 
+    /// <summary>
+    ///     Initializes and scans the requested VolumeCaches handlers on a dedicated STA thread,
+    ///     keeping handlers with reclaimable bytes alive so <see cref="DiskCleanupSession.PurgeAsync" />
+    ///     can purge them immediately without scanning again.
+    /// </summary>
+    public static Task<DiskCleanupSession> PrepareSessionAsync(
+        IEnumerable<string> handlerNames,
+        CancellationToken cancellationToken = default
+    )
+    {
+        return PrepareSessionOnVolumeAsync(
+            handlerNames,
+            DiskSpaceItemManager.SystemDriveRoot,
+            cancellationToken
+        );
+    }
+
+    internal static Task<DiskCleanupSession> PrepareSessionOnVolumeAsync(
+        IEnumerable<string> handlerNames,
+        string volumeRoot,
+        CancellationToken cancellationToken = default
+    )
+    {
+        var names = handlerNames.ToList();
+        return PrepareSessionCoreAsync(
+            names.Select(name => new HandlerSpec(name, null)),
+            NormalizeVolumeRoot(volumeRoot),
+            cancellationToken
+        );
+    }
+
+    internal static Task<DiskCleanupSession> PrepareSessionFromFactoriesAsync(
+        IEnumerable<(string Name, Func<object?> CreateInstance)> handlers,
+        string volumeRoot,
+        CancellationToken cancellationToken = default
+    )
+    {
+        var specs = handlers.Select(h => new HandlerSpec(h.Name, h.CreateInstance)).ToList();
+        return PrepareSessionCoreAsync(
+            specs,
+            NormalizeVolumeRoot(volumeRoot),
+            cancellationToken
+        );
+    }
+
+    private readonly record struct HandlerSpec(string Name, Func<object?>? CustomFactory);
+
+    private static Task<DiskCleanupSession> PrepareSessionCoreAsync(
+        IEnumerable<HandlerSpec> handlerSpecs,
+        string normalizedVolume,
+        CancellationToken cancellationToken
+    )
+    {
+        var specs = handlerSpecs.ToList();
+        var scanProgress = CleanupProgress.Current;
+        var scanPauseGate = PauseGate.Current;
+        var ready = new TaskCompletionSource<DiskCleanupSession>(
+            TaskCreationOptions.RunContinuationsAsynchronously
+        );
+
+        var thread = new Thread(() =>
+        {
+            var prepared = new List<PreparedHandler>();
+            var executedCount = 0;
+            var allSucceeded = true;
+            ulong totalSpaceUsed = 0;
+
+            try
+            {
+                foreach (var spec in specs)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+
+                    if (!TryOpenHandler(spec, out var key, out var instance, ref executedCount, ref allSucceeded))
+                        continue;
+
+                    var refAdded = false;
+                    var initSucceeded = false;
+                    PreparedHandler? preparedHandler = null;
+                    try
+                    {
+                        var hkRegKey = IntPtr.Zero;
+                        if (key is not null)
+                        {
+                            key.Handle.DangerousAddRef(ref refAdded);
+                            hkRegKey = key.Handle.DangerousGetHandle();
+                        }
+
+                        if (!TryBindAndInitialize(
+                                instance!,
+                                hkRegKey,
+                                normalizedVolume,
+                                spec.Name,
+                                out var initHr,
+                                out var getSpaceUsed,
+                                out var purgeFunc,
+                                out var deactivate))
+                        {
+                            allSucceeded = false;
+                            continue;
+                        }
+
+                        if (initHr == SFalse)
+                            continue;
+
+                        if (initHr < 0)
+                        {
+                            allSucceeded = false;
+                            continue;
+                        }
+
+                        initSucceeded = true;
+                        cancellationToken.ThrowIfCancellationRequested();
+
+                        var scanCallback = new ProgressCallback(
+                            cancellationToken,
+                            totalSpaceUsed,
+                            expectedTotalBytes: 0,
+                            scanProgress,
+                            scanPauseGate
+                        );
+                        var (scanHr, bytes) = getSpaceUsed!(scanCallback);
+                        if (scanHr == EAbort && cancellationToken.IsCancellationRequested)
+                            cancellationToken.ThrowIfCancellationRequested();
+                        if (scanHr < 0)
+                        {
+                            Log.ZLogWarning($"Disk cleanup handler '{spec.Name}' GetSpaceUsed failed: 0x{scanHr:X8}");
+                            allSucceeded = false;
+                            continue;
+                        }
+
+                        if (bytes == 0)
+                            continue;
+
+                        preparedHandler = new PreparedHandler(
+                            spec.Name,
+                            instance!,
+                            key,
+                            refAdded,
+                            purgeFunc!,
+                            deactivate!,
+                            bytes
+                        );
+                        prepared.Add(preparedHandler);
+                        totalSpaceUsed += bytes;
+                    }
+                    finally
+                    {
+                        if (preparedHandler is null)
+                        {
+                            if (initSucceeded)
+                            {
+                                try
+                                {
+                                    if (instance is IEmptyVolumeCache2 h2)
+                                        h2.Deactivate(out _);
+                                    else if (instance is IEmptyVolumeCache h1)
+                                        h1.Deactivate(out _);
+                                }
+                                catch (Exception ex)
+                                {
+                                    Log.ZLogWarning(ex, $"Disk cleanup handler '{spec.Name}' Deactivate threw.");
+                                }
+                            }
+                            if (refAdded && key is not null)
+                                key.Handle.DangerousRelease();
+                            key?.Dispose();
+                            if (instance is not null && Marshal.IsComObject(instance))
+                                Marshal.FinalReleaseComObject(instance);
+                        }
+                    }
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                ReleaseAll(prepared);
+                ready.TrySetCanceled(cancellationToken);
+                return;
+            }
+            catch (Exception ex)
+            {
+                ReleaseAll(prepared);
+                ready.TrySetException(ex);
+                return;
+            }
+
+            if (prepared.Count == 0)
+            {
+                ready.TrySetResult(DiskCleanupSession.CreateEmpty(executedCount, allSucceeded));
+                return;
+            }
+
+            var session = new DiskCleanupSession(
+                ClampToInt64(totalSpaceUsed),
+                Environment.CurrentManagedThreadId,
+                executedCount,
+                allSucceeded
+            );
+            ready.TrySetResult(session);
+            session.RunStaLoop(prepared, totalSpaceUsed);
+        })
+        {
+            IsBackground = true,
+            Name = "DiskCleanupSession",
+        };
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+
+        return ready.Task;
+    }
+
+    private static bool TryOpenHandler(
+        HandlerSpec spec,
+        out RegistryKey? handlerKey,
+        out object? instance,
+        ref int executedCount,
+        ref bool allSucceeded
+    )
+    {
+        handlerKey = null;
+        instance = null;
+
+        if (spec.CustomFactory is not null)
+        {
+            try
+            {
+                instance = spec.CustomFactory();
+            }
+            catch (Exception ex)
+            {
+                Log.ZLogWarning(ex, $"Failed to create handler '{spec.Name}'.");
+                executedCount++;
+                allSucceeded = false;
+                return false;
+            }
+
+            if (instance is null)
+                return false;
+
+            executedCount++;
+            return true;
+        }
+
+        handlerKey = Registry.LocalMachine.OpenSubKey(
+            $@"{VolumeCachesKeyPath}\{spec.Name}",
+            writable: false
+        );
+        if (handlerKey is null)
+            return false;
+
+        if (handlerKey.GetValue(null) is not string clsidText || !Guid.TryParse(clsidText, out var clsid))
+        {
+            Log.ZLogWarning($"Disk cleanup handler '{spec.Name}' has no valid CLSID.");
+            handlerKey.Dispose();
+            handlerKey = null;
+            return false;
+        }
+
+        var comType = Type.GetTypeFromCLSID(clsid);
+        if (comType is null)
+        {
+            handlerKey.Dispose();
+            handlerKey = null;
+            return false;
+        }
+
+        try
+        {
+            instance = Activator.CreateInstance(comType);
+        }
+        catch (Exception ex)
+        {
+            Log.ZLogWarning(ex, $"Failed to create COM handler '{spec.Name}' ({clsid}).");
+            handlerKey.Dispose();
+            handlerKey = null;
+            executedCount++;
+            allSucceeded = false;
+            return false;
+        }
+
+        if (instance is null)
+        {
+            handlerKey.Dispose();
+            handlerKey = null;
+            return false;
+        }
+
+        executedCount++;
+        return true;
+    }
+
+    private static bool TryBindAndInitialize(
+        object instance,
+        IntPtr hkRegKey,
+        string volumeRoot,
+        string handlerName,
+        out int initHr,
+        out Func<IEmptyVolumeCacheCallBack, (int Hr, ulong Space)>? getSpaceUsed,
+        out Func<ulong, IEmptyVolumeCacheCallBack, int>? purgeFunc,
+        out Action? deactivate
+    )
+    {
+        var displayName = IntPtr.Zero;
+        var description = IntPtr.Zero;
+        var btnText = IntPtr.Zero;
+        uint flags = 0;
+
+        if (instance is IEmptyVolumeCache2 handler2)
+        {
+            initHr = handler2.InitializeEx(
+                hkRegKey,
+                volumeRoot,
+                handlerName,
+                ref displayName,
+                ref description,
+                ref btnText,
+                ref flags
+            );
+            getSpaceUsed = cb =>
+            {
+                var hr = handler2.GetSpaceUsed(out var bytes, cb);
+                return (hr, bytes);
+            };
+            purgeFunc = (bytes, cb) => handler2.Purge(bytes, cb);
+            deactivate = () => handler2.Deactivate(out _);
+        }
+        else if (instance is IEmptyVolumeCache handler1)
+        {
+            initHr = handler1.Initialize(
+                hkRegKey,
+                volumeRoot,
+                ref displayName,
+                ref description,
+                ref flags
+            );
+            getSpaceUsed = cb =>
+            {
+                var hr = handler1.GetSpaceUsed(out var bytes, cb);
+                return (hr, bytes);
+            };
+            purgeFunc = (bytes, cb) => handler1.Purge(bytes, cb);
+            deactivate = () => handler1.Deactivate(out _);
+        }
+        else
+        {
+            Log.ZLogWarning($"Disk cleanup handler '{handlerName}' does not implement IEmptyVolumeCache.");
+            initHr = 0;
+            getSpaceUsed = null;
+            purgeFunc = null;
+            deactivate = null;
+            return false;
+        }
+
+        FreeCoTaskMem(displayName);
+        FreeCoTaskMem(description);
+        FreeCoTaskMem(btnText);
+
+        if (initHr < 0)
+            Log.ZLogWarning($"Disk cleanup handler '{handlerName}' Initialize failed: 0x{initHr:X8}");
+
+        return true;
+    }
+
+    internal static void ReleaseAll(List<PreparedHandler> handlers)
+    {
+        foreach (var handler in handlers)
+            handler.Release();
+        handlers.Clear();
+    }
+
+    internal static long ClampToInt64(ulong value) =>
+        value > long.MaxValue ? long.MaxValue : (long)value;
+
+    internal sealed class PreparedHandler(
+        string name,
+        object instance,
+        RegistryKey? key,
+        bool refAdded,
+        Func<ulong, IEmptyVolumeCacheCallBack, int> purge,
+        Action deactivate,
+        ulong spaceUsed
+    )
+    {
+        private bool _released;
+
+        public string Name => name;
+        public Func<ulong, IEmptyVolumeCacheCallBack, int> Purge => purge;
+        public ulong SpaceUsed => spaceUsed;
+
+        public void Release()
+        {
+            if (_released)
+                return;
+            _released = true;
+
+            try
+            {
+                deactivate();
+            }
+            catch (Exception ex)
+            {
+                Log.ZLogWarning(ex, $"Disk cleanup handler '{name}' Deactivate threw.");
+            }
+            if (refAdded && key is not null)
+                key.Handle.DangerousRelease();
+            key?.Dispose();
+            if (Marshal.IsComObject(instance))
+                Marshal.FinalReleaseComObject(instance);
+        }
+    }
+
+    internal sealed class PurgeRequest(
+        CancellationToken cancellationToken,
+        CleanupProgressTracker? progress,
+        PauseGate? pauseGate,
+        TaskCompletionSource<bool> completion
+    )
+    {
+        public CancellationToken CancellationToken => cancellationToken;
+        public CleanupProgressTracker? Progress => progress;
+        public PauseGate? PauseGate => pauseGate;
+        public TaskCompletionSource<bool> Completion => completion;
+    }
+
+    internal static bool RunPreparedPurge(
+        IReadOnlyList<PreparedHandler> prepared,
+        ulong totalSpaceUsed,
+        int executedCount,
+        bool allSucceeded,
+        PurgeRequest request
+    )
+    {
+        ulong completedHandlersFreed = 0;
+        foreach (var handler in prepared)
+        {
+            request.CancellationToken.ThrowIfCancellationRequested();
+            var callback = new ProgressCallback(
+                request.CancellationToken,
+                completedHandlersFreed,
+                totalSpaceUsed,
+                request.Progress,
+                request.PauseGate
+            );
+            var purgeHr = handler.Purge(handler.SpaceUsed, callback);
+            if (purgeHr == EAbort && request.CancellationToken.IsCancellationRequested)
+                request.CancellationToken.ThrowIfCancellationRequested();
+            if (purgeHr < 0)
+            {
+                Log.ZLogWarning($"Disk cleanup handler '{handler.Name}' Purge failed: 0x{purgeHr:X8}");
+                allSucceeded = false;
+            }
+            else
+            {
+                completedHandlersFreed += handler.SpaceUsed;
+            }
+        }
+
+        return executedCount > 0 && allSucceeded;
+    }
+
     internal static Task<bool> RunOnVolume(
         IEnumerable<string> handlerNames,
         string volumeRoot,
@@ -315,39 +775,56 @@ public static class DiskCleanupTool
             Marshal.FreeCoTaskMem(ptr);
     }
 
-    private sealed class ProgressCallback(CancellationToken cancellationToken, ulong priorFreedBytes) : IEmptyVolumeCacheCallBack
+    private sealed class ProgressCallback(
+        CancellationToken cancellationToken,
+        ulong priorBytes,
+        ulong expectedTotalBytes = 0,
+        CleanupProgressTracker? progress = null,
+        PauseGate? pauseGate = null
+    ) : IEmptyVolumeCacheCallBack
     {
         public int ScanProgress(ulong dwlSpaceUsed, uint dwFlags, string? pcwszStatus)
         {
-            var scanned = ClampToInt64(priorFreedBytes + dwlSpaceUsed);
-            if (scanned > 0)
-                CleanupProgress.ReportPreparingBytes(scanned, "DiskSpacePreparingScan");
+            var tracker = progress ?? CleanupProgress.Current;
+            if (tracker is not null)
+            {
+                var scanned = ClampToInt64(priorBytes + dwlSpaceUsed);
+                if (scanned > 0)
+                {
+                    tracker.SetMeasuredBytes(scanned);
+                    tracker.ReportPreparingBytes(scanned, "DiskSpacePreparingScan");
+                }
+            }
             return CheckProgress();
         }
 
         public int PurgeProgress(ulong dwlSpaceFreed, ulong dwlSpaceToFree, uint dwFlags, string? pcwszStatus)
         {
-            var processed = ClampToInt64(priorFreedBytes + dwlSpaceFreed);
-            var total = ClampToInt64(priorFreedBytes + dwlSpaceToFree);
+            var processed = ClampToInt64(priorBytes + dwlSpaceFreed);
+            var total = ClampToInt64(Math.Max(expectedTotalBytes, priorBytes + dwlSpaceToFree));
             if (processed > 0 || total > 0)
-                CleanupProgress.SetByteProgress(processed, total);
+            {
+                var tracker = progress ?? CleanupProgress.Current;
+                tracker?.SetByteProgress(processed, total);
+            }
             return CheckProgress();
         }
-
-        private static long ClampToInt64(ulong value) =>
-            value > long.MaxValue ? long.MaxValue : (long)value;
 
         private int CheckProgress()
         {
             if (cancellationToken.IsCancellationRequested)
                 return EAbort;
-            try
+            var gate = pauseGate ?? PauseGate.Current;
+            if (gate is { IsPaused: true })
             {
-                PauseGate.WaitCurrentIfPaused(cancellationToken);
-            }
-            catch (OperationCanceledException)
-            {
-                return EAbort;
+                try
+                {
+                    gate.WaitIfPaused(cancellationToken);
+                }
+                catch (OperationCanceledException)
+                {
+                    return EAbort;
+                }
             }
             return cancellationToken.IsCancellationRequested ? EAbort : SOk;
         }
@@ -437,5 +914,153 @@ public static class DiskCleanupTool
             ref IntPtr ppwszBtnText,
             ref uint pdwFlags
         );
+    }
+}
+
+/// <summary>
+///     Holds initialized and scanned VolumeCaches COM handlers on a dedicated STA thread so
+///     <see cref="PurgeAsync" /> can start deleting immediately without calling <c>GetSpaceUsed</c>
+///     a second time. Always dispose the session when abandoned or finished.
+/// </summary>
+public sealed class DiskCleanupSession : IDisposable
+{
+    private const int StatePrepared = 0;
+    private const int StatePurging = 1;
+    private const int StateDisposed = 2;
+
+    private readonly ManualResetEventSlim? _commandReady;
+    private readonly ManualResetEventSlim? _threadExited;
+    private readonly int _staThreadId;
+    private readonly int _executedCount;
+    private readonly bool _allSucceeded;
+
+    private int _state;
+    private int _eventsDisposed;
+    private DiskCleanupTool.PurgeRequest? _purgeRequest;
+
+    public long TotalBytes { get; }
+    public bool HasHandlers { get; }
+    internal int StaThreadId => _staThreadId;
+
+    internal DiskCleanupSession(long totalBytes, int staThreadId, int executedCount, bool allSucceeded)
+    {
+        TotalBytes = totalBytes;
+        HasHandlers = true;
+        _staThreadId = staThreadId;
+        _executedCount = executedCount;
+        _allSucceeded = allSucceeded;
+        _state = StatePrepared;
+        _commandReady = new ManualResetEventSlim(initialState: false);
+        _threadExited = new ManualResetEventSlim(initialState: false);
+    }
+
+    private DiskCleanupSession(int executedCount, bool allSucceeded)
+    {
+        TotalBytes = 0;
+        HasHandlers = false;
+        _executedCount = executedCount;
+        _allSucceeded = allSucceeded;
+        _state = StateDisposed;
+    }
+
+    internal static DiskCleanupSession CreateEmpty(int executedCount, bool allSucceeded) =>
+        new(executedCount, allSucceeded);
+
+    public Task<bool> PurgeAsync(CancellationToken cancellationToken = default)
+    {
+        if (!HasHandlers)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult(_executedCount > 0 && _allSucceeded);
+        }
+
+        if (Interlocked.CompareExchange(ref _state, StatePurging, StatePrepared) != StatePrepared)
+            throw new ObjectDisposedException(nameof(DiskCleanupSession));
+
+        var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Volatile.Write(
+            ref _purgeRequest,
+            new DiskCleanupTool.PurgeRequest(
+                cancellationToken,
+                CleanupProgress.Current,
+                PauseGate.Current,
+                completion
+            )
+        );
+        _commandReady!.Set();
+        return completion.Task;
+    }
+
+    internal void RunStaLoop(List<DiskCleanupTool.PreparedHandler> prepared, ulong totalSpaceUsed)
+    {
+        DiskCleanupTool.PurgeRequest? request = null;
+        var purgeOk = false;
+        OperationCanceledException? purgeCanceled = null;
+        Exception? purgeError = null;
+        try
+        {
+            _commandReady!.Wait();
+            request = Volatile.Read(ref _purgeRequest);
+            if (request is not null)
+            {
+                purgeOk = DiskCleanupTool.RunPreparedPurge(
+                    prepared,
+                    totalSpaceUsed,
+                    _executedCount,
+                    _allSucceeded,
+                    request
+                );
+            }
+        }
+        catch (OperationCanceledException ex)
+        {
+            purgeCanceled = ex;
+        }
+        catch (Exception ex)
+        {
+            purgeError = ex;
+        }
+        finally
+        {
+            DiskCleanupTool.ReleaseAll(prepared);
+            _threadExited!.Set();
+        }
+
+        if (request is not null)
+        {
+            if (purgeCanceled is not null)
+                request.Completion.TrySetCanceled(request.CancellationToken);
+            else if (purgeError is not null)
+                request.Completion.TrySetException(purgeError);
+            else
+                request.Completion.TrySetResult(purgeOk);
+        }
+    }
+
+    public void Dispose()
+    {
+        if (!HasHandlers)
+            return;
+
+        var previous = Interlocked.Exchange(ref _state, StateDisposed);
+        if (previous == StatePrepared)
+            _commandReady!.Set();
+
+        if (Environment.CurrentManagedThreadId == _staThreadId || Volatile.Read(ref _eventsDisposed) != 0)
+            return;
+
+        try
+        {
+            if (_threadExited!.Wait(TimeSpan.FromSeconds(5))
+                && Interlocked.Exchange(ref _eventsDisposed, 1) == 0)
+            {
+                _commandReady!.Dispose();
+                _threadExited.Dispose();
+            }
+        }
+        catch (ObjectDisposedException)
+        {
+            // Another thread completed disposal concurrently.
+        }
     }
 }

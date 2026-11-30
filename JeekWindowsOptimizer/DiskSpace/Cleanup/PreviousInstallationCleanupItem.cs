@@ -12,10 +12,36 @@ namespace JeekWindowsOptimizer;
 ///     window has passed (or when only staging leftovers remain) and stays unchecked
 ///     while a rollback is still possible.
 /// </summary>
-public class PreviousInstallationCleanupItem : DiskSpaceCleanupItem
+public class PreviousInstallationCleanupItem : DiskSpaceCleanupItem, IDisposable
 {
     /// <summary>Windows' own default; DISM /Set-OSUninstallWindow writes the override read below.</summary>
     private const int DefaultUninstallWindowDays = 10;
+
+    private readonly Func<IReadOnlyList<string>> _pathsProvider;
+    private readonly Func<CancellationToken, Task<DiskCleanupSession>> _prepareSession;
+    private readonly Func<CancellationToken, Task<bool>> _fallbackClean;
+    private DiskCleanupSession? _preparedSession;
+
+    public PreviousInstallationCleanupItem()
+        : this(
+            () => Paths,
+            ct => DiskCleanupTool.PrepareSessionAsync(DiskCleanupTool.PreviousInstallationHandlers, ct),
+            ct => DiskCleanupTool.Run(DiskCleanupTool.PreviousInstallationHandlers, ct)
+        )
+    { }
+
+    internal PreviousInstallationCleanupItem(
+        Func<IReadOnlyList<string>> pathsProvider,
+        Func<CancellationToken, Task<DiskCleanupSession>> prepareSession,
+        Func<CancellationToken, Task<bool>> fallbackClean
+    )
+    {
+        _pathsProvider = pathsProvider;
+        _prepareSession = prepareSession;
+        _fallbackClean = fallbackClean;
+    }
+
+    internal bool HasPreparedSession => Volatile.Read(ref _preparedSession) is not null;
 
     public override string NameKey => "PreviousInstallationCleanupName";
     public override string DescriptionKey => "PreviousInstallationCleanupDescription";
@@ -46,11 +72,31 @@ public class PreviousInstallationCleanupItem : DiskSpaceCleanupItem
         }
     }
 
-    protected override Task<long> ScanCore(CancellationToken cancellationToken)
+    protected override async Task<long> ScanCore(CancellationToken cancellationToken)
     {
         UpdateRollbackState();
+        ReplacePreparedSession(null);
+
+        if (_pathsProvider().All(path => !Directory.Exists(path)))
+            return 0;
+
+        var session = await _prepareSession(cancellationToken);
+        if (session.HasHandlers)
+            ReplacePreparedSession(session);
+        else
+            session.Dispose();
+
+        return session.TotalBytes;
+    }
+
+    protected override Task<long> MeasureRemainingCore(CancellationToken cancellationToken)
+    {
+        UpdateRollbackState();
+        if (_pathsProvider().All(path => !Directory.Exists(path)))
+            return Task.FromResult(0L);
+
         return Task.FromResult(
-            Paths.Sum(path => FileSystemCleaner.GetDirectorySize(path, cancellationToken))
+            _pathsProvider().Sum(path => FileSystemCleaner.GetDirectorySize(path, cancellationToken))
         );
     }
 
@@ -110,12 +156,30 @@ public class PreviousInstallationCleanupItem : DiskSpaceCleanupItem
 
     protected override async Task<bool> CleanCore(CancellationToken cancellationToken)
     {
-        if (Paths.All(path => !Directory.Exists(path)))
+        var session = Interlocked.Exchange(ref _preparedSession, null);
+        if (_pathsProvider().All(path => !Directory.Exists(path)))
+        {
+            session?.Dispose();
             return true;
+        }
 
-        return await DiskCleanupTool.Run(
-            DiskCleanupTool.PreviousInstallationHandlers,
-            cancellationToken
-        );
+        if (session is not null)
+        {
+            using (session)
+                return await session.PurgeAsync(cancellationToken);
+        }
+
+        return await _fallbackClean(cancellationToken);
+    }
+
+    public void Dispose()
+    {
+        ReplacePreparedSession(null);
+    }
+
+    private void ReplacePreparedSession(DiskCleanupSession? next)
+    {
+        var previous = Interlocked.Exchange(ref _preparedSession, next);
+        previous?.Dispose();
     }
 }

@@ -48,6 +48,9 @@ public static class CleanupProgress
     public static void ReportMeasuredFile(long fileLength) =>
         Ambient.Value?.ReportMeasuredFile(fileLength);
 
+    public static void SetMeasuredBytes(long totalBytes) =>
+        Ambient.Value?.SetMeasuredBytes(totalBytes);
+
     public static void SetPreparingDetail(string detailKey) =>
         Ambient.Value?.SetPreparingDetail(detailKey);
 
@@ -140,6 +143,15 @@ public sealed class CleanupProgressTracker : IDisposable
         Emit(force: false);
     }
 
+    public void SetMeasuredBytes(long totalBytes)
+    {
+        if (_disposed || _phase != (int)CleanupPhase.Measuring)
+            return;
+
+        Interlocked.Exchange(ref _processedBytes, Math.Max(0, totalBytes));
+        Emit(force: false);
+    }
+
     public void SetPreparingDetail(string detailKey)
     {
         if (_disposed || _phase is not ((int)CleanupPhase.Cleaning or (int)CleanupPhase.Preparing))
@@ -202,8 +214,8 @@ public sealed class CleanupProgressTracker : IDisposable
         if (_disposed || _phase is not ((int)CleanupPhase.Cleaning or (int)CleanupPhase.Preparing))
             return;
 
-        var transitioned = _phase == (int)CleanupPhase.Preparing;
-        if (transitioned)
+        var force = _phase == (int)CleanupPhase.Preparing || !_hasByteProgress;
+        if (_phase == (int)CleanupPhase.Preparing)
         {
             _phase = (int)CleanupPhase.Cleaning;
             _detailKey = null;
@@ -211,7 +223,7 @@ public sealed class CleanupProgressTracker : IDisposable
         Interlocked.Add(ref _processedBytes, Math.Max(0, processedDelta));
         Interlocked.Add(ref _filesProcessed, Math.Max(0, filesDelta));
         _hasByteProgress = true;
-        Emit(force: transitioned);
+        Emit(force: force);
     }
 
     public void SetByteProgress(long processedBytes, long totalBytes)
@@ -219,8 +231,8 @@ public sealed class CleanupProgressTracker : IDisposable
         if (_disposed || _phase is not ((int)CleanupPhase.Cleaning or (int)CleanupPhase.Preparing))
             return;
 
-        var transitioned = _phase == (int)CleanupPhase.Preparing;
-        if (transitioned)
+        var force = _phase == (int)CleanupPhase.Preparing || !_hasByteProgress;
+        if (_phase == (int)CleanupPhase.Preparing)
         {
             _phase = (int)CleanupPhase.Cleaning;
             _detailKey = null;
@@ -229,7 +241,7 @@ public sealed class CleanupProgressTracker : IDisposable
         if (totalBytes > 0)
             Interlocked.Exchange(ref _externalTotalBytes, totalBytes);
         _hasByteProgress = true;
-        Emit(force: transitioned);
+        Emit(force: force);
     }
 
     public void SetStepProgress(int completedSteps, int totalSteps)
