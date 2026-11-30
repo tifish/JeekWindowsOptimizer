@@ -22,6 +22,7 @@ internal static class DiskSpaceCleanupProbe
         if (scenario == "services") return VerifyServiceRestoration();
         if (scenario == "disk_cleanup") return await DiskCleanupAsync();
         if (scenario == "previous_installation") return await PreviousInstallationAsync();
+        if (scenario == "mft") return await Task.Run(MftAsync);
         if (scenario == "drivers")
         {
             var packages = DriverStoreCleanup.Parse("Published Name: oem1.inf\nOriginal Name: gpu.inf\nProvider Name: Vendor\nClass Name: Display\nClass GUID: {4d36e968-e325-11ce-bfc1-08002be10318}\nClass Version: 2.0\nDriver Version: 01/01/2025 1.2.0.0\n\n发布名称: oem2.inf\n原始名称: gpu.inf\n提供商名称: Vendor\n类名: Display\n类 GUID: {4d36e968-e325-11ce-bfc1-08002be10318}\n驱动程序版本: 01/01/2026 1.10.0.0");
@@ -758,9 +759,14 @@ internal static class DiskSpaceCleanupProbe
                 return h;
             }
 
-            using var item = new PreviousInstallationCleanupItem(
+            var measureCalls = 0;
+            var item = new PreviousInstallationCleanupItem(
                 () => [fakeWindowsOld],
-                ct => DiskCleanupTool.PrepareSessionFromFactoriesAsync([("Previous Installations", CreateFileHandler)], @"C:\", ct),
+                (paths, ct) =>
+                {
+                    measureCalls++;
+                    return paths.Sum(p => FileSystemCleaner.GetDirectorySize(p, ct));
+                },
                 (knownBytes, ct) => DiskCleanupTool.RunDirectPurgeFromFactoriesAsync(
                     [("Previous Installations", CreateFileHandler)],
                     DiskCleanupTool.DirectPurgePreviousInstallationHandlers,
@@ -772,10 +778,9 @@ internal static class DiskSpaceCleanupProbe
             );
 
             await item.RefreshAsync();
-            Require(item.State == DiskSpaceItemState.Scanned && item.SizeBytes == 5000 && item.HasPreparedSession,
-                "initial RefreshAsync prepares COM session and reports size");
-            Require(createdHandlers.Count == 1 && createdHandlers[0].GetSpaceCalls == 1,
-                "initial RefreshAsync scans once");
+            Require(item.State == DiskSpaceItemState.Scanned && item.SizeBytes == 5000 && measureCalls == 1
+                && createdHandlers.Count == 0,
+                "initial RefreshAsync measures without invoking COM GetSpaceUsed");
 
             var sawPreparingOrMeasuringOnClean = false;
             item.PropertyChanged += (_, e) =>
@@ -790,30 +795,25 @@ internal static class DiskSpaceCleanupProbe
             };
 
             var freed = await item.CleanAsync();
-            Require(freed == 5000 && item.State == DiskSpaceItemState.Done && item.SizeBytes == 0 && !item.HasPreparedSession,
-                "CleanAsync after RefreshAsync frees full size and releases session");
-            Require(createdHandlers.Count == 1 && createdHandlers[0].GetSpaceCalls == 1 && createdHandlers[0].PurgeCalls == 1
+            Require(freed == 5000 && item.State == DiskSpaceItemState.Done && item.SizeBytes == 0,
+                "CleanAsync after RefreshAsync frees full size");
+            Require(createdHandlers.Count == 1 && createdHandlers[0].GetSpaceCalls == 0
+                && createdHandlers[0].PurgeCalls == 1 && createdHandlers[0].PurgedBytes == 5000
                 && createdHandlers[0].DeactivateCalled && fallbackCalls == 0 && !sawPreparingOrMeasuringOnClean,
-                "CleanAsync after RefreshAsync never rescans Windows.old");
+                "CleanAsync after RefreshAsync calls Purge directly with zero COM GetSpaceUsed");
 
-            // 4. Rescan disposes previous session; Dispose cleans up held session.
+            // 4. Unscanned CleanAsync + mid-purge cancellation + zero-rescan resume.
             Directory.CreateDirectory(fakeWindowsOld);
             File.WriteAllBytes(file1, new byte[2000]);
-            await item.RefreshAsync();
-            var second = createdHandlers[^1];
-            Require(!second.DeactivateCalled && item.HasPreparedSession, "rescan prepares fresh session");
-            await item.RefreshAsync();
-            var third = createdHandlers[^1];
-            Require(second.DeactivateCalled && !third.DeactivateCalled, "second RefreshAsync deactivates prior session");
-            item.Dispose();
-            Require(third.DeactivateCalled && !item.HasPreparedSession, "item.Dispose deactivates held session");
-
-            // 5. Unscanned CleanAsync + mid-purge cancellation + zero-rescan resume.
-            File.WriteAllBytes(file1, new byte[2000]);
             File.WriteAllBytes(file2, new byte[3000]);
-            using var unscannedItem = new PreviousInstallationCleanupItem(
+            var unscannedMeasureCalls = 0;
+            var unscannedItem = new PreviousInstallationCleanupItem(
                 () => [fakeWindowsOld],
-                ct => DiskCleanupTool.PrepareSessionFromFactoriesAsync([("Previous Installations", CreateFileHandler)], @"C:\", ct),
+                (paths, ct) =>
+                {
+                    unscannedMeasureCalls++;
+                    return paths.Sum(p => FileSystemCleaner.GetDirectorySize(p, ct));
+                },
                 (knownBytes, ct) => DiskCleanupTool.RunDirectPurgeFromFactoriesAsync(
                     [("Previous Installations", CreateFileHandler)],
                     DiskCleanupTool.DirectPurgePreviousInstallationHandlers,
@@ -830,36 +830,37 @@ internal static class DiskSpaceCleanupProbe
                 Require(partialFreed == 2000 && unscannedItem.WasCancelled && unscannedItem.IsFreedBytesKnown
                     && unscannedItem.SizeBytes == 3000 && unscannedItem.State == DiskSpaceItemState.Failed
                     && unscannedItem.HasScannedResult && unscannedItem.MeasureRemainingCalls == 0
-                    && !unscannedItem.HasPreparedSession,
+                    && unscannedMeasureCalls == 1,
                     "cancelled mid-purge computes remaining bytes from tracked progress without MeasureRemainingCore");
             }
             cancelMidPurgeCts = null;
             Require(createdHandlers.Count == beforeCount + 1
-                && createdHandlers[^1].GetSpaceCalls == 1
+                && createdHandlers[^1].GetSpaceCalls == 0
                 && createdHandlers[^1].PurgeCalls == 1
                 && createdHandlers[^1].DeactivateCalled,
-                "unscanned CleanAsync scans once and immediately reuses prepared session");
+                "unscanned CleanAsync measures once and purges directly without COM GetSpaceUsed");
 
             var retryFreed = await unscannedItem.CleanAsync();
             Require(retryFreed == 3000 && unscannedItem.State == DiskSpaceItemState.Done && unscannedItem.SizeBytes == 0
+                && unscannedMeasureCalls == 1
                 && createdHandlers.Count == beforeCount + 2
                 && createdHandlers[^1].GetSpaceCalls == 0
                 && createdHandlers[^1].PurgeCalls == 1
                 && createdHandlers[^1].PurgedBytes == 3000
                 && createdHandlers[^1].DeactivateCalled
                 && fallbackCalls == 0,
-                "resuming after partial cancel skips GetSpaceUsed and purges directly with remaining bytes");
+                "resuming after partial cancel skips both ScanCore and GetSpaceUsed and purges directly with remaining bytes");
 
-            // 6. External removal between RefreshAsync and CleanAsync disposes session without purging.
+            // 5. External removal between RefreshAsync and CleanAsync skips Purge.
             Directory.CreateDirectory(fakeWindowsOld);
             File.WriteAllBytes(file1, new byte[2000]);
             await unscannedItem.RefreshAsync();
-            var externalHandler = createdHandlers[^1];
+            var countBeforeExternal = createdHandlers.Count;
             Directory.Delete(fakeWindowsOld, recursive: true);
             await unscannedItem.CleanAsync();
             Require(unscannedItem.State == DiskSpaceItemState.Done && unscannedItem.SizeBytes == 0
-                && externalHandler.DeactivateCalled && externalHandler.PurgeCalls == 0,
-                "external removal before CleanAsync disposes prepared session without calling Purge");
+                && createdHandlers.Count == countBeforeExternal,
+                "external removal before CleanAsync skips COM Purge");
 
             // 7. FileSystemCleaner-backed item: stopping computes remaining bytes instantly and resumes without rescanning.
             var cacheDir = Path.Join(root, "cache");
@@ -892,7 +893,202 @@ internal static class DiskSpaceCleanupProbe
                 Directory.Delete(root, recursive: true);
         }
 
-        return "PASS previous_installation: STA session reuse, single GetSpaceUsed across scan+clean, PauseGate/PurgeProgress forwarding, rescan/dispose cleanup, instant cancel + zero-rescan resume, external removal";
+        return "PASS previous_installation: STA session reuse, MFT/direct-purge zero-GetSpaceUsed clean, PauseGate/PurgeProgress forwarding, instant cancel + zero-rescan resume, external removal";
+    }
+
+    private static string MftAsync()
+    {
+        // 1. Data-run decoder: positive, signed negative, and sparse runs.
+        var runs = NtfsMftScanner.DecodeDataRuns([0x11, 0x05, 0x10, 0x11, 0x03, 0xFC, 0x01, 0x02, 0x00]);
+        Require(runs.Count == 3
+            && runs[0] == new NtfsMftScanner.MftRun(16, 5)
+            && runs[1] == new NtfsMftScanner.MftRun(12, 3)
+            && runs[2] == new NtfsMftScanner.MftRun(-1, 2),
+            "NTFS data-run decoder handles positive, signed negative, and sparse runs");
+
+        // 2. Synthetic MFT records: USA fixup, resident/non-resident $DATA, extension record,
+        //    WOF vs symlink/junction reparse points, and internal vs external hardlinks.
+        const int recSize = 1024;
+        var builder = new NtfsMftScanner.MftIndexBuilder(32, recSize);
+
+        static byte[] MakeRecord(
+            ushort flags,
+            long baseFrn,
+            Action<List<byte>> writeAttrs
+        )
+        {
+            var rec = new byte[recSize];
+            System.Runtime.InteropServices.MemoryMarshal.Write(rec.AsSpan(0, 4), 0x454C4946u); // "FILE"
+            System.Runtime.InteropServices.MemoryMarshal.Write(rec.AsSpan(4, 2), (ushort)48);  // USA offset
+            System.Runtime.InteropServices.MemoryMarshal.Write(rec.AsSpan(6, 2), (ushort)3);   // USN + 2 sectors
+            System.Runtime.InteropServices.MemoryMarshal.Write(rec.AsSpan(20, 2), (ushort)56); // first attr offset
+            System.Runtime.InteropServices.MemoryMarshal.Write(rec.AsSpan(22, 2), flags);
+            System.Runtime.InteropServices.MemoryMarshal.Write(rec.AsSpan(32, 8), (ulong)baseFrn);
+
+            var attrs = new List<byte>();
+            writeAttrs(attrs);
+            attrs.AddRange([0xFF, 0xFF, 0xFF, 0xFF]);
+            attrs.CopyTo(rec, 56);
+
+            // Apply synthetic USA fixup (USN = 0x1234) so ValidateAndFixupRecord must restore sector tails.
+            const ushort usn = 0x1234;
+            System.Runtime.InteropServices.MemoryMarshal.Write(rec.AsSpan(48, 2), usn);
+            rec[50] = rec[510]; rec[51] = rec[511];
+            rec[52] = rec[1022]; rec[53] = rec[1023];
+            System.Runtime.InteropServices.MemoryMarshal.Write(rec.AsSpan(510, 2), usn);
+            System.Runtime.InteropServices.MemoryMarshal.Write(rec.AsSpan(1022, 2), usn);
+            return rec;
+        }
+
+        static void AppendResidentAttr(List<byte> attrs, uint type, byte[] content, string? name = null)
+        {
+            var nameBytes = name is null ? [] : System.Text.Encoding.Unicode.GetBytes(name);
+            var valOff = (ushort)((24 + nameBytes.Length + 7) & ~7);
+            var len = (uint)((valOff + content.Length + 7) & ~7);
+            var buf = new byte[len];
+            System.Runtime.InteropServices.MemoryMarshal.Write(buf.AsSpan(0, 4), type);
+            System.Runtime.InteropServices.MemoryMarshal.Write(buf.AsSpan(4, 4), len);
+            buf[8] = 0; // resident
+            buf[9] = (byte)(nameBytes.Length / 2);
+            System.Runtime.InteropServices.MemoryMarshal.Write(buf.AsSpan(10, 2), (ushort)24);
+            System.Runtime.InteropServices.MemoryMarshal.Write(buf.AsSpan(16, 4), (uint)content.Length);
+            System.Runtime.InteropServices.MemoryMarshal.Write(buf.AsSpan(20, 2), valOff);
+            if (nameBytes.Length > 0) nameBytes.CopyTo(buf, 24);
+            content.CopyTo(buf, valOff);
+            attrs.AddRange(buf);
+        }
+
+        static void AppendNonResidentData(List<byte> attrs, long lowestVcn, long dataSize)
+        {
+            var buf = new byte[64];
+            System.Runtime.InteropServices.MemoryMarshal.Write(buf.AsSpan(0, 4), 0x80u);
+            System.Runtime.InteropServices.MemoryMarshal.Write(buf.AsSpan(4, 4), 64u);
+            buf[8] = 1; // non-resident
+            System.Runtime.InteropServices.MemoryMarshal.Write(buf.AsSpan(16, 8), lowestVcn);
+            System.Runtime.InteropServices.MemoryMarshal.Write(buf.AsSpan(48, 8), dataSize);
+            attrs.AddRange(buf);
+        }
+
+        static byte[] MakeFileNameContent(long parentFrn, string name, byte ns, bool isDir)
+        {
+            var nameBytes = System.Text.Encoding.Unicode.GetBytes(name);
+            var buf = new byte[66 + nameBytes.Length];
+            System.Runtime.InteropServices.MemoryMarshal.Write(buf.AsSpan(0, 8), (ulong)parentFrn);
+            System.Runtime.InteropServices.MemoryMarshal.Write(buf.AsSpan(56, 4), isDir ? 0x10000000u : 0u);
+            buf[64] = (byte)name.Length;
+            buf[65] = ns;
+            nameBytes.CopyTo(buf, 66);
+            return buf;
+        }
+
+        static byte[] MakeStdInfo(uint fileAttrs)
+        {
+            var buf = new byte[48];
+            System.Runtime.InteropServices.MemoryMarshal.Write(buf.AsSpan(32, 4), fileAttrs);
+            return buf;
+        }
+
+        static byte[] MakeReparsePoint(uint tag)
+        {
+            var buf = new byte[8];
+            System.Runtime.InteropServices.MemoryMarshal.Write(buf.AsSpan(0, 4), tag);
+            return buf;
+        }
+
+        // FRN 5: Root, FRN 10: Windows.old, FRN 11: Windows.old\Sub, FRN 12: Windows.old\Junction (reparse),
+        // FRN 13: Outside
+        builder.ParseRecord(MakeRecord(0x0003, 0, a => AppendResidentAttr(a, 0x30, MakeFileNameContent(5, ".", 3, true))), 5);
+        builder.ParseRecord(MakeRecord(0x0003, 0, a => AppendResidentAttr(a, 0x30, MakeFileNameContent(5, "Windows.old", 1, true))), 10);
+        builder.ParseRecord(MakeRecord(0x0003, 0, a => AppendResidentAttr(a, 0x30, MakeFileNameContent(10, "Sub", 1, true))), 11);
+        builder.ParseRecord(MakeRecord(0x0003, 0, a =>
+        {
+            AppendResidentAttr(a, 0x10, MakeStdInfo(0x0400));
+            AppendResidentAttr(a, 0x30, MakeFileNameContent(10, "Junction", 1, true));
+            AppendResidentAttr(a, 0xC0, MakeReparsePoint(0xA0000003u));
+        }), 12);
+        builder.ParseRecord(MakeRecord(0x0003, 0, a => AppendResidentAttr(a, 0x30, MakeFileNameContent(5, "Outside", 1, true))), 13);
+
+        // FRN 14: normal file in Windows.old (1000 bytes, resident + DOS short name ignored)
+        builder.ParseRecord(MakeRecord(0x0001, 0, a =>
+        {
+            AppendResidentAttr(a, 0x30, MakeFileNameContent(10, "normal.bin", 1, false));
+            AppendResidentAttr(a, 0x30, MakeFileNameContent(10, "NORMAL~1.BIN", 2, false));
+            AppendResidentAttr(a, 0x80, new byte[100]);
+            AppendResidentAttr(a, 0x80, new byte[50], name: "Zone.Identifier"); // ADS ignored
+        }), 14);
+        // FRN 15: WOF-compressed file in Sub (4000 bytes, non-resident) -> MUST be counted!
+        builder.ParseRecord(MakeRecord(0x0001, 0, a =>
+        {
+            AppendResidentAttr(a, 0x10, MakeStdInfo(0x0400));
+            AppendResidentAttr(a, 0x30, MakeFileNameContent(11, "wof.dll", 1, false));
+            AppendResidentAttr(a, 0xC0, MakeReparsePoint(0x80000017u));
+            AppendNonResidentData(a, 0, 4000);
+        }), 15);
+        // FRN 16: file inside Junction (9999 bytes) -> MUST be excluded!
+        builder.ParseRecord(MakeRecord(0x0001, 0, a =>
+        {
+            AppendResidentAttr(a, 0x30, MakeFileNameContent(12, "linked.bin", 1, false));
+            AppendNonResidentData(a, 0, 9999);
+        }), 16);
+        // FRN 17: file symlink in Windows.old (8888 bytes) -> MUST be excluded!
+        builder.ParseRecord(MakeRecord(0x0001, 0, a =>
+        {
+            AppendResidentAttr(a, 0x10, MakeStdInfo(0x0400));
+            AppendResidentAttr(a, 0x30, MakeFileNameContent(10, "sym.bin", 1, false));
+            AppendResidentAttr(a, 0xC0, MakeReparsePoint(0xA000000Cu));
+            AppendNonResidentData(a, 0, 8888);
+        }), 17);
+        // FRN 18: external hardlink (Windows.old + Outside, 5000 bytes) with $DATA in extension FRN 19
+        builder.ParseRecord(MakeRecord(0x0001, 0, a =>
+        {
+            AppendResidentAttr(a, 0x30, MakeFileNameContent(10, "shared.dll", 1, false));
+            AppendResidentAttr(a, 0x30, MakeFileNameContent(13, "shared.dll", 1, false));
+        }), 18);
+        builder.ParseRecord(MakeRecord(0x0001, 18, a =>
+        {
+            AppendNonResidentData(a, 0, 5000);
+            AppendNonResidentData(a, 2, 0); // non-zero VCN extent must not overwrite DataSize
+        }), 19);
+        // FRN 20: internal hardlink (Windows.old + Windows.old\Sub, 700 bytes)
+        builder.ParseRecord(MakeRecord(0x0001, 0, a =>
+        {
+            AppendResidentAttr(a, 0x30, MakeFileNameContent(10, "dup1.bin", 1, false));
+            AppendResidentAttr(a, 0x30, MakeFileNameContent(11, "dup2.bin", 1, false));
+            AppendNonResidentData(a, 0, 700);
+        }), 20);
+
+        var synthetic = builder.Build(@"C:\", 1);
+        Require(synthetic.TryGetDirectorySize(@"C:\Windows.old", out var synthRaw, excludeExternalHardlinks: false)
+            && synthRaw == 100 + 4000 + 5000 + 700 * 2,
+            $"synthetic raw size expected 10500, got {synthRaw}");
+        Require(synthetic.TryGetDirectorySize(@"C:\Windows.old", out var synthReclaim, excludeExternalHardlinks: true)
+            && synthReclaim == 100 + 4000 + 700,
+            $"synthetic reclaimable size (excluding external hardlink) expected 4800, got {synthReclaim}");
+        Require(synthetic.TryGetDirectorySize(@"C:\Windows.old\Junction", out var juncSize) && juncSize == 0,
+            "junction target itself reports 0");
+
+        // 3. Live read-only NTFS $MFT scan of the real system drive + accuracy check against FileSystemCleaner.
+        var systemRoot = DiskSpaceItemManager.SystemDriveRoot;
+        var live = NtfsMftScanner.TryScanVolume(systemRoot);
+        Require(live is not null && live.FileCount > 1000 && live.DirectoryCount > 100,
+            $"live NTFS $MFT scan on {systemRoot} succeeded");
+
+        var sampleDir = Path.Join(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Web");
+        if (!Directory.Exists(sampleDir))
+            sampleDir = Path.Join(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Fonts");
+        var win32SampleSize = FileSystemCleaner.GetDirectorySize(sampleDir);
+        Require(live!.TryGetDirectorySize(sampleDir, out var mftSampleSize),
+            $"live MFT resolved {sampleDir}");
+        var diff = Math.Abs(mftSampleSize - win32SampleSize);
+        Require(diff <= 64 * 1024,
+            $"live MFT size ({mftSampleSize:N0}) matches FileSystemCleaner ({win32SampleSize:N0}) on {sampleDir} (diff={diff:N0})");
+
+        var extra = "";
+        if (Directory.Exists(PreviousInstallationCleanupItem.WindowsOldPath)
+            && live.TryGetDirectorySize(PreviousInstallationCleanupItem.WindowsOldPath, out var winOldMft, excludeExternalHardlinks: true))
+            extra = $", Windows.old={ByteSize.Format(winOldMft)} ({winOldMft:N0} B)";
+
+        return $"PASS mft: data-runs, USA fixup, extension records, WOF/reparse/hardlinks, live {systemRoot} ({live.FileCount:N0} files, {live.DirectoryCount:N0} dirs, {live.HardlinkCount:N0} hardlinks in {live.ScanMilliseconds} ms; {Path.GetFileName(sampleDir)} mft={mftSampleSize:N0} vs win32={win32SampleSize:N0}{extra})";
     }
 
     private sealed class TrackedCancelItem(string dir, string file1, string file2) : DiskSpaceCleanupItem

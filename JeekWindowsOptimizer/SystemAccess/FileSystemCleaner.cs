@@ -71,6 +71,9 @@ public static class FileSystemCleaner
         if (!Directory.Exists(directoryPath) || !IsPlainDirectoryPath(directoryPath))
             return 0;
 
+        if (NtfsMftScanner.TryGetDirectorySizeFromActiveScope(directoryPath, out var mftSize))
+            return mftSize;
+
         long total = 0;
         try
         {

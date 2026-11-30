@@ -12,21 +12,20 @@ namespace JeekWindowsOptimizer;
 ///     window has passed (or when only staging leftovers remain) and stays unchecked
 ///     while a rollback is still possible.
 /// </summary>
-public class PreviousInstallationCleanupItem : DiskSpaceCleanupItem, IDisposable
+public class PreviousInstallationCleanupItem : DiskSpaceCleanupItem
 {
     /// <summary>Windows' own default; DISM /Set-OSUninstallWindow writes the override read below.</summary>
     private const int DefaultUninstallWindowDays = 10;
 
     private readonly Func<IReadOnlyList<string>> _pathsProvider;
-    private readonly Func<CancellationToken, Task<DiskCleanupSession>> _prepareSession;
+    private readonly Func<IReadOnlyList<string>, CancellationToken, long> _measurePaths;
     private readonly Func<ulong, CancellationToken, Task<bool>> _directPurge;
     private readonly Func<CancellationToken, Task<bool>> _fallbackClean;
-    private DiskCleanupSession? _preparedSession;
 
     public PreviousInstallationCleanupItem()
         : this(
             () => Paths,
-            ct => DiskCleanupTool.PrepareSessionAsync(DiskCleanupTool.PreviousInstallationHandlers, ct),
+            MeasurePathsWithMftOrFallback,
             (knownBytes, ct) => DiskCleanupTool.RunDirectPurgeAsync(
                 DiskCleanupTool.PreviousInstallationHandlers,
                 DiskCleanupTool.DirectPurgePreviousInstallationHandlers,
@@ -39,18 +38,17 @@ public class PreviousInstallationCleanupItem : DiskSpaceCleanupItem, IDisposable
 
     internal PreviousInstallationCleanupItem(
         Func<IReadOnlyList<string>> pathsProvider,
-        Func<CancellationToken, Task<DiskCleanupSession>> prepareSession,
+        Func<IReadOnlyList<string>, CancellationToken, long> measurePaths,
         Func<ulong, CancellationToken, Task<bool>> directPurge,
         Func<CancellationToken, Task<bool>> fallbackClean
     )
     {
         _pathsProvider = pathsProvider;
-        _prepareSession = prepareSession;
+        _measurePaths = measurePaths;
         _directPurge = directPurge;
         _fallbackClean = fallbackClean;
     }
 
-    internal bool HasPreparedSession => Volatile.Read(ref _preparedSession) is not null;
     internal int MeasureRemainingCalls { get; private set; }
 
     public override string NameKey => "PreviousInstallationCleanupName";
@@ -83,33 +81,37 @@ public class PreviousInstallationCleanupItem : DiskSpaceCleanupItem, IDisposable
         }
     }
 
-    protected override async Task<long> ScanCore(CancellationToken cancellationToken)
+    private static long MeasurePathsWithMftOrFallback(IReadOnlyList<string> paths, CancellationToken cancellationToken)
+    {
+        if (NtfsMftScanner.TryGetDirectoriesSizeFromActiveScope(paths, out var scopedSize, excludeExternalHardlinks: true))
+            return scopedSize;
+
+        var snapshot = NtfsMftScanner.TryScanVolume(DiskSpaceItemManager.SystemDriveRoot, cancellationToken);
+        if (snapshot is not null && snapshot.TryGetDirectoriesSize(paths, out var mftSize, excludeExternalHardlinks: true))
+            return mftSize;
+
+        return paths.Sum(path => FileSystemCleaner.GetDirectorySize(path, cancellationToken));
+    }
+
+    protected override Task<long> ScanCore(CancellationToken cancellationToken)
     {
         UpdateRollbackState();
-        ReplacePreparedSession(null);
+        var paths = _pathsProvider();
+        if (paths.All(path => !Directory.Exists(path)))
+            return Task.FromResult(0L);
 
-        if (_pathsProvider().All(path => !Directory.Exists(path)))
-            return 0;
-
-        var session = await _prepareSession(cancellationToken);
-        if (session.HasHandlers)
-            ReplacePreparedSession(session);
-        else
-            session.Dispose();
-
-        return session.TotalBytes;
+        return Task.FromResult(_measurePaths(paths, cancellationToken));
     }
 
     protected override Task<long> MeasureRemainingCore(CancellationToken cancellationToken)
     {
         MeasureRemainingCalls++;
         UpdateRollbackState();
-        if (_pathsProvider().All(path => !Directory.Exists(path)))
+        var paths = _pathsProvider();
+        if (paths.All(path => !Directory.Exists(path)))
             return Task.FromResult(0L);
 
-        return Task.FromResult(
-            _pathsProvider().Sum(path => FileSystemCleaner.GetDirectorySize(path, cancellationToken))
-        );
+        return Task.FromResult(_measurePaths(paths, cancellationToken));
     }
 
     private void UpdateRollbackState()
@@ -168,33 +170,12 @@ public class PreviousInstallationCleanupItem : DiskSpaceCleanupItem, IDisposable
 
     protected override async Task<bool> CleanCore(CancellationToken cancellationToken)
     {
-        var session = Interlocked.Exchange(ref _preparedSession, null);
         if (_pathsProvider().All(path => !Directory.Exists(path)))
-        {
-            session?.Dispose();
             return true;
-        }
-
-        if (session is not null)
-        {
-            using (session)
-                return await session.PurgeAsync(cancellationToken);
-        }
 
         if (SizeBytes is > 0 and var knownBytes)
             return await _directPurge((ulong)knownBytes, cancellationToken);
 
         return await _fallbackClean(cancellationToken);
-    }
-
-    public void Dispose()
-    {
-        ReplacePreparedSession(null);
-    }
-
-    private void ReplacePreparedSession(DiskCleanupSession? next)
-    {
-        var previous = Interlocked.Exchange(ref _preparedSession, next);
-        previous?.Dispose();
     }
 }

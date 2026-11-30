@@ -266,6 +266,11 @@ public partial class MainViewModel
             foreach (var item in DiskSpaceRelocationItems)
                 item.SetTargetDrives(drives);
 
+            // One sequential NTFS $MFT pass indexes every directory on the system drive (and lazily
+            // any relocation drive) so all Disk Space items read sizes in microseconds.
+            using var mftScope = NtfsMftScanner.BeginScanScope();
+            await Task.Run(() => mftScope.PreloadVolume(DiskSpaceItemManager.SystemDriveRoot));
+
             // Items are independent and some take a while, so run them together.
             await Task.WhenAll(DiskSpaceItems.Select(item => item.RefreshAsync()));
         }

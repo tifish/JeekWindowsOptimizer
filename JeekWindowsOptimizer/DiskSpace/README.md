@@ -28,7 +28,7 @@
 
 ## 系统访问层
 
-底层调用都在 `SystemAccess`：`FileSystemCleaner`（不跟随重解析点的测量与删除）、`RecycleBin`、`WindowsUpdateCache`、`DeliveryOptimizationCache`、`DiskCleanupTool`（直接通过 `IEmptyVolumeCache2` / `IEmptyVolumeCache` COM 接口只调用指定处理器、只扫系统盘，不拉起 cleanmgr 窗口也不改写 VolumeCaches 注册表）、`PagingFile`、`KnownFolders`、`CleanupCommand`（System32 下的控制台工具，按控制台代码页解码、非零退出即报错、可取消）、`DriverStoreCleanup`、`ShadowCopyStorage`、`WindowsServicingState`、`DeveloperCachePaths`、`NuGetCache`、`PnpmStore`、`WslStorage`、`DockerDiskStorage`。
+底层调用都在 `SystemAccess`：`NtfsMftScanner`（管理员权限下顺序直读 NTFS 卷 `$MFT`、解析 `FILE` 记录/USA fixup/扩展记录/WOF 与重解析点/硬链接并做自底向上子树汇总，一次扫描覆盖全盘全部目录；非 NTFS 或读取失败时自动回退到 Win32 遍历）、`FileSystemCleaner`（不跟随重解析点的测量与删除；在全量扫描作用域内优先命中 `$MFT` 索引）、`RecycleBin`、`WindowsUpdateCache`、`DeliveryOptimizationCache`、`DiskCleanupTool`（直接通过 `IEmptyVolumeCache2` / `IEmptyVolumeCache` COM 接口只调用指定处理器、只扫系统盘，不拉起 cleanmgr 窗口也不改写 VolumeCaches 注册表；对 `setupcln.dll` 支持跳过 `GetSpaceUsed` 直接 `Purge`）、`PagingFile`、`KnownFolders`、`CleanupCommand`（System32 下的控制台工具，按控制台代码页解码、非零退出即报错、可取消）、`DriverStoreCleanup`、`ShadowCopyStorage`、`WindowsServicingState`、`DeveloperCachePaths`、`NuGetCache`、`PnpmStore`、`WslStorage`、`DockerDiskStorage`。
 
 `KnownFolders.Redirect` 的注意事项：
 
@@ -46,7 +46,7 @@
 
 扫描状态与清理 / 迁移的忙碌状态独立：逐项更新汇总，已完成扫描的项目可以立即操作，无需等待耗时项。扫描期间禁止重复全量扫描，清理只包含已完成扫描且不忙碌的项目；汇总会提示仍在扫描。Debug MCP 的 `disk_space_items` 同时返回扫描状态与命令可用性。
 
-清理结果：已完成扫描的项在清理前直接复用已扫描的大小结果（不设时间上限，除非用户再次刷新重新扫描），避免再次遍历整个大目录；未扫描或上次非取消失败后重试时先重新测量。对清理过程中按字节上报释放量的项（文件系统类清理与 `PreviousInstallationCleanupItem`），用户中途停止时直接按 `CleanupProgressTracker` 已记录的释放字节数扣减得出剩余空间，不再触发耗时重扫；且该剩余大小继续保留可复用，再次点击清理直接沿用剩余大小继续执行，不再重新扫描。上一个 Windows 版本（`PreviousInstallationCleanupItem`）在扫描阶段直接通过 `DiskCleanupTool.PrepareSessionAsync`（`DiskCleanupSession`）在专用 STA 线程上初始化并扫描 `VolumeCaches` COM 处理器，保留有可清理空间的处理器会话直到清理、重扫或窗口关闭，清理时直接调用 `Purge` 而不再触发第二次 `GetSpaceUsed` 扫描；中途停止后再次清理时通过 `DiskCleanupTool.RunDirectPurgeAsync` 以已知剩余字节直接调用 `setupcln.dll` 的 `Purge`（跳过 `GetSpaceUsed`）。清理完成后通过 `MeasureRemainingCore` 复测剩余空间（NuGet / pnpm 直接测量已解析目录，不再额外拉起 CLI 查询路径；上一个 Windows 版本在相关目录已删除时直接返回 0）。`IsFreedBytesKnown` 表示本次是否完成前后测量；取消、执行异常或重扫失败时不沿用上次释放量，也不把未知剩余空间当作零。批量汇总提示失败项目。Debug MCP 的 `disk_space_cleanup_probe`（`scenario=accuracy` / `previous_installation`）可在进程内验证扫描结果复用、COM 会话复用、停止时即时扣减与续清零重扫、未扫描/重试预测量与所有异常分支，不接触真实文件。
+清理结果：已完成扫描的项在清理前直接复用已扫描的大小结果（不设时间上限，除非用户再次刷新重新扫描），避免再次遍历整个大目录；未扫描或上次非取消失败后重试时先重新测量。对清理过程中按字节上报释放量的项（文件系统类清理与 `PreviousInstallationCleanupItem`），用户中途停止时直接按 `CleanupProgressTracker` 已记录的释放字节数扣减得出剩余空间，不再触发耗时重扫；且该剩余大小继续保留可复用，再次点击清理直接沿用剩余大小继续执行，不再重新扫描。上一个 Windows 版本（`PreviousInstallationCleanupItem`）扫描阶段走 `NtfsMftScanner`（扣除与当前系统共享的外部硬链接，非 NTFS 时回退到 `FileSystemCleaner`），不再调用慢速的 COM `GetSpaceUsed`；清理与停止后续清均通过 `DiskCleanupTool.RunDirectPurgeAsync` 以已知大小直接调用 `setupcln.dll` 的 `Purge`（跳过 `GetSpaceUsed`）。清理完成后通过 `MeasureRemainingCore` 复测剩余空间（NuGet / pnpm 直接测量已解析目录，不再额外拉起 CLI 查询路径；上一个 Windows 版本在相关目录已删除时直接返回 0）。`IsFreedBytesKnown` 表示本次是否完成前后测量；取消、执行异常或重扫失败时不沿用上次释放量，也不把未知剩余空间当作零。批量汇总提示失败项目。Debug MCP 的 `disk_space_cleanup_probe`（`scenario=accuracy` / `previous_installation` / `mft`）可在进程内验证 `$MFT` 解析与全盘索引准确性、扫描结果复用、直接 `Purge`、停止时即时扣减与续清零重扫与所有异常分支，不接触真实文件。
 
 浏览器缓存：Edge / Chrome 分别注册，扫描标准 User Data 下 Default、Profile N 和 Guest Profile 的 Cache / Code Cache。运行中拒绝清理，不结束浏览器进程。跳过带重解析点的配置与缓存路径，保留 Cookie、密码、历史和网站存储；占用文件残留时显示未完成。Debug MCP `disk_space_cleanup_probe` 的 `browser` 场景用独立样本验证多配置、运行检查、锁定文件、数据保留和链接跳过。
 
