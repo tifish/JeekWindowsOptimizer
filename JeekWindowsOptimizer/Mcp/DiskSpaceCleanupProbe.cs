@@ -92,20 +92,17 @@ internal static class DiskSpaceCleanupProbe
         if (scenario != "accuracy")
             throw new ArgumentException("Unknown scenario: " + scenario);
 
-        // Fresh scan from initialization is reused without a redundant pre-clean scan.
-        var clockMs = 1_000_000L;
-        var fresh = new MeasurementItem { Clock = () => clockMs };
-        await fresh.RefreshAsync();
-        Require(fresh.ScanCalls == 1 && fresh.SizeBytes == 1000, "initial scan recorded");
-        Require(await fresh.CleanAsync() == 960 && fresh.IsFreedBytesKnown && fresh.ScanCalls == 2,
-            "fresh scan skips redundant pre-clean measurement");
+        // Existing scan result is reused directly without a redundant pre-clean scan, regardless of age.
+        var scanned = new MeasurementItem();
+        await scanned.RefreshAsync();
+        Require(scanned.ScanCalls == 1 && scanned.SizeBytes == 1000, "initial scan recorded");
+        Require(await scanned.CleanAsync() == 960 && scanned.IsFreedBytesKnown && scanned.ScanCalls == 2,
+            "existing scan result skips redundant pre-clean measurement");
 
-        // Once the scan goes stale, CleanAsync re-measures before deleting.
-        var item = new MeasurementItem { Clock = () => clockMs };
-        await item.RefreshAsync(); // Old UI estimate is deliberately different.
-        clockMs += (long)DiskSpaceCleanupItem.FreshScanMaxAge.TotalMilliseconds + 1;
-        Require(await item.CleanAsync() == 60 && item.IsFreedBytesKnown && item.ScanCalls == 3,
-            "stale scan re-measures before cleaning");
+        // Unscanned item or retry after completion/failure measures before deleting.
+        var item = new MeasurementItem();
+        Require(await item.CleanAsync() == 60 && item.IsFreedBytesKnown && item.ScanCalls == 2,
+            "unscanned item measures before cleaning");
         item.FailRescan = true;
         Require(await item.CleanAsync() == 0 && !item.IsFreedBytesKnown
             && item.SizeBytes is null && item.State == DiskSpaceItemState.Failed
@@ -125,7 +122,7 @@ internal static class DiskSpaceCleanupProbe
         item.PartialClean = false;
         Require(await item.CleanAsync() == 60 && item.State == DiskSpaceItemState.Done,
             "successful retry");
-        return "PASS accuracy: fresh scan reuse, stale scan re-measurement, rescan failure, stale result reset, cancellation, cleanup exception, partial cleanup, retry";
+        return "PASS accuracy: scanned result reuse, unscanned/retry pre-measurement, rescan failure, stale result reset, cancellation, cleanup exception, partial cleanup, retry";
     }
 
     internal static void Require(bool condition, string name)

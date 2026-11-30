@@ -100,23 +100,12 @@ public abstract partial class DiskSpaceCleanupItem : DiskSpaceItem
 
     public bool WasCancelled { get; private set; }
 
-    /// <summary>
-    ///     Reuses the size measured by a recent <see cref="RefreshAsync" /> instead of walking the
-    ///     same directory tree a second time immediately before deleting it.
-    /// </summary>
-    public static readonly TimeSpan FreshScanMaxAge = TimeSpan.FromMinutes(5);
-
     private int _cleanRunId;
-    private long? _lastScannedTick;
+    private bool _hasScannedResult;
     private CleanupProgressSnapshot? _lastProgressSnapshot;
 
-    internal Func<long> Clock { get; set; } = static () => Environment.TickCount64;
-
-    internal bool HasFreshScan =>
-        State == DiskSpaceItemState.Scanned
-        && SizeBytes is not null
-        && _lastScannedTick is { } tick
-        && Clock() - tick <= (long)FreshScanMaxAge.TotalMilliseconds;
+    internal bool HasScannedResult =>
+        _hasScannedResult && State == DiskSpaceItemState.Scanned && SizeBytes is not null;
 
     public string CleanButtonText => Localizer.Get(QueuePosition > 0 ? "DiskSpaceQueuedButton"
         : IsPaused ? "DiskSpacePausedButton"
@@ -139,9 +128,9 @@ public abstract partial class DiskSpaceCleanupItem : DiskSpaceItem
 
     protected override async Task RefreshCoreAsync(CancellationToken cancellationToken)
     {
-        _lastScannedTick = null;
+        _hasScannedResult = false;
         SizeBytes = await Task.Run(() => ScanCore(cancellationToken), cancellationToken);
-        _lastScannedTick = Clock();
+        _hasScannedResult = true;
 
         if (!_autoCheckApplied && AutoCheckAfterScan is { } shouldCheck)
         {
@@ -161,9 +150,9 @@ public abstract partial class DiskSpaceCleanupItem : DiskSpaceItem
         if (IsBusy)
             return 0;
 
-        // Capture before flipping State to Working, which clears HasFreshScan.
-        var reusableBefore = HasFreshScan ? SizeBytes : null;
-        _lastScannedTick = null;
+        // Capture before flipping State to Working, which clears HasScannedResult.
+        var reusableBefore = HasScannedResult ? SizeBytes : null;
+        _hasScannedResult = false;
 
         State = DiskSpaceItemState.Working;
         ErrorMessage = null;
