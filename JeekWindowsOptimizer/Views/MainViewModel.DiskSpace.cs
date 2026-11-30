@@ -79,6 +79,7 @@ public partial class MainViewModel
         && (
             OperationQueue.TotalSessionCount > 1
             || OperationQueue.CurrentItem is DiskSpaceCleanupItem { HasDeterminateProgress: true }
+            || OperationQueue.CurrentItem is DiskSpaceRelocationItem { HasDeterminateProgress: true }
         );
     public bool IsDiskSpaceProgressIndeterminate => !HasDeterminateDiskSpaceProgress;
     public double DiskSpaceProgressPercent
@@ -88,9 +89,12 @@ public partial class MainViewModel
             if (!HasDeterminateDiskSpaceProgress)
                 return 0;
             var total = Math.Max(1, OperationQueue.TotalSessionCount);
-            var currentFraction = OperationQueue.CurrentItem is DiskSpaceCleanupItem { HasDeterminateProgress: true } cleanup
-                ? Math.Clamp(cleanup.ProgressPercent / 100.0, 0, 1)
-                : 0d;
+            var currentFraction = OperationQueue.CurrentItem switch
+            {
+                DiskSpaceCleanupItem { HasDeterminateProgress: true } cleanup => Math.Clamp(cleanup.ProgressPercent / 100.0, 0, 1),
+                DiskSpaceRelocationItem { HasDeterminateProgress: true } relocation => Math.Clamp(relocation.ProgressPercent / 100.0, 0, 1),
+                _ => 0d,
+            };
             return Math.Clamp((OperationQueue.FinishedSessionCount + currentFraction) * 100.0 / total, 0, 100);
         }
     }
@@ -510,6 +514,8 @@ public partial class MainViewModel
         if (e.PropertyName is nameof(DiskSpaceCleanupItem.ProgressPercent)
             or nameof(DiskSpaceCleanupItem.HasDeterminateProgress)
             or nameof(DiskSpaceCleanupItem.ProgressText)
+            or nameof(DiskSpaceRelocationItem.ProgressPercent)
+            or nameof(DiskSpaceRelocationItem.HasDeterminateProgress)
             or nameof(DiskSpaceRelocationItem.ProgressText)
             or nameof(DiskSpaceItem.IsPaused))
         {

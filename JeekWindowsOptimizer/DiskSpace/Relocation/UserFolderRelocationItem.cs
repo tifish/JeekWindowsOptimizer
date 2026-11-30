@@ -166,16 +166,27 @@ public class UserFolderRelocationItem(
 
             // No byte count for the delete phase: the source drive only reports the
             // reclaimed space once the deletes are committed, so it reads 0 throughout.
-            ProgressText = copied < (long)(expectedBytes * 0.995)
-                ? string.Format(
-                    Localizer.Get("DiskSpaceMoveProgressCopying"),
-                    ByteSize.Format(Math.Min(copied, expectedBytes)),
-                    ByteSize.Format(expectedBytes)
-                )
-                : Localizer.Get("DiskSpaceMoveProgressDeleting");
+            if (copied < (long)(expectedBytes * 0.995))
+            {
+                var clamped = Math.Min(copied, expectedBytes);
+                var percent = Math.Clamp(clamped * 95.0 / expectedBytes, 0, 95);
+                ReportProgress(
+                    string.Format(
+                        Localizer.Get("DiskSpaceMoveProgressCopying"),
+                        ByteSize.Format(clamped),
+                        ByteSize.Format(expectedBytes),
+                        (int)Math.Round(percent)
+                    ),
+                    percent
+                );
+            }
+            else
+            {
+                ReportProgress(Localizer.Get("DiskSpaceMoveProgressDeleting"));
+            }
         }
 
-        ProgressText = "";
+        ReportProgress("");
     }
 
     private static DriveInfo? TryGetDrive(string path)

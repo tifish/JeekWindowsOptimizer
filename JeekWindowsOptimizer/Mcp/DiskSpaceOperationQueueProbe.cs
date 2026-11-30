@@ -359,9 +359,12 @@ internal static class DiskSpaceOperationQueueProbe
             var byteItem = new ByteProgressCleanup("ByteItem", tempDir);
             var stepItem = new StepProgressCleanup("StepItem", totalSteps: 4);
             var elapsedItem = new ElapsedOnlyCleanup("ElapsedItem");
+            var drive = new DriveOption(Path.GetPathRoot(AppPaths.ProgramDir)!, long.MaxValue, true);
+            var relocItem = new ProgressRelocation("RelocItem", drive);
 
             vm.AllDiskSpaceGroups.Clear();
             vm.AllDiskSpaceGroups.Add(new DiskSpaceGroup("DiskSpaceCleanup", [byteItem, stepItem, elapsedItem]));
+            vm.AllDiskSpaceGroups.Add(new DiskSpaceGroup("DiskSpaceRelocation", [relocItem]));
             vm.DiskSpaceGroups.Replace([.. vm.AllDiskSpaceGroups]);
             vm.DiskSpaceScannedOnce = true;
             vm.SearchText = "";
@@ -467,7 +470,39 @@ internal static class DiskSpaceOperationQueueProbe
                 Check(prepSnapshots.Any(s => s.Phase == CleanupPhase.Preparing && s.DetailKey == "DiskSpacePreparingValidating" && s.FilesProcessed >= 1),
                     "ValidateAndMeasurePath emits Preparing validation progress");
 
-            return "PASS progress: FileSystemCleaner byte progress, row & toolbar determinate ProgressBars, pause percentage freeze, step progress (2/4), indeterminate elapsed timer & pause hide, COM ScanProgress/PurgeProgress forwarding, single-pass validation Preparing progress, and post-clean reset";
+            // 6. Relocation row and toolbar progress bars: indeterminate -> determinate % -> indeterminate -> cleared.
+            var relocTask = vm.MoveDiskSpaceItemAsync(relocItem, drive, confirm: false);
+            await relocItem.Started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            await Layout();
+            var relocCard = itemsControl.GetVisualDescendants().OfType<Border>()
+                .Single(b => b.Classes.Contains("setting-card") && ReferenceEquals(b.DataContext, relocItem));
+            var relocBar = relocCard.GetVisualDescendants().OfType<ProgressBar>().Single();
+            Check(relocBar.IsVisible && relocBar.IsIndeterminate
+                && vm.IsDiskSpaceProgressVisible && toolbarBar.IsIndeterminate,
+                "relocation starts with visible indeterminate row and toolbar progress bars");
+
+            relocItem.SetProgress("Copying… 62%", 62);
+            await Layout();
+            Check(relocBar.IsVisible && !relocBar.IsIndeterminate && Math.Abs(relocBar.Value - 62) < 0.5
+                && !toolbarBar.IsIndeterminate && Math.Abs(toolbarBar.Value - 62) < 0.5
+                && toolbarText.IsVisible && toolbarText.Text == "62%"
+                && relocItem.StatusText == "Copying… 62%" && vm.StatusMessage.Contains("62%"),
+                "relocation determinate progress updates row ProgressBar, toolbar ProgressBar, and status text");
+
+            relocItem.SetProgress("Cleaning up source files…", null);
+            await Layout();
+            Check(relocBar.IsVisible && relocBar.IsIndeterminate && toolbarBar.IsIndeterminate
+                && !toolbarText.IsVisible,
+                "relocation delete phase switches row and toolbar bars back to indeterminate");
+
+            relocItem.FinishGate.TrySetResult();
+            Check(await relocTask.WaitAsync(TimeSpan.FromSeconds(10)), "relocation finishes cleanly");
+            await Layout();
+            Check(!relocItem.IsProgressBarVisible && !relocItem.HasDeterminateProgress && relocItem.ProgressPercent == 0
+                && !vm.IsDiskSpaceProgressVisible && !vm.HasDiskSpaceProgressPercentText,
+                "relocation progress bars and percentage clear after completion");
+
+            return "PASS progress: FileSystemCleaner byte progress, row & toolbar determinate ProgressBars, pause percentage freeze, step progress (2/4), indeterminate elapsed timer & pause hide, COM ScanProgress/PurgeProgress forwarding, single-pass validation Preparing progress, relocation row & toolbar progress bars, and post-clean/move reset";
         }
         finally
         {
@@ -680,6 +715,45 @@ internal static class DiskSpaceOperationQueueProbe
             _bytes = 0;
             return true;
         }
+    }
+
+    private sealed class ProgressRelocation : DiskSpaceRelocationItem
+    {
+        private readonly string _name;
+        public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource FinishGate { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public override string NameKey => _name;
+        public override string DescriptionKey => "DownloadsRelocationDescription";
+        public override string DefaultLocationText => @"C:\ProbeDefault";
+        public override bool IsAtDefaultLocation => true;
+
+        public ProgressRelocation(string name, DriveOption drive)
+        {
+            _name = name;
+            CurrentLocation = @"C:\ProbeSource";
+            SizeBytes = 1024;
+            State = DiskSpaceItemState.Scanned;
+            SelectedTargetDrive = drive;
+        }
+
+        public void SetProgress(string text, double? percent) => ReportProgress(text, percent);
+
+        public override string GetTargetPath(DriveOption drive) => Path.Join(drive.Root, "ProbeDestination");
+
+        protected override Task RefreshCoreAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+        protected override async Task<(bool Succeeded, string? Error)> MoveCoreAsync(
+            DriveOption drive,
+            CancellationToken cancellationToken
+        )
+        {
+            Started.TrySetResult();
+            await FinishGate.Task.WaitAsync(TimeSpan.FromSeconds(10), cancellationToken);
+            return (true, null);
+        }
+
+        protected override Task<(bool Succeeded, string? Error)> RestoreDefaultCoreAsync(CancellationToken cancellationToken)
+            => Task.FromResult<(bool, string?)>((true, null));
     }
 
     private sealed class ProgressCallbackFake : DiskCleanupTool.IEmptyVolumeCache2

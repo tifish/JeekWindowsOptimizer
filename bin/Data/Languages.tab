@@ -631,7 +631,7 @@ PagingFileAutomatic	automatically managed	自动管理
 PagingFileSystemManaged	system-managed size	系统自动管理大小
 PagingFileNone	Disabled	未启用
 DiskSpaceMoveTargetExistsNote	Note: the destination folder already exists and is not empty; moved files will be merged into it.	提示：目标文件夹已存在且不为空，迁移的文件将与其中现有内容合并。
-DiskSpaceMoveProgressCopying	Copying… {0} / {1}	正在复制… {0} / {1}
+DiskSpaceMoveProgressCopying	Copying… {0} / {1} ({2}%)	正在复制… {0} / {1} ({2}%)
 DiskSpaceMoveProgressDeleting	Cleaning up source files…	正在清理源文件…
 MoveCheckedDiskSpaceItems	Move checked	迁移选中项
 DiskSpaceMoveSummary	checked to move: {0}	已选迁移 {0}
@@ -797,13 +797,16 @@ WslMigrationUpdateRequired	Your WSL version does not support --manage --move. Ru
 WslMigrationVersionRequired	Native disk migration requires a WSL 2 distribution.	原生虚拟磁盘迁移仅支持 WSL 2 发行版。
 WslMigrationMissing	This WSL distribution is no longer registered. Please rescan.	此 WSL 发行版已不存在，请重新扫描。
 WslMigrationMoving	Stopping distribution and moving virtual disk…	正在停止发行版并迁移虚拟磁盘…
+WslMigrationMovingProgress	Moving virtual disk… {0} / {1} ({2}%)	正在迁移虚拟磁盘… {0} / {1} ({2}%)
 DockerMigrationName	Docker Desktop virtual disk	Docker Desktop 虚拟磁盘数据
 DockerMigrationDescription	Moves Docker Desktop's managed WSL 2 disk to another NTFS drive, verifies data integrity, and links it back via an NTFS directory junction so Docker works transparently. Quit Docker Desktop first and back up important volumes.	将 Docker Desktop 的虚拟磁盘迁移到其他 NTFS 盘，校验完整后通过目录联接无缝衔接原路径，Docker 无需改配置即可继续使用。请先彻底退出 Docker Desktop 并备份重要数据卷。
 DockerMigrationStopRequired	Please quit Docker Desktop and its background processes first. If the disk stays locked, save WSL work and run "wsl --shutdown".	请先彻底退出 Docker Desktop 及其后台进程；若磁盘仍被占用，请保存 WSL 工作后执行 wsl --shutdown。
 DockerMigrationLayoutUnsupported	This Docker storage layout cannot be migrated automatically. Change the disk image location in Docker Desktop → Settings → Resources → Advanced.	当前 Docker 存储布局暂不支持自动迁移，请在 Docker Desktop 的 Settings → Resources → Advanced 中修改磁盘映像位置。
 DockerMigrationMissing	No managed Docker Desktop WSL disk found. Legacy Docker data appears as a separate WSL distribution if present.	未发现新版 Docker 托管磁盘；如为旧版 Docker 数据，会以独立 WSL 发行版形式显示。
 DockerMigrationCopying	Copying Docker virtual disk…	正在复制 Docker 虚拟磁盘…
+DockerMigrationCopyingProgress	Copying Docker virtual disk… {0} / {1} ({2}%)	正在复制 Docker 虚拟磁盘… {0} / {1} ({2}%)
 DockerMigrationVerifying	Verifying copied Docker disk…	正在校验已复制的 Docker 虚拟磁盘…
+DockerMigrationVerifyingProgress	Verifying copied Docker disk… {0}%	正在校验已复制的 Docker 虚拟磁盘… {0}%
 DockerMigrationRecoveryRequired	A previous migration backup or junction already exists. Inspect it before retrying: {0}	检测到上次迁移留下的备份或联接，请先检查后再重试：{0}
 DockerMigrationCleanupRequired	Docker now points to the new location, but removing old files failed. Keep the new location and inspect old path {0} and backup {1} manually.	已成功切换到新位置，但清理旧文件失败。请保留新位置数据，手动检查旧路径 {0} 与备份 {1} 后再清理。
 VirtualDiskMigrationInvalidPath	Choose a standalone local NTFS folder without symbolic links or junctions.	请选择不含符号链接或目录联接的本地独立 NTFS 目录。

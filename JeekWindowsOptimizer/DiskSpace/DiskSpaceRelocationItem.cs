@@ -81,6 +81,31 @@ public abstract partial class DiskSpaceRelocationItem : DiskSpaceItem
     [NotifyPropertyChangedFor(nameof(HasStatusText))]
     public partial string ProgressText { get; protected set; } = "";
 
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsProgressIndeterminate))]
+    public partial bool HasDeterminateProgress { get; protected set; }
+
+    [ObservableProperty]
+    public partial double ProgressPercent { get; protected set; }
+
+    public bool IsProgressBarVisible => State == DiskSpaceItemState.Working;
+    public bool IsProgressIndeterminate => !HasDeterminateProgress;
+
+    protected void ReportProgress(string text, double? percent = null)
+    {
+        ProgressText = text;
+        if (percent is { } value)
+        {
+            ProgressPercent = Math.Clamp(value, 0, 100);
+            HasDeterminateProgress = true;
+        }
+        else
+        {
+            HasDeterminateProgress = false;
+            ProgressPercent = 0;
+        }
+    }
+
     public virtual bool RequiresReboot => false;
     public virtual bool SupportsRestoreDefault => true;
     public virtual string MoveNotice => "";
@@ -214,6 +239,8 @@ public abstract partial class DiskSpaceRelocationItem : DiskSpaceItem
         State = DiskSpaceItemState.Working;
         ErrorMessage = null;
         ProgressText = "";
+        HasDeterminateProgress = false;
+        ProgressPercent = 0;
 
         (bool Succeeded, string? Error) result;
         try
@@ -227,6 +254,8 @@ public abstract partial class DiskSpaceRelocationItem : DiskSpaceItem
         finally
         {
             ProgressText = "";
+            HasDeterminateProgress = false;
+            ProgressPercent = 0;
         }
 
         if (!result.Succeeded)
@@ -283,6 +312,7 @@ public abstract partial class DiskSpaceRelocationItem : DiskSpaceItem
             OnPropertyChanged(nameof(CanRestoreDefault));
             OnPropertyChanged(nameof(ShowMoveControls));
             OnPropertyChanged(nameof(ShowNoTargetDrive));
+            OnPropertyChanged(nameof(IsProgressBarVisible));
         }
     }
 

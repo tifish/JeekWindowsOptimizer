@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Security.Cryptography;
 using System.Security.AccessControl;
 using System.Text.Json.Nodes;
@@ -10,6 +11,7 @@ namespace JeekWindowsOptimizer;
 internal static class DockerDiskStorage
 {
     internal const string DiskName = "docker_data.vhdx";
+    internal readonly record struct ProgressUpdate(string Text, double? Percent);
 
     internal static string? Discover()
     {
@@ -73,7 +75,7 @@ internal static class DockerDiskStorage
     }
 
     internal static async Task MoveAsync(string anchor, string expectedSource, string target, bool restore,
-        Action ensureStopped, IProgress<string>? progress, CancellationToken ct, Action? beforeSwitch = null,
+        Action ensureStopped, IProgress<ProgressUpdate>? progress, CancellationToken ct, Action? beforeSwitch = null,
         Action? afterAnchorMoved = null)
     {
         ensureStopped();
@@ -110,14 +112,14 @@ internal static class DockerDiskStorage
             await using (var output = new FileStream(copy, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.Delete, 1024 * 1024, true))
             {
                 createdCopy = true;
-                progress?.Report(Localizer.Get("DockerMigrationCopying"));
-                await input.CopyToAsync(output, ct);
+                progress?.Report(new ProgressUpdate(Localizer.Get("DockerMigrationCopying"), 0));
+                await CopyWithProgressAsync(input, output, progress, ct);
                 output.Flush(true);
-                progress?.Report(Localizer.Get("DockerMigrationVerifying"));
+                progress?.Report(new ProgressUpdate(Localizer.Get("DockerMigrationVerifying"), 60));
                 input.Position = 0;
                 output.Position = 0;
-                var originalHash = await SHA256.HashDataAsync(input, ct);
-                var copyHash = await SHA256.HashDataAsync(output, ct);
+                var originalHash = await ComputeSha256WithProgressAsync(input, 60, 19, progress, ct);
+                var copyHash = await ComputeSha256WithProgressAsync(output, 79, 19, progress, ct);
                 if (!originalHash.SequenceEqual(copyHash))
                     throw new IOException(Localizer.Get("VirtualDiskMigrationVerificationFailed"));
                 ct.ThrowIfCancellationRequested();
@@ -169,6 +171,95 @@ internal static class DockerDiskStorage
                 if (createdCopy && File.Exists(copy)) File.Delete(copy);
                 if (Directory.Exists(destination)) Directory.Delete(destination);
             }
+        }
+    }
+
+    private static async Task CopyWithProgressAsync(
+        FileStream input,
+        FileStream output,
+        IProgress<ProgressUpdate>? progress,
+        CancellationToken ct
+    )
+    {
+        var total = input.Length;
+        var buffer = ArrayPool<byte>.Shared.Rent(1024 * 1024);
+        try
+        {
+            long copied = 0;
+            var lastTick = Environment.TickCount64;
+            int read;
+            while ((read = await input.ReadAsync(buffer.AsMemory(0, 1024 * 1024), ct)) > 0)
+            {
+                await output.WriteAsync(buffer.AsMemory(0, read), ct);
+                copied += read;
+                if (progress is not null && total > 0)
+                {
+                    var now = Environment.TickCount64;
+                    if (copied >= total || now - lastTick >= 100)
+                    {
+                        lastTick = now;
+                        var percent = Math.Clamp(copied * 60.0 / total, 0, 60);
+                        var copyPct = (int)Math.Round(Math.Clamp(copied * 100.0 / total, 0, 100));
+                        progress.Report(new ProgressUpdate(
+                            string.Format(
+                                Localizer.Get("DockerMigrationCopyingProgress"),
+                                ByteSize.Format(copied),
+                                ByteSize.Format(total),
+                                copyPct
+                            ),
+                            percent
+                        ));
+                    }
+                }
+            }
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
+        }
+    }
+
+    private static async Task<byte[]> ComputeSha256WithProgressAsync(
+        FileStream stream,
+        double basePercent,
+        double spanPercent,
+        IProgress<ProgressUpdate>? progress,
+        CancellationToken ct
+    )
+    {
+        var total = stream.Length;
+        using var hasher = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        var buffer = ArrayPool<byte>.Shared.Rent(1024 * 1024);
+        try
+        {
+            long verified = 0;
+            var lastTick = Environment.TickCount64;
+            int read;
+            while ((read = await stream.ReadAsync(buffer.AsMemory(0, 1024 * 1024), ct)) > 0)
+            {
+                hasher.AppendData(buffer, 0, read);
+                verified += read;
+                if (progress is not null && total > 0)
+                {
+                    var now = Environment.TickCount64;
+                    if (verified >= total || now - lastTick >= 100)
+                    {
+                        lastTick = now;
+                        var percent = Math.Clamp(basePercent + verified * spanPercent / total, 0, 98);
+                        var verifyPct = (int)Math.Round(Math.Clamp((percent - 60.0) * 100.0 / 38.0, 0, 100));
+                        progress.Report(new ProgressUpdate(
+                            string.Format(Localizer.Get("DockerMigrationVerifyingProgress"), verifyPct),
+                            percent
+                        ));
+                    }
+                }
+            }
+
+            return hasher.GetHashAndReset();
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
         }
     }
 }

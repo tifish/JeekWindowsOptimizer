@@ -749,6 +749,10 @@ internal static class DebugMcpServer
                         if (relocation.SelectedTargetDrive is { } drive)
                             sb.Append($" target=\"{relocation.GetTargetPath(drive)}\"");
                         sb.Append($" canMove={relocation.CanMove}");
+                        if (relocation.HasDeterminateProgress)
+                            sb.Append($" progressPercent={relocation.ProgressPercent:0.#}");
+                        if (relocation.ProgressText.Length > 0)
+                            sb.Append($" progress=\"{relocation.ProgressText}\"");
                         break;
                 }
                 if (!string.IsNullOrEmpty(item.ErrorMessage))

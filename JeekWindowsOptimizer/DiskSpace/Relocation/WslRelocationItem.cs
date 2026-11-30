@@ -69,13 +69,15 @@ public sealed class WslRelocationItem : DiskSpaceRelocationItem
         var target = GetTargetPath(drive);
         await ValidateAsync(target, cancellationToken);
         var before = Read();
-        ProgressText = Localizer.Get("WslMigrationMoving");
+        ReportProgress(Localizer.Get("WslMigrationMoving"));
         cancellationToken.ThrowIfCancellationRequested();
         var stop = await _run(["--terminate", before.Name], CancellationToken.None);
         if (stop.ExitCode != 0) return (false, stop.Output);
         var stoppedSize = new FileInfo(Path.Combine(before.Location, before.DiskName)).Length;
         Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-        var move = await _run(["--manage", before.Name, "--move", target], CancellationToken.None);
+        var moveTask = _run(["--manage", before.Name, "--move", target], CancellationToken.None);
+        await PollMoveProgressUntilDoneAsync(moveTask, target, before.DiskName, stoppedSize);
+        var move = await moveTask;
         var after = Read();
         CurrentLocation = after.Location;
         if (move.ExitCode != 0) return (false, move.Output);
@@ -89,4 +91,54 @@ public sealed class WslRelocationItem : DiskSpaceRelocationItem
 
     protected override Task<(bool Succeeded, string? Error)> RestoreDefaultCoreAsync(CancellationToken cancellationToken)
         => Task.FromResult<(bool, string?)>((false, Localizer.Get("VirtualDiskMigrationInvalidPath")));
+
+    private async Task PollMoveProgressUntilDoneAsync(Task moveTask, string target, string diskName, long expectedBytes)
+    {
+        if (expectedBytes <= 0)
+            return;
+
+        var poll = TimeSpan.FromMilliseconds(500);
+        while (!moveTask.IsCompleted)
+        {
+            await Task.WhenAny(moveTask, Task.Delay(poll));
+            if (moveTask.IsCompleted)
+                break;
+
+            var copied = TryMeasureTargetBytes(target, diskName);
+            if (copied <= 0)
+                continue;
+
+            var clamped = Math.Min(copied, expectedBytes);
+            var percent = Math.Clamp(clamped * 95.0 / expectedBytes, 0, 95);
+            ReportProgress(
+                string.Format(
+                    Localizer.Get("WslMigrationMovingProgress"),
+                    ByteSize.Format(clamped),
+                    ByteSize.Format(expectedBytes),
+                    (int)Math.Round(percent)
+                ),
+                percent
+            );
+        }
+    }
+
+    private static long TryMeasureTargetBytes(string target, string diskName)
+    {
+        try
+        {
+            var direct = Path.Combine(target, diskName);
+            if (File.Exists(direct))
+                return new FileInfo(direct).Length;
+            if (!Directory.Exists(target))
+                return 0;
+            long sum = 0;
+            foreach (var file in Directory.EnumerateFiles(target))
+                sum += new FileInfo(file).Length;
+            return sum;
+        }
+        catch
+        {
+            return 0;
+        }
+    }
 }

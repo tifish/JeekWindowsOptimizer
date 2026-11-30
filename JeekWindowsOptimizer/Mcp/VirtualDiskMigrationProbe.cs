@@ -122,10 +122,24 @@ internal static class VirtualDiskMigrationProbe
                 catch (OperationCanceledException) { }
                 Check(!Directory.Exists(first), "cancel cleans only its own copy");
             }
-            await Move(anchor, first);
+            var dockerProgress = new List<DockerDiskStorage.ProgressUpdate>();
+            await DockerDiskStorage.MoveAsync(
+                anchor,
+                anchor,
+                first,
+                false,
+                () => { },
+                new SyncProgress<DockerDiskStorage.ProgressUpdate>(u => { lock (dockerProgress) dockerProgress.Add(u); }),
+                default
+            );
             Check(JunctionPoint.Exists(anchor) && DockerDiskStorage.Resolve(anchor) == first
                 && (await File.ReadAllBytesAsync(Path.Combine(anchor, DockerDiskStorage.DiskName))).SequenceEqual(payload)
                 && !Directory.Exists(anchor + ".jeek-backup"), "Docker move and byte verification");
+            lock (dockerProgress)
+            {
+                Check(dockerProgress.Any(p => p.Percent is > 0 and <= 60), "Docker move reports copy percentage");
+                Check(dockerProgress.Any(p => p.Percent is > 60 and <= 98), "Docker move reports SHA256 verify percentage");
+            }
             await Move(first, second);
             Check(!Directory.Exists(first) && DockerDiskStorage.Resolve(anchor) == second, "repeat move releases old drive");
             await DockerDiskStorage.MoveAsync(anchor, second, anchor, true, () => { }, null, default);
@@ -195,6 +209,11 @@ internal static class VirtualDiskMigrationProbe
     }
 
     private static void Check(bool condition, string message) => DiskSpaceCleanupProbe.Require(condition, message);
+    private sealed class SyncProgress<T>(Action<T> onReport) : IProgress<T>
+    {
+        public void Report(T value) => onReport(value);
+    }
+
     private static async Task Reject(Func<Task> action)
     {
         try { await action(); }

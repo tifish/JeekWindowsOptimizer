@@ -1757,7 +1757,7 @@
                                                 <DataTemplate DataType="local:DiskSpaceRelocationItem" x:DataType="local:DiskSpaceRelocationItem">
                                                     <Border Classes="setting-card" Classes.large-size="{Binding IsLargeSize}">
                                                         <Grid ColumnDefinitions="* Auto">
-                                                            <Grid Grid.Column="0" ColumnDefinitions="Auto *" RowDefinitions="Auto Auto Auto Auto">
+                                                            <Grid Grid.Column="0" ColumnDefinitions="Auto *" RowDefinitions="Auto Auto Auto Auto Auto">
                                                                 <CheckBox
                                                                     Grid.Column="0"
                                                                     Grid.Row="0"
@@ -1813,6 +1813,18 @@
                                                                     IsVisible="{Binding HasStatusText}">
                                                                     <TextBlock FontSize="12" Text="{Binding StatusText}" TextWrapping="Wrap" />
                                                                 </Border>
+                                                                <ProgressBar
+                                                                    Grid.Column="1"
+                                                                    Grid.Row="4"
+                                                                    MaxWidth="360"
+                                                                    Margin="0,7,24,0"
+                                                                    HorizontalAlignment="Stretch"
+                                                                    Classes="thin-bar"
+                                                                    IsIndeterminate="{Binding IsProgressIndeterminate}"
+                                                                    IsVisible="{Binding IsProgressBarVisible}"
+                                                                    Maximum="100"
+                                                                    Minimum="0"
+                                                                    Value="{Binding ProgressPercent}" />
                                                             </Grid>
                                                             <StackPanel
                                                                 Grid.Column="1"
