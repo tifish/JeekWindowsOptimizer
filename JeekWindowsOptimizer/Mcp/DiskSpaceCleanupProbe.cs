@@ -739,7 +739,9 @@ internal static class DiskSpaceCleanupProbe
                         if (cancelMidPurgeCts is not null)
                         {
                             cancelMidPurgeCts.Cancel();
-                            return cb?.PurgeProgress(2000, 5000, 0, "cancel") ?? 0;
+                            var cancelHr = cb?.PurgeProgress(2000, 5000, 0, "cancel") ?? 0;
+                            // Mirror real setupcln.dll, which translates callback E_ABORT into E_FAIL.
+                            return cancelHr == unchecked((int)0x80004004) ? unchecked((int)0x80004005) : cancelHr;
                         }
                         if (File.Exists(file2))
                         {

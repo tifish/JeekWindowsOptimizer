@@ -176,7 +176,8 @@ public static class DiskCleanupTool
                             scanPauseGate
                         );
                         var (scanHr, bytes) = getSpaceUsed!(scanCallback);
-                        if (scanHr == EAbort && cancellationToken.IsCancellationRequested)
+                        // setupcln.dll translates callback E_ABORT (0x80004004) into E_FAIL (0x80004005).
+                        if (cancellationToken.IsCancellationRequested)
                             cancellationToken.ThrowIfCancellationRequested();
                         if (scanHr < 0)
                         {
@@ -498,7 +499,8 @@ public static class DiskCleanupTool
                 request.PauseGate
             );
             var purgeHr = handler.Purge(handler.SpaceUsed, callback);
-            if (purgeHr == EAbort && request.CancellationToken.IsCancellationRequested)
+            // setupcln.dll translates callback E_ABORT (0x80004004) into E_FAIL (0x80004005).
+            if (request.CancellationToken.IsCancellationRequested)
                 request.CancellationToken.ThrowIfCancellationRequested();
             if (purgeHr < 0)
             {
@@ -731,7 +733,7 @@ public static class DiskCleanupTool
             cancellationToken.ThrowIfCancellationRequested();
 
             var (scanHr, bytes) = getSpaceUsed(callback);
-            if (scanHr == EAbort && cancellationToken.IsCancellationRequested)
+            if (cancellationToken.IsCancellationRequested)
                 cancellationToken.ThrowIfCancellationRequested();
             if (scanHr < 0)
             {
@@ -746,7 +748,7 @@ public static class DiskCleanupTool
             cancellationToken.ThrowIfCancellationRequested();
 
             var purgeHr = purgeFunc(bytes, callback);
-            if (purgeHr == EAbort && cancellationToken.IsCancellationRequested)
+            if (cancellationToken.IsCancellationRequested)
                 cancellationToken.ThrowIfCancellationRequested();
             if (purgeHr < 0)
             {
