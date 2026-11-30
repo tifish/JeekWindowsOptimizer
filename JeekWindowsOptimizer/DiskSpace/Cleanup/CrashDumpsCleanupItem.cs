@@ -5,6 +5,7 @@ public class CrashDumpsCleanupItem : DiskSpaceCleanupItem
 {
     public override string NameKey => "CrashDumpsCleanupName";
     public override string DescriptionKey => "CrashDumpsCleanupDescription";
+    protected override bool TracksFreedBytesDuringClean => true;
 
     private static string WindowsDirectory =>
         Environment.GetFolderPath(Environment.SpecialFolder.Windows);

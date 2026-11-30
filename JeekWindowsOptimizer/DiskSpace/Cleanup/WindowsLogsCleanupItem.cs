@@ -9,6 +9,7 @@ public class WindowsLogsCleanupItem : DiskSpaceCleanupItem
 {
     public override string NameKey => "WindowsLogsCleanupName";
     public override string DescriptionKey => "WindowsLogsCleanupDescription";
+    protected override bool TracksFreedBytesDuringClean => true;
 
     public static IReadOnlyList<string> LogDirectories
     {

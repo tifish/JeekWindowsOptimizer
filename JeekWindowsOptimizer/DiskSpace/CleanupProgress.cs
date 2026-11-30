@@ -89,6 +89,7 @@ public sealed class CleanupProgressTracker : IDisposable
     private long _expectedTotalBytes;
     private long _externalTotalBytes;
     private long _processedBytes;
+    private long _freedBytes;
     private long _preparingBytes;
     private int _filesProcessed;
     private int _preparingItems;
@@ -96,9 +97,13 @@ public sealed class CleanupProgressTracker : IDisposable
     private int _totalSteps;
     private int _activeElapsedSeconds;
     private volatile bool _hasByteProgress;
+    private volatile bool _hasFreedBytes;
     private volatile bool _hasStepProgress;
     private long _lastEmitTick = long.MinValue;
     private volatile bool _disposed;
+
+    public long FreedBytes => Interlocked.Read(ref _freedBytes);
+    public bool HasFreedBytes => _hasFreedBytes;
 
     internal CleanupProgressTracker(
         Action<CleanupProgressSnapshot> onUpdate,
@@ -122,6 +127,7 @@ public sealed class CleanupProgressTracker : IDisposable
         Interlocked.Exchange(ref _expectedTotalBytes, Math.Max(0, expectedTotalBytes));
         Interlocked.Exchange(ref _externalTotalBytes, 0);
         Interlocked.Exchange(ref _processedBytes, 0);
+        Interlocked.Exchange(ref _freedBytes, 0);
         Interlocked.Exchange(ref _preparingBytes, 0);
         Interlocked.Exchange(ref _filesProcessed, 0);
         Interlocked.Exchange(ref _preparingItems, 0);
@@ -129,6 +135,7 @@ public sealed class CleanupProgressTracker : IDisposable
         Interlocked.Exchange(ref _totalSteps, 0);
         Interlocked.Exchange(ref _activeElapsedSeconds, 0);
         _hasByteProgress = false;
+        _hasFreedBytes = false;
         _hasStepProgress = false;
         Emit(force: true);
     }
@@ -221,8 +228,10 @@ public sealed class CleanupProgressTracker : IDisposable
             _detailKey = null;
         }
         Interlocked.Add(ref _processedBytes, Math.Max(0, processedDelta));
+        Interlocked.Add(ref _freedBytes, Math.Max(0, freedDelta));
         Interlocked.Add(ref _filesProcessed, Math.Max(0, filesDelta));
         _hasByteProgress = true;
+        _hasFreedBytes = true;
         Emit(force: force);
     }
 
@@ -237,10 +246,13 @@ public sealed class CleanupProgressTracker : IDisposable
             _phase = (int)CleanupPhase.Cleaning;
             _detailKey = null;
         }
-        Interlocked.Exchange(ref _processedBytes, Math.Max(0, processedBytes));
+        var clamped = Math.Max(0, processedBytes);
+        Interlocked.Exchange(ref _processedBytes, clamped);
+        Interlocked.Exchange(ref _freedBytes, clamped);
         if (totalBytes > 0)
             Interlocked.Exchange(ref _externalTotalBytes, totalBytes);
         _hasByteProgress = true;
+        _hasFreedBytes = true;
         Emit(force: force);
     }
 

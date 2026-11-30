@@ -13,6 +13,7 @@ public sealed class UserCrashDumpsCleanupItem : DiskSpaceCleanupItem
     public override string NameKey => "UserCrashDumpsCleanupName";
     public override string DescriptionKey => "UserCrashDumpsCleanupDescription";
     protected override bool DefaultChecked => false;
+    protected override bool TracksFreedBytesDuringClean => true;
 
     private bool CanAccessDirectory => string.Equals(Path.GetPathRoot(_directory),
         DiskSpaceItemManager.SystemDriveRoot, StringComparison.OrdinalIgnoreCase)

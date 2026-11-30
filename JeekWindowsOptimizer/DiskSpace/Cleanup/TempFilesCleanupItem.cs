@@ -5,6 +5,7 @@ public class TempFilesCleanupItem : DiskSpaceCleanupItem
 {
     public override string NameKey => "TempFilesCleanupName";
     public override string DescriptionKey => "TempFilesCleanupDescription";
+    protected override bool TracksFreedBytesDuringClean => true;
 
     public static IReadOnlyList<string> TempPaths
     {

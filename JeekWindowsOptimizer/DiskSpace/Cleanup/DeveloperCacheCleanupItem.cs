@@ -10,6 +10,7 @@ public sealed class DeveloperCacheCleanupItem : DiskSpaceCleanupItem
     public override string NameKey => "Developer" + Kind + "CleanupName";
     public override string DescriptionKey => "Developer" + Kind + "CleanupDescription";
     protected override bool DefaultChecked => false;
+    protected override bool TracksFreedBytesDuringClean => true;
     public string Kind { get; }
     public IReadOnlyList<string> CachePaths { get; private set; } = [];
     private readonly DeveloperCachePaths _paths;

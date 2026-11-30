@@ -4,6 +4,7 @@ public class DeliveryOptimizationCacheCleanupItem : DiskSpaceCleanupItem
 {
     public override string NameKey => "DeliveryOptimizationCacheCleanupName";
     public override string DescriptionKey => "DeliveryOptimizationCacheCleanupDescription";
+    protected override bool TracksFreedBytesDuringClean => true;
 
     protected override Task<long> ScanCore(CancellationToken cancellationToken)
     {

@@ -24,6 +24,7 @@ public sealed class BrowserCacheCleanupItem : DiskSpaceCleanupItem
 
     public override string NameKey => _browser + "CacheCleanupName";
     public override string DescriptionKey => "BrowserCacheCleanupDescription";
+    protected override bool TracksFreedBytesDuringClean => true;
 
     public IReadOnlyList<string> CachePaths => string.Equals(Path.GetPathRoot(_root),
         DiskSpaceItemManager.SystemDriveRoot, StringComparison.OrdinalIgnoreCase)

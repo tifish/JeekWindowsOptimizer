@@ -105,7 +105,16 @@ public abstract partial class DiskSpaceCleanupItem : DiskSpaceItem
     private CleanupProgressSnapshot? _lastProgressSnapshot;
 
     internal bool HasScannedResult =>
-        _hasScannedResult && State == DiskSpaceItemState.Scanned && SizeBytes is not null;
+        _hasScannedResult
+        && SizeBytes is not null
+        && (State == DiskSpaceItemState.Scanned || (State == DiskSpaceItemState.Failed && WasCancelled));
+
+    /// <summary>
+    ///     True when <see cref="CleanCore" /> reports every freed byte through
+    ///     <see cref="CleanupProgress" /> so cancelling mid-run can compute the remaining
+    ///     size immediately from tracked progress instead of walking the tree again.
+    /// </summary>
+    protected virtual bool TracksFreedBytesDuringClean => false;
 
     public string CleanButtonText => Localizer.Get(QueuePosition > 0 ? "DiskSpaceQueuedButton"
         : IsPaused ? "DiskSpacePausedButton"
@@ -206,18 +215,28 @@ public abstract partial class DiskSpaceCleanupItem : DiskSpaceItem
                 failure = ex.Message;
             }
 
-            // Re-measure even after a failure or cancellation: a run that stopped part way through still
-            // freed whatever it had already deleted, and the row must show what is actually left.
+            // Re-measure after normal completion or failure, and after cancellation only when
+            // CleanCore did not track freed bytes directly. When progress already tracked freed
+            // bytes (or the item guarantees byte-level tracking), stopping computes the remaining
+            // space immediately without walking a huge directory tree all over again.
             if (before is not null && startedDeleting)
             {
-                tracker.SetPhase(CleanupPhase.Verifying);
-                try
+                if (cancelled && (TracksFreedBytesDuringClean || tracker.HasFreedBytes))
                 {
-                    after = await Task.Run(() => MeasureRemainingCore(CancellationToken.None), CancellationToken.None);
+                    var trackedFreed = Math.Clamp(tracker.FreedBytes, 0, Math.Max(0, before.Value));
+                    after = Math.Max(0, before.Value - trackedFreed);
                 }
-                catch (Exception ex)
+                else
                 {
-                    measurementFailure = Localizer.Get("DiskSpaceCleanMeasurementFailed") + " " + ex.Message;
+                    tracker.SetPhase(CleanupPhase.Verifying);
+                    try
+                    {
+                        after = await Task.Run(() => MeasureRemainingCore(CancellationToken.None), CancellationToken.None);
+                    }
+                    catch (Exception ex)
+                    {
+                        measurementFailure = Localizer.Get("DiskSpaceCleanMeasurementFailed") + " " + ex.Message;
+                    }
                 }
             }
         }
@@ -233,6 +252,8 @@ public abstract partial class DiskSpaceCleanupItem : DiskSpaceItem
             SizeBytes = remaining;
             FreedBytes = Math.Max(0, start - remaining);
             IsFreedBytesKnown = true;
+            if (cancelled)
+                _hasScannedResult = true;
         }
         else if (startedDeleting)
         {
@@ -245,6 +266,8 @@ public abstract partial class DiskSpaceCleanupItem : DiskSpaceItem
             SizeBytes = before;
             FreedBytes = 0;
             IsFreedBytesKnown = true;
+            if (cancelled)
+                _hasScannedResult = true;
         }
 
         WasCancelled = cancelled;

@@ -4,6 +4,7 @@ public class WindowsUpdateCacheCleanupItem : DiskSpaceCleanupItem
 {
     public override string NameKey => "WindowsUpdateCacheCleanupName";
     public override string DescriptionKey => "WindowsUpdateCacheCleanupDescription";
+    protected override bool TracksFreedBytesDuringClean => true;
 
     protected override Task<long> ScanCore(CancellationToken cancellationToken)
     {

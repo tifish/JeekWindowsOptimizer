@@ -19,6 +19,7 @@ public class PreviousInstallationCleanupItem : DiskSpaceCleanupItem, IDisposable
 
     private readonly Func<IReadOnlyList<string>> _pathsProvider;
     private readonly Func<CancellationToken, Task<DiskCleanupSession>> _prepareSession;
+    private readonly Func<ulong, CancellationToken, Task<bool>> _directPurge;
     private readonly Func<CancellationToken, Task<bool>> _fallbackClean;
     private DiskCleanupSession? _preparedSession;
 
@@ -26,6 +27,12 @@ public class PreviousInstallationCleanupItem : DiskSpaceCleanupItem, IDisposable
         : this(
             () => Paths,
             ct => DiskCleanupTool.PrepareSessionAsync(DiskCleanupTool.PreviousInstallationHandlers, ct),
+            (knownBytes, ct) => DiskCleanupTool.RunDirectPurgeAsync(
+                DiskCleanupTool.PreviousInstallationHandlers,
+                DiskCleanupTool.DirectPurgePreviousInstallationHandlers,
+                knownBytes,
+                ct
+            ),
             ct => DiskCleanupTool.Run(DiskCleanupTool.PreviousInstallationHandlers, ct)
         )
     { }
@@ -33,21 +40,25 @@ public class PreviousInstallationCleanupItem : DiskSpaceCleanupItem, IDisposable
     internal PreviousInstallationCleanupItem(
         Func<IReadOnlyList<string>> pathsProvider,
         Func<CancellationToken, Task<DiskCleanupSession>> prepareSession,
+        Func<ulong, CancellationToken, Task<bool>> directPurge,
         Func<CancellationToken, Task<bool>> fallbackClean
     )
     {
         _pathsProvider = pathsProvider;
         _prepareSession = prepareSession;
+        _directPurge = directPurge;
         _fallbackClean = fallbackClean;
     }
 
     internal bool HasPreparedSession => Volatile.Read(ref _preparedSession) is not null;
+    internal int MeasureRemainingCalls { get; private set; }
 
     public override string NameKey => "PreviousInstallationCleanupName";
     public override string DescriptionKey => "PreviousInstallationCleanupDescription";
 
     protected override bool DefaultChecked => false;
     public override bool IsSlow => true;
+    protected override bool TracksFreedBytesDuringClean => true;
 
     protected override bool? AutoCheckAfterScan => !IsRollbackAvailable;
 
@@ -91,6 +102,7 @@ public class PreviousInstallationCleanupItem : DiskSpaceCleanupItem, IDisposable
 
     protected override Task<long> MeasureRemainingCore(CancellationToken cancellationToken)
     {
+        MeasureRemainingCalls++;
         UpdateRollbackState();
         if (_pathsProvider().All(path => !Directory.Exists(path)))
             return Task.FromResult(0L);
@@ -168,6 +180,9 @@ public class PreviousInstallationCleanupItem : DiskSpaceCleanupItem, IDisposable
             using (session)
                 return await session.PurgeAsync(cancellationToken);
         }
+
+        if (SizeBytes is > 0 and var knownBytes)
+            return await _directPurge((ulong)knownBytes, cancellationToken);
 
         return await _fallbackClean(cancellationToken);
     }

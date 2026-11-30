@@ -34,6 +34,16 @@ public static class DiskCleanupTool
         "Windows Upgrade Log Files",
     ];
 
+    /// <summary>
+    ///     Handlers implemented by <c>setupcln.dll</c> whose <c>Purge(dwlSpaceToFree, picb)</c>
+    ///     does not depend on prior <c>GetSpaceUsed</c> state, so resuming after cancellation
+    ///     can pass the remaining byte count directly without re-scanning.
+    /// </summary>
+    public static readonly string[] DirectPurgePreviousInstallationHandlers =
+    [
+        "Previous Installations",
+    ];
+
     public static bool HandlerExists(string handlerName)
     {
         using var key = Registry.LocalMachine.OpenSubKey($@"{VolumeCachesKeyPath}\{handlerName}");
@@ -52,6 +62,197 @@ public static class DiskCleanupTool
             purge: true,
             cancellationToken
         );
+    }
+
+    /// <summary>
+    ///     Purges using a previously known remaining byte count, skipping <c>GetSpaceUsed</c>
+    ///     for handlers in <paramref name="directPurgeHandlers" /> so resuming after a cancelled
+    ///     run starts deleting immediately without scanning the directory tree again.
+    /// </summary>
+    public static Task<bool> RunDirectPurgeAsync(
+        IEnumerable<string> handlerNames,
+        IEnumerable<string> directPurgeHandlers,
+        ulong knownSpaceBytes,
+        CancellationToken cancellationToken = default
+    )
+    {
+        var specs = handlerNames.Select(name => new HandlerSpec(name, null)).ToList();
+        return RunDirectPurgeCoreAsync(
+            specs,
+            directPurgeHandlers,
+            knownSpaceBytes,
+            NormalizeVolumeRoot(DiskSpaceItemManager.SystemDriveRoot),
+            cancellationToken
+        );
+    }
+
+    internal static Task<bool> RunDirectPurgeFromFactoriesAsync(
+        IEnumerable<(string Name, Func<object?> CreateInstance)> handlers,
+        IEnumerable<string> directPurgeHandlers,
+        ulong knownSpaceBytes,
+        string volumeRoot,
+        CancellationToken cancellationToken = default
+    )
+    {
+        var specs = handlers.Select(h => new HandlerSpec(h.Name, h.CreateInstance)).ToList();
+        return RunDirectPurgeCoreAsync(
+            specs,
+            directPurgeHandlers,
+            knownSpaceBytes,
+            NormalizeVolumeRoot(volumeRoot),
+            cancellationToken
+        );
+    }
+
+    private static Task<bool> RunDirectPurgeCoreAsync(
+        IReadOnlyList<HandlerSpec> specs,
+        IEnumerable<string> directPurgeHandlers,
+        ulong knownSpaceBytes,
+        string normalizedVolume,
+        CancellationToken cancellationToken
+    )
+    {
+        var directSet = new HashSet<string>(directPurgeHandlers, StringComparer.OrdinalIgnoreCase);
+        var progress = CleanupProgress.Current;
+        var pauseGate = PauseGate.Current;
+        var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var thread = new Thread(() =>
+        {
+            var executedCount = 0;
+            var allSucceeded = true;
+            ulong completedHandlersFreed = 0;
+            try
+            {
+                foreach (var spec in specs)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if (!TryOpenHandler(spec, out var key, out var instance, ref executedCount, ref allSucceeded))
+                        continue;
+
+                    var refAdded = false;
+                    var initSucceeded = false;
+                    Action? deactivate = null;
+                    try
+                    {
+                        var hkRegKey = IntPtr.Zero;
+                        if (key is not null)
+                        {
+                            key.Handle.DangerousAddRef(ref refAdded);
+                            hkRegKey = key.Handle.DangerousGetHandle();
+                        }
+
+                        if (!TryBindAndInitialize(
+                                instance!,
+                                hkRegKey,
+                                normalizedVolume,
+                                spec.Name,
+                                out var initHr,
+                                out var getSpaceUsed,
+                                out var purgeFunc,
+                                out deactivate))
+                        {
+                            allSucceeded = false;
+                            continue;
+                        }
+
+                        if (initHr == SFalse)
+                            continue;
+                        if (initHr < 0)
+                        {
+                            allSucceeded = false;
+                            continue;
+                        }
+
+                        initSucceeded = true;
+                        cancellationToken.ThrowIfCancellationRequested();
+
+                        ulong bytesToPurge;
+                        ulong expectedTotal;
+                        if (knownSpaceBytes > 0 && directSet.Contains(spec.Name))
+                        {
+                            bytesToPurge = knownSpaceBytes;
+                            expectedTotal = Math.Max(knownSpaceBytes, completedHandlersFreed + knownSpaceBytes);
+                        }
+                        else
+                        {
+                            var scanCb = new ProgressCallback(
+                                cancellationToken,
+                                completedHandlersFreed,
+                                expectedTotalBytes: knownSpaceBytes,
+                                progress,
+                                pauseGate
+                            );
+                            var (scanHr, scannedBytes) = getSpaceUsed!(scanCb);
+                            if (cancellationToken.IsCancellationRequested)
+                                cancellationToken.ThrowIfCancellationRequested();
+                            if (scanHr < 0)
+                            {
+                                Log.ZLogWarning($"Disk cleanup handler '{spec.Name}' GetSpaceUsed failed: 0x{scanHr:X8}");
+                                allSucceeded = false;
+                                continue;
+                            }
+                            if (scannedBytes == 0)
+                                continue;
+                            bytesToPurge = scannedBytes;
+                            expectedTotal = Math.Max(knownSpaceBytes, completedHandlersFreed + scannedBytes);
+                        }
+
+                        cancellationToken.ThrowIfCancellationRequested();
+                        var purgeCb = new ProgressCallback(
+                            cancellationToken,
+                            completedHandlersFreed,
+                            expectedTotal,
+                            progress,
+                            pauseGate
+                        );
+                        var purgeHr = purgeFunc!(bytesToPurge, purgeCb);
+                        if (cancellationToken.IsCancellationRequested)
+                            cancellationToken.ThrowIfCancellationRequested();
+                        if (purgeHr < 0)
+                        {
+                            Log.ZLogWarning($"Disk cleanup handler '{spec.Name}' Purge failed: 0x{purgeHr:X8}");
+                            allSucceeded = false;
+                        }
+                        else
+                        {
+                            completedHandlersFreed += bytesToPurge;
+                        }
+                    }
+                    finally
+                    {
+                        if (initSucceeded && deactivate is not null)
+                        {
+                            try { deactivate(); }
+                            catch (Exception ex) { Log.ZLogWarning(ex, $"Disk cleanup handler '{spec.Name}' Deactivate threw."); }
+                        }
+                        if (refAdded && key is not null)
+                            key.Handle.DangerousRelease();
+                        key?.Dispose();
+                        if (instance is not null && Marshal.IsComObject(instance))
+                            Marshal.FinalReleaseComObject(instance);
+                    }
+                }
+
+                completion.TrySetResult(executedCount > 0 && allSucceeded);
+            }
+            catch (OperationCanceledException)
+            {
+                completion.TrySetCanceled(cancellationToken);
+            }
+            catch (Exception ex)
+            {
+                completion.TrySetException(ex);
+            }
+        })
+        {
+            IsBackground = true,
+            Name = "DiskCleanupDirectPurge",
+        };
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+
+        return completion.Task;
     }
 
     /// <summary>

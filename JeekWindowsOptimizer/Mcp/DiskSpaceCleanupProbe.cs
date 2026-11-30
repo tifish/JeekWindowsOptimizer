@@ -761,6 +761,13 @@ internal static class DiskSpaceCleanupProbe
             using var item = new PreviousInstallationCleanupItem(
                 () => [fakeWindowsOld],
                 ct => DiskCleanupTool.PrepareSessionFromFactoriesAsync([("Previous Installations", CreateFileHandler)], @"C:\", ct),
+                (knownBytes, ct) => DiskCleanupTool.RunDirectPurgeFromFactoriesAsync(
+                    [("Previous Installations", CreateFileHandler)],
+                    DiskCleanupTool.DirectPurgePreviousInstallationHandlers,
+                    knownBytes,
+                    @"C:\",
+                    ct
+                ),
                 _ => { fallbackCalls++; return Task.FromResult(true); }
             );
 
@@ -801,12 +808,19 @@ internal static class DiskSpaceCleanupProbe
             item.Dispose();
             Require(third.DeactivateCalled && !item.HasPreparedSession, "item.Dispose deactivates held session");
 
-            // 5. Unscanned CleanAsync + mid-purge cancellation + retry: each run scans at most once.
+            // 5. Unscanned CleanAsync + mid-purge cancellation + zero-rescan resume.
             File.WriteAllBytes(file1, new byte[2000]);
             File.WriteAllBytes(file2, new byte[3000]);
             using var unscannedItem = new PreviousInstallationCleanupItem(
                 () => [fakeWindowsOld],
                 ct => DiskCleanupTool.PrepareSessionFromFactoriesAsync([("Previous Installations", CreateFileHandler)], @"C:\", ct),
+                (knownBytes, ct) => DiskCleanupTool.RunDirectPurgeFromFactoriesAsync(
+                    [("Previous Installations", CreateFileHandler)],
+                    DiskCleanupTool.DirectPurgePreviousInstallationHandlers,
+                    knownBytes,
+                    @"C:\",
+                    ct
+                ),
                 _ => { fallbackCalls++; return Task.FromResult(true); }
             );
             var beforeCount = createdHandlers.Count;
@@ -815,8 +829,9 @@ internal static class DiskSpaceCleanupProbe
                 var partialFreed = await unscannedItem.CleanAsync(cancelMidPurgeCts.Token);
                 Require(partialFreed == 2000 && unscannedItem.WasCancelled && unscannedItem.IsFreedBytesKnown
                     && unscannedItem.SizeBytes == 3000 && unscannedItem.State == DiskSpaceItemState.Failed
+                    && unscannedItem.HasScannedResult && unscannedItem.MeasureRemainingCalls == 0
                     && !unscannedItem.HasPreparedSession,
-                    "cancelled mid-purge reports partial freed space accurately");
+                    "cancelled mid-purge computes remaining bytes from tracked progress without MeasureRemainingCore");
             }
             cancelMidPurgeCts = null;
             Require(createdHandlers.Count == beforeCount + 1
@@ -828,11 +843,12 @@ internal static class DiskSpaceCleanupProbe
             var retryFreed = await unscannedItem.CleanAsync();
             Require(retryFreed == 3000 && unscannedItem.State == DiskSpaceItemState.Done && unscannedItem.SizeBytes == 0
                 && createdHandlers.Count == beforeCount + 2
-                && createdHandlers[^1].GetSpaceCalls == 1
+                && createdHandlers[^1].GetSpaceCalls == 0
                 && createdHandlers[^1].PurgeCalls == 1
+                && createdHandlers[^1].PurgedBytes == 3000
                 && createdHandlers[^1].DeactivateCalled
                 && fallbackCalls == 0,
-                "retry after partial cancel scans remaining once and finishes cleanly");
+                "resuming after partial cancel skips GetSpaceUsed and purges directly with remaining bytes");
 
             // 6. External removal between RefreshAsync and CleanAsync disposes session without purging.
             Directory.CreateDirectory(fakeWindowsOld);
@@ -844,6 +860,31 @@ internal static class DiskSpaceCleanupProbe
             Require(unscannedItem.State == DiskSpaceItemState.Done && unscannedItem.SizeBytes == 0
                 && externalHandler.DeactivateCalled && externalHandler.PurgeCalls == 0,
                 "external removal before CleanAsync disposes prepared session without calling Purge");
+
+            // 7. FileSystemCleaner-backed item: stopping computes remaining bytes instantly and resumes without rescanning.
+            var cacheDir = Path.Join(root, "cache");
+            Directory.CreateDirectory(cacheDir);
+            var cacheFile1 = Path.Join(cacheDir, "c1.bin");
+            var cacheFile2 = Path.Join(cacheDir, "c2.bin");
+            File.WriteAllBytes(cacheFile1, new byte[1000]);
+            File.WriteAllBytes(cacheFile2, new byte[2000]);
+            var trackedItem = new TrackedCancelItem(cacheDir, cacheFile1, cacheFile2);
+            await trackedItem.RefreshAsync();
+            Require(trackedItem.ScanCalls == 1 && trackedItem.SizeBytes == 3000, "initial tracked item scan");
+            using (var cancelCts = new CancellationTokenSource())
+            {
+                trackedItem.CancelAfterFirstFile = cancelCts;
+                var partial = await trackedItem.CleanAsync(cancelCts.Token);
+                Require(partial == 1000 && trackedItem.WasCancelled && trackedItem.SizeBytes == 2000
+                    && trackedItem.HasScannedResult && trackedItem.ScanCalls == 1
+                    && trackedItem.MeasureRemainingCalls == 0,
+                    "byte-tracked stop skips MeasureRemainingCore and keeps remaining size reusable");
+            }
+            trackedItem.CancelAfterFirstFile = null;
+            var resumed = await trackedItem.CleanAsync();
+            Require(resumed == 2000 && trackedItem.State == DiskSpaceItemState.Done && trackedItem.SizeBytes == 0
+                && trackedItem.ScanCalls == 1 && trackedItem.MeasureRemainingCalls == 1,
+                "resuming byte-tracked item skips ScanCore and finishes remaining files");
         }
         finally
         {
@@ -851,7 +892,43 @@ internal static class DiskSpaceCleanupProbe
                 Directory.Delete(root, recursive: true);
         }
 
-        return "PASS previous_installation: STA session reuse, single GetSpaceUsed across scan+clean, PauseGate/PurgeProgress forwarding, rescan/dispose cleanup, unscanned+cancel+retry, external removal";
+        return "PASS previous_installation: STA session reuse, single GetSpaceUsed across scan+clean, PauseGate/PurgeProgress forwarding, rescan/dispose cleanup, instant cancel + zero-rescan resume, external removal";
+    }
+
+    private sealed class TrackedCancelItem(string dir, string file1, string file2) : DiskSpaceCleanupItem
+    {
+        public override string NameKey => "TempFilesCleanupName";
+        public override string DescriptionKey => "TempFilesCleanupDescription";
+        protected override bool TracksFreedBytesDuringClean => true;
+        public CancellationTokenSource? CancelAfterFirstFile { get; set; }
+        public int ScanCalls { get; private set; }
+        public int MeasureRemainingCalls { get; private set; }
+
+        protected override Task<long> ScanCore(CancellationToken cancellationToken)
+        {
+            ScanCalls++;
+            return Task.FromResult(FileSystemCleaner.GetDirectorySize(dir, cancellationToken));
+        }
+
+        protected override Task<long> MeasureRemainingCore(CancellationToken cancellationToken)
+        {
+            MeasureRemainingCalls++;
+            return Task.FromResult(FileSystemCleaner.GetDirectorySize(dir, cancellationToken));
+        }
+
+        protected override Task<bool> CleanCore(CancellationToken cancellationToken)
+        {
+            if (File.Exists(file1))
+                FileSystemCleaner.DeleteFile(file1);
+            if (CancelAfterFirstFile is { } cts)
+            {
+                cts.Cancel();
+                cancellationToken.ThrowIfCancellationRequested();
+            }
+            if (File.Exists(file2))
+                FileSystemCleaner.DeleteFile(file2);
+            return Task.FromResult(true);
+        }
     }
 
     private sealed class FakeVolumeCache2 : DiskCleanupTool.IEmptyVolumeCache2

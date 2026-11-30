@@ -4,6 +4,7 @@ namespace JeekWindowsOptimizer;
 public abstract class FixedDirectoryCleanupItem : DiskSpaceCleanupItem
 {
     public string DirectoryPath { get; }
+    protected override bool TracksFreedBytesDuringClean => true;
     protected FixedDirectoryCleanupItem(string directory)
     {
         DirectoryPath = Path.GetFullPath(directory);
