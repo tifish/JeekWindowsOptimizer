@@ -1,6 +1,7 @@
 ﻿using Avalonia;
 using Avalonia.Controls;
 using JeekTools;
+using JeekTools.Update;
 using Microsoft.Extensions.Logging;
 using ZLogger;
 
@@ -16,9 +17,20 @@ sealed class Program
     [STAThread]
     public static void Main(string[] args)
     {
+        if (SelfUpdateApplier.TryHandleApplyUpdate(
+                args,
+                out var applyExitCode,
+                isPayloadFile: AutoUpdate.IsUpdatePayloadFile,
+                targetExeName: "JeekWindowsOptimizer.exe"))
+        {
+            Environment.ExitCode = applyExitCode;
+            return;
+        }
+
         try
         {
             Environment.CurrentDirectory = AppPaths.ProgramDir;
+            AutoUpdate.CleanUp();
 
             if (Design.IsDesignMode)
                 LogManager.DisableLogging();

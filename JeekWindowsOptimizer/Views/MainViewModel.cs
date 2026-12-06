@@ -106,9 +106,11 @@ public partial class MainViewModel : ObservableObject, IDisposable
         get
         {
             var localCommitCount = AutoUpdate.GetLocalCommitCount();
-            return localCommitCount > 0
-                ? string.Format(Localizer.Get("BuildVersion"), localCommitCount)
-                : Localizer.Get("DevelopmentBuild");
+            if (localCommitCount > 0)
+                return string.Format(Localizer.Get("BuildVersion"), localCommitCount);
+            return string.IsNullOrEmpty(AutoUpdate.BuildTimeText)
+                ? Localizer.Get("DevelopmentBuild")
+                : $"{Localizer.Get("DevelopmentBuild")} ({AutoUpdate.BuildTimeText})";
         }
     }
 
