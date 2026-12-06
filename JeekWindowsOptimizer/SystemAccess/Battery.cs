@@ -1,9 +1,27 @@
-﻿using System.Management;
+﻿using System.Runtime.InteropServices;
 
 namespace JeekWindowsOptimizer;
 
 public static class Battery
 {
+    private const byte BatteryFlagNoSystemBattery = 128;
+    private const byte BatteryFlagUnknown = 255;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct SystemPowerStatus
+    {
+        public byte ACLineStatus;
+        public byte BatteryFlag;
+        public byte BatteryLifePercent;
+        public byte SystemStatusFlag;
+        public int BatteryLifeTime;
+        public int BatteryFullLifeTime;
+    }
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetSystemPowerStatus(out SystemPowerStatus lpSystemPowerStatus);
+
     public static Task<bool> HasBatteryAsync()
     {
         return OptimizationExecutionScheduler.RunAsync(
@@ -14,8 +32,10 @@ public static class Battery
 
     public static bool HasBattery()
     {
-        var searcher = new ManagementObjectSearcher("SELECT * FROM Win32_Battery");
-        var queryCollection = searcher.Get();
-        return queryCollection.Count > 0;
+        if (!GetSystemPowerStatus(out var status))
+            return false;
+
+        return (status.BatteryFlag & BatteryFlagNoSystemBattery) == 0
+            && status.BatteryFlag != BatteryFlagUnknown;
     }
 }

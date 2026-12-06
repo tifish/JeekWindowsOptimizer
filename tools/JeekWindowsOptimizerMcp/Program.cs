@@ -104,7 +104,7 @@ JsonNode OfflineResponse(string? method, JsonNode? id, string reason) => method 
         },
     }),
     "ping" => AdapterText.RpcResult(id, new JsonObject()),
-    "tools/list" => AdapterText.RpcResult(id, new JsonObject { ["tools"] = new JsonArray() }),
+    "tools/list" => AdapterText.RpcResult(id, new JsonObject { ["tools"] = DebugMcpContract.BuildToolList() }),
     "tools/call" => AdapterText.RpcResult(id, new JsonObject
     {
         ["content"] = new JsonArray(new JsonObject
@@ -137,9 +137,7 @@ internal sealed record AdapterOptions(
     bool AutoLaunch,
     string AppPath)
 {
-    public string ServerName => IsDebugSurface
-        ? "jeek-windows-optimizer-debug"
-        : "jeek-windows-optimizer";
+    public string ServerName => "jeek-windows-optimizer";
 
     public bool IsDebugSurface => Surface.Equals("debug", StringComparison.OrdinalIgnoreCase);
 

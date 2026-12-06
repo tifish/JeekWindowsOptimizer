@@ -41,21 +41,25 @@ jobs:
           echo "VERSION=$count" >> "$GITHUB_ENV"
           echo "DISPLAY_VERSION=v$count" >> "$GITHUB_ENV"
 
-      - name: Build
-        run: dotnet publish --configuration Release ${{ env.PROJECT_NAME }}\${{ env.PROJECT_NAME }}.csproj -p:Version=${{ env.VERSION }}.0.0
+      - name: Publish Release (Native AOT)
+        run: |
+          dotnet publish ${{ env.PROJECT_NAME }}\${{ env.PROJECT_NAME }}.csproj -c Release -r win-x64 -p:Version=${{ env.VERSION }}.0.0 -o publish
+          dotnet publish tools\${{ env.PROJECT_NAME }}Mcp\${{ env.PROJECT_NAME }}Mcp.csproj -c Release -r win-x64 -p:PublishAot=true -o publish
 
       - name: Package
         shell: pwsh
         run: |
-          if (-not (Test-Path -LiteralPath bin\JeekWindowsOptimizer.exe)) {
+          if (-not (Test-Path -LiteralPath publish\JeekWindowsOptimizer.exe)) {
               throw "Published package is missing JeekWindowsOptimizer.exe"
           }
-          if (-not (Test-Path -LiteralPath bin\Runtime\JeekWindowsOptimizerMcp.exe)) {
-              throw "Published package is missing Runtime\JeekWindowsOptimizerMcp.exe"
+          if (-not (Test-Path -LiteralPath publish\JeekWindowsOptimizerMcp.exe)) {
+              throw "Published package is missing JeekWindowsOptimizerMcp.exe"
           }
-          Get-ChildItem -Path bin -Filter *.pdb -Recurse -ErrorAction SilentlyContinue | Remove-Item -Force
-          Get-ChildItem -Path bin -Filter Logs -Recurse -Directory -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force
-          Compress-Archive -Path bin\* -DestinationPath $env:PACKAGE_FILE -Force
+          Copy-Item -Path bin\Data -Destination publish\Data -Recurse -Force
+          Copy-Item -Path bin\Tools -Destination publish\Tools -Recurse -Force
+          Copy-Item -LiteralPath bin\dotnet-install.ps1 -Destination publish\ -Force
+          Get-ChildItem -Path publish -Include *.pdb,*.lib -Recurse -ErrorAction SilentlyContinue | Remove-Item -Force
+          Compress-Archive -Path publish\* -DestinationPath $env:PACKAGE_FILE -Force
 
       - name: Write manifest
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'

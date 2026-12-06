@@ -1,10 +1,9 @@
-using System.Drawing;
-using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Text.RegularExpressions;
 using JeekTools;
 using Microsoft.Extensions.Logging;
+using SkiaSharp;
 using ZLogger;
 using AvBitmap = Avalonia.Media.Imaging.Bitmap;
 
@@ -29,9 +28,48 @@ internal static class ToolIconExtractor
         public string szTypeName;
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ICONINFO
+    {
+        [MarshalAs(UnmanagedType.Bool)]
+        public bool fIcon;
+        public int xHotspot;
+        public int yHotspot;
+        public nint hbmMask;
+        public nint hbmColor;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct BITMAP
+    {
+        public int bmType;
+        public int bmWidth;
+        public int bmHeight;
+        public int bmWidthBytes;
+        public ushort bmPlanes;
+        public ushort bmBitsPixel;
+        public nint bmBits;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct BITMAPINFOHEADER
+    {
+        public int biSize;
+        public int biWidth;
+        public int biHeight;
+        public short biPlanes;
+        public short biBitCount;
+        public int biCompression;
+        public int biSizeImage;
+        public int biXPelsPerMeter;
+        public int biYPelsPerMeter;
+        public int biClrUsed;
+        public int biClrImportant;
+    }
+
     private const uint SHGFI_ICON = 0x100;
-    private const uint SHGFI_LARGEICON = 0;
     private const uint SHGFI_SMALLICON = 1;
+    private const uint SHGFI_USEFILEATTRIBUTES = 0x10;
 
     [DllImport("shell32.dll", EntryPoint = "SHGetFileInfoW", CharSet = CharSet.Unicode, ExactSpelling = true)]
     private static extern nint SHGetFileInfo(
@@ -52,11 +90,36 @@ internal static class ToolIconExtractor
     );
 
     [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool DestroyIcon(nint hIcon);
 
-    /// <summary>
-    /// Shell + GDI 编码为 PNG 字节，可在后台线程调用（随后在 UI 线程用其构造 Avalonia <see cref="AvBitmap"/>）。
-    /// </summary>
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetIconInfo(nint hIcon, out ICONINFO piconinfo);
+
+    [DllImport("gdi32.dll", SetLastError = true)]
+    private static extern int GetObject(nint hObject, int nCount, out BITMAP lpObject);
+
+    [DllImport("gdi32.dll", SetLastError = true)]
+    private static extern int GetDIBits(
+        nint hdc,
+        nint hbm,
+        uint start,
+        uint cLines,
+        byte[] lpvBits,
+        ref BITMAPINFOHEADER lpbmi,
+        uint usage);
+
+    [DllImport("gdi32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool DeleteObject(nint hObject);
+
+    [DllImport("user32.dll")]
+    private static extern nint GetDC(nint hWnd);
+
+    [DllImport("user32.dll")]
+    private static extern int ReleaseDC(nint hWnd, nint hDC);
+
     internal static byte[]? TryEncodeToolIconPng(string iconPath)
     {
         if (string.IsNullOrWhiteSpace(iconPath))
@@ -72,55 +135,25 @@ internal static class ToolIconExtractor
 
         try
         {
-            using var png = TryParseIconResource(resolvedIconPath, out var filePath, out var index)
+            var png = TryParseIconResource(resolvedIconPath, out var filePath, out var index)
                 ? EncodeIconResource(filePath, index) ?? EncodeShellIcon(filePath)
                 : EncodeShellIcon(resolvedIconPath) ?? EncodeAssociatedIcon(resolvedIconPath);
 
             if (png is null)
                 Log.ZLogWarning($"Failed to extract tool icon: {iconPath} -> {resolvedIconPath}");
 
-            return png?.ToArray();
+            return png;
         }
         catch (Exception ex)
         {
             Log.ZLogWarning(ex, $"Failed to extract tool icon: {iconPath} -> {resolvedIconPath}");
-
-            try
-            {
-                var associatedIconPath = TryParseIconResource(
-                    resolvedIconPath,
-                    out var filePath,
-                    out _
-                )
-                    ? filePath
-                    : resolvedIconPath;
-                using var ms = EncodeAssociatedIcon(associatedIconPath);
-
-                if (ms is null)
-                    Log.ZLogWarning(
-                        $"Failed to extract associated tool icon: {associatedIconPath}"
-                    );
-
-                return ms?.ToArray();
-            }
-            catch (Exception fallbackEx)
-            {
-                Log.ZLogWarning(
-                    fallbackEx,
-                    $"Failed to extract fallback associated tool icon: {iconPath}"
-                );
-                return null;
-            }
+            return null;
         }
     }
 
-    /// <summary>
-    /// 从文件 Shell 视图加载小图标（与列表等 UI 小尺寸更匹配）。应在 UI 线程调用。
-    /// </summary>
     public static AvBitmap? TryLoadToolIcon(string iconPath)
     {
         var bytes = TryEncodeToolIconPng(iconPath);
-
         return bytes is null ? null : new AvBitmap(new MemoryStream(bytes));
     }
 
@@ -163,7 +196,7 @@ internal static class ToolIconExtractor
             }
             catch
             {
-                // Invalid PATH entries should not prevent icon loading.
+                // Ignore invalid PATH entries.
             }
         }
 
@@ -185,7 +218,7 @@ internal static class ToolIconExtractor
         return false;
     }
 
-    private static MemoryStream? EncodeShellIcon(string fullPath)
+    private static byte[]? EncodeShellIcon(string fullPath)
     {
         if (!File.Exists(fullPath))
             return null;
@@ -208,12 +241,7 @@ internal static class ToolIconExtractor
 
         try
         {
-            using var icon = (Icon)Icon.FromHandle(shfi.hIcon).Clone();
-            using var bmp = icon.ToBitmap();
-            var ms = new MemoryStream();
-            bmp.Save(ms, ImageFormat.Png);
-            ms.Position = 0;
-            return ms;
+            return EncodeHIconToPng(shfi.hIcon);
         }
         finally
         {
@@ -221,7 +249,39 @@ internal static class ToolIconExtractor
         }
     }
 
-    private static MemoryStream? EncodeIconResource(string filePath, int index)
+    private static byte[]? EncodeAssociatedIcon(string fullPath)
+    {
+        var ext = Path.GetExtension(fullPath);
+        if (string.IsNullOrEmpty(ext))
+            return null;
+
+        var shfi = new SHFILEINFO
+        {
+            szDisplayName = new string('\0', 260),
+            szTypeName = new string('\0', 80),
+        };
+
+        _ = SHGetFileInfo(
+            ext,
+            0x80,
+            ref shfi,
+            (uint)Marshal.SizeOf<SHFILEINFO>(),
+            SHGFI_ICON | SHGFI_SMALLICON | SHGFI_USEFILEATTRIBUTES
+        );
+        if (shfi.hIcon == 0)
+            return null;
+
+        try
+        {
+            return EncodeHIconToPng(shfi.hIcon);
+        }
+        finally
+        {
+            DestroyIcon(shfi.hIcon);
+        }
+    }
+
+    private static byte[]? EncodeIconResource(string filePath, int index)
     {
         if (!File.Exists(filePath))
             return null;
@@ -241,12 +301,7 @@ internal static class ToolIconExtractor
 
         try
         {
-            using var icon = (Icon)Icon.FromHandle(iconHandle).Clone();
-            using var bmp = icon.ToBitmap();
-            var ms = new MemoryStream();
-            bmp.Save(ms, ImageFormat.Png);
-            ms.Position = 0;
-            return ms;
+            return EncodeHIconToPng(iconHandle);
         }
         finally
         {
@@ -255,19 +310,90 @@ internal static class ToolIconExtractor
         }
     }
 
-    private static MemoryStream? EncodeAssociatedIcon(string fullPath)
+    private static unsafe byte[]? EncodeHIconToPng(nint hIcon)
     {
-        if (!File.Exists(fullPath))
+        if (!GetIconInfo(hIcon, out var iconInfo))
             return null;
 
-        using var icon = Icon.ExtractAssociatedIcon(fullPath);
-        if (icon is null)
-            return null;
+        try
+        {
+            var hBitmap = iconInfo.hbmColor != 0 ? iconInfo.hbmColor : iconInfo.hbmMask;
+            if (hBitmap == 0)
+                return null;
 
-        using var bmp = icon.ToBitmap();
-        var ms = new MemoryStream();
-        bmp.Save(ms, ImageFormat.Png);
-        ms.Position = 0;
-        return ms;
+            if (GetObject(hBitmap, Marshal.SizeOf<BITMAP>(), out var bmp) == 0)
+                return null;
+
+            var width = bmp.bmWidth;
+            var height = iconInfo.hbmColor != 0 ? bmp.bmHeight : bmp.bmHeight / 2;
+            if (width <= 0 || height <= 0)
+                return null;
+
+            var pixels = new byte[width * height * 4];
+            var bmi = new BITMAPINFOHEADER
+            {
+                biSize = Marshal.SizeOf<BITMAPINFOHEADER>(),
+                biWidth = width,
+                biHeight = -height, // top-down BGRA
+                biPlanes = 1,
+                biBitCount = 32,
+                biCompression = 0, // BI_RGB
+            };
+
+            var hdc = GetDC(0);
+            try
+            {
+                if (GetDIBits(hdc, hBitmap, 0, (uint)height, pixels, ref bmi, 0) == 0)
+                    return null;
+
+                // If the color bitmap has no alpha channel (all zeros), derive alpha from the mask bitmap.
+                var hasAlpha = false;
+                for (var i = 3; i < pixels.Length; i += 4)
+                {
+                    if (pixels[i] != 0)
+                    {
+                        hasAlpha = true;
+                        break;
+                    }
+                }
+
+                if (!hasAlpha && iconInfo.hbmMask != 0)
+                {
+                    var maskPixels = new byte[width * height * 4];
+                    var maskBmi = bmi;
+                    if (GetDIBits(hdc, iconInfo.hbmMask, 0, (uint)height, maskPixels, ref maskBmi, 0) != 0)
+                    {
+                        for (var i = 0; i < pixels.Length; i += 4)
+                            pixels[i + 3] = maskPixels[i] == 0 ? (byte)255 : (byte)0;
+                    }
+                    else
+                    {
+                        for (var i = 3; i < pixels.Length; i += 4)
+                            pixels[i] = 255;
+                    }
+                }
+            }
+            finally
+            {
+                ReleaseDC(0, hdc);
+            }
+
+            var info = new SKImageInfo(width, height, SKColorType.Bgra8888, SKAlphaType.Unpremul);
+            using var skBitmap = new SKBitmap(info);
+            fixed (byte* src = pixels)
+            {
+                Buffer.MemoryCopy(src, (void*)skBitmap.GetPixels(), pixels.Length, pixels.Length);
+            }
+            using var image = SKImage.FromBitmap(skBitmap);
+            using var data = image.Encode(SKEncodedImageFormat.Png, 100);
+            return data?.ToArray();
+        }
+        finally
+        {
+            if (iconInfo.hbmColor != 0)
+                DeleteObject(iconInfo.hbmColor);
+            if (iconInfo.hbmMask != 0)
+                DeleteObject(iconInfo.hbmMask);
+        }
     }
 }

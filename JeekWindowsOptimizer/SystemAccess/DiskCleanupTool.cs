@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.Marshalling;
 using JeekTools;
 using Microsoft.Extensions.Logging;
 using Microsoft.Win32;
@@ -6,16 +7,49 @@ using ZLogger;
 
 namespace JeekWindowsOptimizer;
 
-/// <summary>
-///     Invokes specific Windows Disk Cleanup (<c>VolumeCaches</c>) COM handlers directly
-///     through <c>IEmptyVolumeCache2</c> / <c>IEmptyVolumeCache</c> on the system drive.
-///     Avoids <c>cleanmgr.exe /sagerun</c>, which scans every registered handler across all
-///     drives, falls back to <c>EVCF_ENABLEBYDEFAULT_AUTO</c> when <c>StateFlags</c> values
-///     are absent (accidentally running unrelated handlers like Windows Error Reporting), and
-///     leaves dual progress windows open on screen.
-/// </summary>
-public static class DiskCleanupTool
+public static partial class DiskCleanupTool
 {
+    private const uint ClsctxInprocServer = 0x1;
+    private static readonly Guid IidIEmptyVolumeCache = new("8FCE5227-04DA-11d1-A004-00805F8ABE06");
+    private static readonly Guid IidIEmptyVolumeCache2 = new("02b7e3ba-4db3-11d2-b2d9-00c04f8eec8c");
+    private static readonly StrategyBasedComWrappers ComWrappers = new();
+
+    [LibraryImport("ole32.dll")]
+    private static partial int CoCreateInstance(
+        in Guid rclsid,
+        nint pUnkOuter,
+        uint dwClsContext,
+        in Guid riid,
+        out nint ppv);
+
+    private static object? CreateVolumeCacheComInstance(Guid clsid)
+    {
+        if (CoCreateInstance(clsid, 0, ClsctxInprocServer, IidIEmptyVolumeCache2, out var ptr2) >= 0 && ptr2 != 0)
+        {
+            try
+            {
+                return ComWrappers.GetOrCreateObjectForComInstance(ptr2, CreateObjectFlags.UniqueInstance);
+            }
+            finally
+            {
+                Marshal.Release(ptr2);
+            }
+        }
+
+        if (CoCreateInstance(clsid, 0, ClsctxInprocServer, IidIEmptyVolumeCache, out var ptr1) >= 0 && ptr1 != 0)
+        {
+            try
+            {
+                return ComWrappers.GetOrCreateObjectForComInstance(ptr1, CreateObjectFlags.UniqueInstance);
+            }
+            finally
+            {
+                Marshal.Release(ptr1);
+            }
+        }
+
+        return null;
+    }
     private const string VolumeCachesKeyPath =
         @"SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\VolumeCaches";
 
@@ -234,8 +268,6 @@ public static class DiskCleanupTool
                         if (refAdded && key is not null)
                             key.Handle.DangerousRelease();
                         key?.Dispose();
-                        if (instance is not null && Marshal.IsComObject(instance))
-                            Marshal.FinalReleaseComObject(instance);
                     }
                 }
 
@@ -397,7 +429,6 @@ public static class DiskCleanupTool
 
                         preparedHandler = new PreparedHandler(
                             spec.Name,
-                            instance!,
                             key,
                             refAdded,
                             purgeFunc!,
@@ -428,8 +459,6 @@ public static class DiskCleanupTool
                             if (refAdded && key is not null)
                                 key.Handle.DangerousRelease();
                             key?.Dispose();
-                            if (instance is not null && Marshal.IsComObject(instance))
-                                Marshal.FinalReleaseComObject(instance);
                         }
                     }
                 }
@@ -519,17 +548,9 @@ public static class DiskCleanupTool
             return false;
         }
 
-        var comType = Type.GetTypeFromCLSID(clsid);
-        if (comType is null)
-        {
-            handlerKey.Dispose();
-            handlerKey = null;
-            return false;
-        }
-
         try
         {
-            instance = Activator.CreateInstance(comType);
+            instance = CreateVolumeCacheComInstance(clsid);
         }
         catch (Exception ex)
         {
@@ -636,7 +657,6 @@ public static class DiskCleanupTool
 
     internal sealed class PreparedHandler(
         string name,
-        object instance,
         RegistryKey? key,
         bool refAdded,
         Func<ulong, IEmptyVolumeCacheCallBack, int> purge,
@@ -667,8 +687,6 @@ public static class DiskCleanupTool
             if (refAdded && key is not null)
                 key.Handle.DangerousRelease();
             key?.Dispose();
-            if (Marshal.IsComObject(instance))
-                Marshal.FinalReleaseComObject(instance);
         }
     }
 
@@ -800,14 +818,10 @@ public static class DiskCleanupTool
                 continue;
             }
 
-            var comType = Type.GetTypeFromCLSID(clsid);
-            if (comType is null)
-                continue;
-
             object? instance;
             try
             {
-                instance = Activator.CreateInstance(comType);
+                instance = CreateVolumeCacheComInstance(clsid);
             }
             catch (Exception ex)
             {
@@ -844,8 +858,6 @@ public static class DiskCleanupTool
             {
                 if (refAdded)
                     handlerKey.Handle.DangerousRelease();
-                if (Marshal.IsComObject(instance))
-                    Marshal.FinalReleaseComObject(instance);
             }
         }
 
@@ -983,7 +995,8 @@ public static class DiskCleanupTool
             Marshal.FreeCoTaskMem(ptr);
     }
 
-    private sealed class ProgressCallback(
+    [GeneratedComClass]
+    private sealed partial class ProgressCallback(
         CancellationToken cancellationToken,
         ulong priorBytes,
         ulong expectedTotalBytes = 0,
@@ -1038,10 +1051,9 @@ public static class DiskCleanupTool
         }
     }
 
-    [ComImport]
+    [GeneratedComInterface]
     [Guid("6E793361-73C6-11D0-8469-00AA00442901")]
-    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    internal interface IEmptyVolumeCacheCallBack
+    internal partial interface IEmptyVolumeCacheCallBack
     {
         [PreserveSig]
         int ScanProgress(
@@ -1059,10 +1071,9 @@ public static class DiskCleanupTool
         );
     }
 
-    [ComImport]
+    [GeneratedComInterface]
     [Guid("8FCE5227-04DA-11d1-A004-00805F8ABE06")]
-    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    internal interface IEmptyVolumeCache
+    internal partial interface IEmptyVolumeCache
     {
         [PreserveSig]
         int Initialize(
@@ -1086,10 +1097,9 @@ public static class DiskCleanupTool
         int Deactivate(out uint pdwFlags);
     }
 
-    [ComImport]
+    [GeneratedComInterface]
     [Guid("02b7e3ba-4db3-11d2-b2d9-00c04f8eec8c")]
-    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    internal interface IEmptyVolumeCache2
+    internal partial interface IEmptyVolumeCache2
     {
         [PreserveSig]
         int Initialize(

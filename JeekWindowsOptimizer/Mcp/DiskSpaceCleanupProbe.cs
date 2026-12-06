@@ -502,8 +502,9 @@ internal static class DiskSpaceCleanupProbe
         {
             DiskSpaceCleanupSelections = new() { ["savedOff"] = false, ["savedOn"] = true }
         };
-        var restored = System.Text.Json.JsonSerializer.Deserialize<RoamingSettings>(
-            System.Text.Json.JsonSerializer.Serialize(settings))!;
+        var restored = System.Text.Json.JsonSerializer.Deserialize(
+            System.Text.Json.JsonSerializer.Serialize(settings, OptimizerJsonContext.Default.RoamingSettings),
+            OptimizerJsonContext.Default.RoamingSettings)!;
         foreach (var choice in restored.DiskSpaceCleanupSelections!.Values)
         {
             var item = new SelectionItem();
@@ -522,7 +523,7 @@ internal static class DiskSpaceCleanupProbe
         await unchanged.RefreshAsync();
         Require(!unchanged.IsChecked && unchanged.HasExplicitCheckedChoice,
             "a group action that changes nothing still counts as a choice");
-        Require(System.Text.Json.JsonSerializer.Deserialize<RoamingSettings>("{}")!
+        Require(System.Text.Json.JsonSerializer.Deserialize("{}", OptimizerJsonContext.Default.RoamingSettings)!
             .DiskSpaceCleanupSelections is null, "old settings retain defaults");
         var created = DiskSpaceItemManager.CreateItems();
         Require(created.OfType<DiskSpaceCleanupItem>()

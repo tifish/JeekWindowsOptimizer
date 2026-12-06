@@ -19,19 +19,12 @@ internal static class McpAdapterRegistration
         ? McpPipeNames.InstanceId(AppPaths.ProgramDir)
         : "release";
 
-    private static string DebugMcpPipeName { get; } =
-        McpPipeNames.Debug(IsDebugBuild ? InstanceId : null);
-
-    private static string ProductMcpPipeName { get; } =
-        McpPipeNames.Product(IsDebugBuild ? InstanceId : null);
+    private static string McpPipeName { get; } =
+        McpPipeNames.ForCurrentBuild(AppPaths.ProgramDir);
 
     public static McpRegisteredInstance RegisterCurrentInstance()
     {
         var sourceAdapter = Path.Combine(AppContext.BaseDirectory, "JeekWindowsOptimizerMcp.exe");
-        // Always refresh the fixed adapter when the side-by-side publish inside Runtime\
-        // differs. Agents launch that fixed path (not bin\Runtime\), so Debug worktrees must be
-        // able to push routing fixes even if a Release instance is also registered. A locked
-        // destination keeps the previous file — safe for this protocol-agnostic forwarder.
         if (!McpAdapterRegistry.EnsureAdapterInstalled(sourceAdapter, allowUpdate: true))
         {
             throw new IOException("Could not install the fixed JeekWindowsOptimizer MCP adapter.");
@@ -44,8 +37,8 @@ internal static class McpAdapterRegistration
         var registration = new McpRegisteredInstance(
             InstanceId,
             appPath,
-            ProductMcpPipeName,
-            IsDebugBuild ? DebugMcpPipeName : "",
+            McpPipeName,
+            McpPipeName,
             IsDebugBuild,
             WorkspaceRoot);
         McpAdapterRegistry.WriteInstance(registration);

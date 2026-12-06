@@ -2,19 +2,19 @@
 setlocal
 cd /d "%~dp0"
 
-rem Release build into bin\ (nested Runtime\ layout). Cleans stale outputs first so
-rem dependency churn does not leave orphan DLLs. Strips PDBs for a shippable tree.
-rem The main project also publishes the single-file MCP adapter into bin\Runtime\
-rem (rename-first so a leftover side-by-side process cannot lock the publish).
-rem Agents must not launch bin\Runtime\JeekWindowsOptimizerMcp.exe - use the fixed
-rem LocalAppData path or JeekWindowsOptimizerDebugMcp.cmd.
-del /q "bin\*.deps.json" "bin\*.runtimeconfig.json" "bin\*.dll" "bin\*.pdb" "bin\JeekWindowsOptimizerMcp.exe" 2>nul
-rd /s /q "bin\Runtime" 2>nul
-rd /s /q "bin\Libs" 2>nul
+rem Release Native AOT publish into publish\. Strips PDBs/LIBs and copies Data/Tools.
+rd /s /q "publish" 2>nul
 
-dotnet build --configuration Release JeekWindowsOptimizer\JeekWindowsOptimizer.csproj
-if errorlevel 1 exit /b %errorlevel%
+dotnet publish JeekWindowsOptimizer\JeekWindowsOptimizer.csproj -c Release -r win-x64 -o publish
+if errorlevel 1 pause
 
-del /q /s bin\*.pdb 2>nul
+dotnet publish tools\JeekWindowsOptimizerMcp\JeekWindowsOptimizerMcp.csproj -c Release -r win-x64 -p:PublishAot=true -o publish
+if errorlevel 1 echo Warning: MCP adapter publish failed
+
+xcopy /e /i /y "bin\Data" "publish\Data" >nul
+xcopy /e /i /y "bin\Tools" "publish\Tools" >nul
+copy /y "bin\dotnet-install.ps1" "publish\" >nul
+
+del /q /s publish\*.pdb publish\*.lib 2>nul
 
 endlocal

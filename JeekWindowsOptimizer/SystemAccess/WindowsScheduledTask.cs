@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.Marshalling;
 using System.Security.AccessControl;
 using System.Security.Principal;
 using JeekTools;
@@ -8,12 +9,22 @@ using ZLogger;
 namespace JeekWindowsOptimizer;
 
 /// <summary>
-/// Task Scheduler 2.0 COM helper for enable/disable and existence checks.
+/// AOT-safe Task Scheduler 2.0 COM helper via source-generated <see cref="GeneratedComInterfaceAttribute"/>.
 /// Locale-independent (does not parse schtasks text output).
 /// </summary>
-public static class WindowsScheduledTask
+public static partial class WindowsScheduledTask
 {
     private static readonly ILogger Log = LogManager.CreateLogger(nameof(WindowsScheduledTask));
+
+    private static readonly StrategyBasedComWrappers ComWrappers = new();
+    private static readonly Guid ClsidTaskScheduler = new("0f87369f-a4e5-4cfc-bd3e-73e6154572dd");
+    private static readonly Guid IidTaskService = new("2faba4c7-4da9-4013-9697-20cc3fd40f85");
+    private const uint ClsctxInprocServer = 1;
+    private const uint CoInitMultithreaded = 0x0;
+    private const int CoENotInitialized = unchecked((int)0x800401F0);
+    private const int HResultAccessDenied = unchecked((int)0x80070005);
+    private const int HResultFileNotFound = unchecked((int)0x80070002);
+    private const int HResultPathNotFound = unchecked((int)0x80070003);
 
     public enum SetEnabledResult
     {
@@ -33,8 +44,7 @@ public static class WindowsScheduledTask
 
     public static bool Exists(string fullTaskPath)
     {
-        return TryGetTask(fullTaskPath, out var task, out var folder, out var service)
-            && Cleanup(task, folder, service);
+        return TryGetTask(fullTaskPath, out _);
     }
 
     public static bool IsDisabled(string fullTaskPath)
@@ -53,46 +63,47 @@ public static class WindowsScheduledTask
     /// </summary>
     public static bool CanModify(string fullTaskPath)
     {
-        if (!TryGetTask(fullTaskPath, out var task, out var folder, out var service) || task is null)
+        if (!TryGetTask(fullTaskPath, out var task) || task is null)
             return false;
 
         try
         {
-            // Fast path: if already disabled, we only care about re-enable later;
-            // still require write-ish rights, but many tasks allow enable/disable via Enabled.
-            var xml = GetComProperty<string>(task, "Xml");
-            if (string.IsNullOrEmpty(xml))
+            var hr = task.get_Xml(out var xml);
+            if (hr < 0 || string.IsNullOrEmpty(xml))
                 return true;
 
-            // Look for an SDDL SecurityDescriptor in the task XML.
-            // Example that blocks admins from writing:
-            // D:PAI(A;;FRFX;;;BA)(A;;GA;;;SY)...
-            const string marker = "<SecurityDescriptor>";
-            var start = xml.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
-            if (start < 0)
-                return true;
-
-            start += marker.Length;
-            var end = xml.IndexOf("</SecurityDescriptor>", start, StringComparison.OrdinalIgnoreCase);
-            if (end < 0)
-                return true;
-
-            var sddl = xml[start..end].Trim();
-            if (string.IsNullOrEmpty(sddl))
-                return true;
-
-            return SddlAllowsCurrentUserWrite(sddl);
+            return CanModifyFromXml(xml);
         }
         catch (Exception ex)
         {
             Log.ZLogWarning(ex, $"Failed to inspect permissions for scheduled task {fullTaskPath}");
-            // Optimistic: allow attempt; TrySetEnabled will report AccessDenied if needed.
             return true;
         }
-        finally
-        {
-            Cleanup(task, folder, service);
-        }
+    }
+
+    internal static bool CanModifyFromXml(string? xml)
+    {
+        if (string.IsNullOrEmpty(xml))
+            return true;
+
+        // Look for an SDDL SecurityDescriptor in the task XML.
+        // Example that blocks admins from writing:
+        // D:PAI(A;;FRFX;;;BA)(A;;GA;;;SY)...
+        const string marker = "<SecurityDescriptor>";
+        var start = xml.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
+        if (start < 0)
+            return true;
+
+        start += marker.Length;
+        var end = xml.IndexOf("</SecurityDescriptor>", start, StringComparison.OrdinalIgnoreCase);
+        if (end < 0)
+            return true;
+
+        var sddl = xml[start..end].Trim();
+        if (string.IsNullOrEmpty(sddl))
+            return true;
+
+        return SddlAllowsCurrentUserWrite(sddl);
     }
 
     public static bool SetEnabled(string fullTaskPath, bool enabled)
@@ -102,13 +113,22 @@ public static class WindowsScheduledTask
 
     public static SetEnabledResult TrySetEnabled(string fullTaskPath, bool enabled)
     {
-        if (!TryGetTask(fullTaskPath, out var task, out var folder, out var service) || task is null)
+        if (!TryGetTask(fullTaskPath, out var task) || task is null)
             return SetEnabledResult.NotFound;
 
         try
         {
-            SetComProperty(task, "Enabled", enabled);
-            return GetComProperty<bool>(task, "Enabled") == enabled
+            var putHr = task.put_Enabled(enabled ? (short)-1 : (short)0);
+            if (putHr == HResultAccessDenied)
+                return SetEnabledResult.AccessDenied;
+            if (putHr < 0)
+                return SetEnabledResult.Failed;
+
+            var getHr = task.get_Enabled(out var current);
+            if (getHr < 0)
+                return SetEnabledResult.Failed;
+
+            return (current != 0) == enabled
                 ? SetEnabledResult.Success
                 : SetEnabledResult.Failed;
         }
@@ -121,10 +141,6 @@ public static class WindowsScheduledTask
             Log.ZLogWarning(ex, $"Failed to set Enabled={enabled} on scheduled task {fullTaskPath}");
             return SetEnabledResult.Failed;
         }
-        finally
-        {
-            Cleanup(task, folder, service);
-        }
     }
 
     public static DeleteResult TryDelete(string fullTaskPath)
@@ -132,26 +148,26 @@ public static class WindowsScheduledTask
         if (string.IsNullOrWhiteSpace(fullTaskPath))
             return DeleteResult.NotFound;
 
-        object? service = null;
-        object? folder = null;
-
         try
         {
-            var serviceType =
-                Type.GetTypeFromProgID("Schedule.Service")
-                ?? throw new InvalidOperationException("Schedule.Service COM ProgID not found");
-            service =
-                Activator.CreateInstance(serviceType)
-                ?? throw new InvalidOperationException("Failed to create Schedule.Service");
-
-            InvokeCom(service, "Connect");
-
+            var service = CreateConnectedService();
             SplitTaskPath(fullTaskPath, out var folderPath, out var taskName);
-            folder = InvokeCom(service, "GetFolder", folderPath);
-            if (folder is null)
+            var folderHr = service.GetFolder(folderPath, out var folder);
+            if (IsMissingHr(folderHr) || folder is null)
                 return DeleteResult.NotFound;
+            if (folderHr == HResultAccessDenied)
+                return DeleteResult.AccessDenied;
+            if (folderHr < 0)
+                Marshal.ThrowExceptionForHR(folderHr);
 
-            InvokeCom(folder, "DeleteTask", taskName, 0);
+            var deleteHr = folder.DeleteTask(taskName, 0);
+            if (IsMissingHr(deleteHr))
+                return DeleteResult.NotFound;
+            if (deleteHr == HResultAccessDenied)
+                return DeleteResult.AccessDenied;
+            if (deleteHr < 0)
+                Marshal.ThrowExceptionForHR(deleteHr);
+
             return DeleteResult.Success;
         }
         catch (Exception ex) when (IsTaskMissing(ex))
@@ -167,10 +183,76 @@ public static class WindowsScheduledTask
             Log.ZLogWarning(ex, $"Failed to delete scheduled task {fullTaskPath}");
             return DeleteResult.Failed;
         }
+    }
+
+    internal static void RegisterTaskXml(string fullTaskPath, string xmlText)
+    {
+        var service = CreateConnectedService();
+        SplitTaskPath(fullTaskPath, out var folderPath, out var taskName);
+        var folderHr = service.GetFolder(folderPath, out var folder);
+        if (folderHr < 0 || folder is null)
+        {
+            Marshal.ThrowExceptionForHR(folderHr < 0 ? folderHr : unchecked((int)0x80004005));
+            return;
+        }
+
+        // TASK_CREATE_OR_UPDATE = 6, TASK_LOGON_INTERACTIVE_TOKEN = 3.
+        var regHr = folder.RegisterTask(
+            taskName,
+            xmlText,
+            flags: 6,
+            userId: default,
+            password: default,
+            logonType: 3,
+            sddl: default,
+            out _
+        );
+        if (regHr < 0)
+            Marshal.ThrowExceptionForHR(regHr);
+    }
+
+    internal static ITaskService CreateConnectedService()
+    {
+        var hr = CoCreateInstance(
+            in ClsidTaskScheduler,
+            nint.Zero,
+            ClsctxInprocServer,
+            in IidTaskService,
+            out var punk
+        );
+        if (hr == CoENotInitialized)
+        {
+            _ = CoInitializeEx(nint.Zero, CoInitMultithreaded);
+            hr = CoCreateInstance(
+                in ClsidTaskScheduler,
+                nint.Zero,
+                ClsctxInprocServer,
+                in IidTaskService,
+                out punk
+            );
+        }
+
+        if (hr < 0 || punk == nint.Zero)
+            Marshal.ThrowExceptionForHR(hr < 0 ? hr : unchecked((int)0x80004005));
+
+        ITaskService service;
+        try
+        {
+            service = (ITaskService)ComWrappers.GetOrCreateObjectForComInstance(
+                punk,
+                CreateObjectFlags.None
+            );
+        }
         finally
         {
-            Cleanup(null, folder, service);
+            Marshal.Release(punk);
         }
+
+        var connectHr = service.Connect(default, default, default, default);
+        if (connectHr < 0)
+            Marshal.ThrowExceptionForHR(connectHr);
+
+        return service;
     }
 
     private static bool SddlAllowsCurrentUserWrite(string sddl)
@@ -221,13 +303,16 @@ public static class WindowsScheduledTask
         }
     }
 
+    private static bool IsMissingHr(int hr) =>
+        hr is HResultFileNotFound or HResultPathNotFound;
+
     private static bool IsAccessDenied(Exception ex)
     {
         for (var e = ex; e is not null; e = e.InnerException!)
         {
             if (e is UnauthorizedAccessException)
                 return true;
-            if (e is COMException com && com.HResult == unchecked((int)0x80070005))
+            if (e is COMException com && com.HResult == HResultAccessDenied)
                 return true;
             if (
                 e.Message.Contains("Access is denied", StringComparison.OrdinalIgnoreCase)
@@ -242,12 +327,15 @@ public static class WindowsScheduledTask
     private static bool TryGetEnabled(string fullTaskPath, out bool enabled)
     {
         enabled = false;
-        if (!TryGetTask(fullTaskPath, out var task, out var folder, out var service) || task is null)
+        if (!TryGetTask(fullTaskPath, out var task) || task is null)
             return false;
 
         try
         {
-            enabled = GetComProperty<bool>(task, "Enabled");
+            var hr = task.get_Enabled(out var raw);
+            if (hr < 0)
+                return false;
+            enabled = raw != 0;
             return true;
         }
         catch (Exception ex)
@@ -255,61 +343,41 @@ public static class WindowsScheduledTask
             Log.ZLogWarning(ex, $"Failed to read Enabled on scheduled task {fullTaskPath}");
             return false;
         }
-        finally
-        {
-            Cleanup(task, folder, service);
-        }
     }
 
-    private static bool TryGetTask(
-        string fullTaskPath,
-        out object? task,
-        out object? folder,
-        out object? service
-    )
+    private static bool TryGetTask(string fullTaskPath, out IRegisteredTask? task)
     {
         task = null;
-        folder = null;
-        service = null;
-
         if (string.IsNullOrWhiteSpace(fullTaskPath))
             return false;
 
         try
         {
-            var serviceType =
-                Type.GetTypeFromProgID("Schedule.Service")
-                ?? throw new InvalidOperationException("Schedule.Service COM ProgID not found");
-            service =
-                Activator.CreateInstance(serviceType)
-                ?? throw new InvalidOperationException("Failed to create Schedule.Service");
-
-            InvokeCom(service, "Connect");
-
+            var service = CreateConnectedService();
             SplitTaskPath(fullTaskPath, out var folderPath, out var taskName);
-            folder = InvokeCom(service, "GetFolder", folderPath);
-            if (folder is null)
+            var folderHr = service.GetFolder(folderPath, out var folder);
+            if (IsMissingHr(folderHr) || folder is null)
                 return false;
+            if (folderHr < 0)
+                Marshal.ThrowExceptionForHR(folderHr);
 
-            task = InvokeCom(folder, "GetTask", taskName);
+            var taskHr = folder.GetTask(taskName, out task);
+            if (IsMissingHr(taskHr))
+                return false;
+            if (taskHr < 0)
+                Marshal.ThrowExceptionForHR(taskHr);
+
             return task is not null;
         }
         catch (Exception ex) when (IsTaskMissing(ex))
         {
-            // Task or folder not present on this Windows SKU/version — expected.
-            Cleanup(task, folder, service);
             task = null;
-            folder = null;
-            service = null;
             return false;
         }
         catch (Exception ex)
         {
             Log.ZLogWarning(ex, $"Failed to open scheduled task {fullTaskPath}");
-            Cleanup(task, folder, service);
             task = null;
-            folder = null;
-            service = null;
             return false;
         }
     }
@@ -318,14 +386,9 @@ public static class WindowsScheduledTask
     {
         for (var e = ex; e is not null; e = e.InnerException!)
         {
-            if (e is COMException com)
-            {
-                // ERROR_FILE_NOT_FOUND / ERROR_PATH_NOT_FOUND
-                if (com.HResult is unchecked((int)0x80070002) or unchecked((int)0x80070003))
-                    return true;
-            }
+            if (e is COMException com && IsMissingHr(com.HResult))
+                return true;
 
-            // Some interop layers only surface the message.
             if (
                 e.Message.Contains("cannot find the file", StringComparison.OrdinalIgnoreCase)
                 || e.Message.Contains("找不到", StringComparison.Ordinal)
@@ -356,75 +419,209 @@ public static class WindowsScheduledTask
         taskName = path[(lastSlash + 1)..];
     }
 
-    internal static object? InvokeCom(object target, string method, params object[] args)
+    [LibraryImport("ole32.dll")]
+    private static partial int CoCreateInstance(
+        in Guid rclsid,
+        nint pUnkOuter,
+        uint dwClsContext,
+        in Guid riid,
+        out nint ppv
+    );
+
+    [LibraryImport("ole32.dll")]
+    private static partial int CoInitializeEx(nint pvReserved, uint dwCoInit);
+
+    [GeneratedComInterface]
+    [Guid("00020400-0000-0000-C000-000000000046")]
+    internal partial interface IComDispatch
     {
-        return target
-            .GetType()
-            .InvokeMember(
-                method,
-                System.Reflection.BindingFlags.InvokeMethod,
-                binder: null,
-                target: target,
-                args: args
-            );
+        [PreserveSig]
+        int GetTypeInfoCount(out uint pctinfo);
+
+        [PreserveSig]
+        int GetTypeInfo(uint iTInfo, uint lcid, out nint ppTInfo);
+
+        [PreserveSig]
+        int GetIDsOfNames(ref Guid riid, nint rgszNames, uint cNames, uint lcid, nint rgDispId);
+
+        [PreserveSig]
+        int Invoke(
+            int dispIdMember,
+            ref Guid riid,
+            uint lcid,
+            ushort wFlags,
+            nint pDispParams,
+            nint pVarResult,
+            nint pExcepInfo,
+            out uint puArgErr
+        );
     }
 
-    /// <summary>
-    /// Reads a parameterized COM property such as a collection's <c>Item</c>. These are properties,
-    /// not methods, so a plain InvokeMethod binding fails on them.
-    /// </summary>
-    internal static object? GetComIndexed(object target, string propertyName, params object[] args)
+    [StructLayout(LayoutKind.Sequential)]
+    internal readonly struct RawVariant
     {
-        return target
-            .GetType()
-            .InvokeMember(
-                propertyName,
-                System.Reflection.BindingFlags.GetProperty
-                    | System.Reflection.BindingFlags.InvokeMethod,
-                binder: null,
-                target: target,
-                args: args
-            );
+        public readonly ushort Vt;
+        public readonly ushort WReserved1;
+        public readonly ushort WReserved2;
+        public readonly ushort WReserved3;
+        public readonly nint Data1;
+        public readonly nint Data2;
+
+        private const ushort VtI4 = 3;
+
+        private RawVariant(ushort vt, nint data1)
+        {
+            Vt = vt;
+            Data1 = data1;
+        }
+
+        public static RawVariant Empty => default;
+        public static RawVariant FromInt32(int value) => new(VtI4, value);
     }
 
-    internal static T GetComProperty<T>(object target, string propertyName)
+    [GeneratedComInterface]
+    [Guid("2faba4c7-4da9-4013-9697-20cc3fd40f85")]
+    internal partial interface ITaskService : IComDispatch
     {
-        var value = target
-            .GetType()
-            .InvokeMember(
-                propertyName,
-                System.Reflection.BindingFlags.GetProperty,
-                binder: null,
-                target: target,
-                args: null
-            );
-        return (T)value!;
+        [PreserveSig]
+        int GetFolder([MarshalAs(UnmanagedType.BStr)] string? path, out ITaskFolder? ppFolder);
+
+        [PreserveSig]
+        int GetRunningTasks(int flags, out nint ppRunningTasks);
+
+        [PreserveSig]
+        int NewTask(uint flags, out nint ppDefinition);
+
+        [PreserveSig]
+        int Connect(RawVariant serverName, RawVariant user, RawVariant domain, RawVariant password);
     }
 
-    private static void SetComProperty(object target, string propertyName, object value)
+    [GeneratedComInterface]
+    [Guid("8cfac062-a080-4c15-9a88-aa7c2af80dfc")]
+    internal partial interface ITaskFolder : IComDispatch
     {
-        target
-            .GetType()
-            .InvokeMember(
-                propertyName,
-                System.Reflection.BindingFlags.SetProperty,
-                binder: null,
-                target: target,
-                args: [value]
-            );
+        [PreserveSig]
+        int get_Name([MarshalAs(UnmanagedType.BStr)] out string? pName);
+
+        [PreserveSig]
+        int get_Path([MarshalAs(UnmanagedType.BStr)] out string? pPath);
+
+        [PreserveSig]
+        int GetFolder([MarshalAs(UnmanagedType.BStr)] string path, out ITaskFolder? ppFolder);
+
+        [PreserveSig]
+        int GetFolders(int flags, out ITaskFolderCollection? ppFolders);
+
+        [PreserveSig]
+        int CreateFolder(
+            [MarshalAs(UnmanagedType.BStr)] string subFolderName,
+            RawVariant sddl,
+            out ITaskFolder? ppFolder
+        );
+
+        [PreserveSig]
+        int DeleteFolder([MarshalAs(UnmanagedType.BStr)] string subFolderName, int flags);
+
+        [PreserveSig]
+        int GetTask([MarshalAs(UnmanagedType.BStr)] string path, out IRegisteredTask? ppTask);
+
+        [PreserveSig]
+        int GetTasks(int flags, out IRegisteredTaskCollection? ppTasks);
+
+        [PreserveSig]
+        int DeleteTask([MarshalAs(UnmanagedType.BStr)] string name, int flags);
+
+        [PreserveSig]
+        int RegisterTask(
+            [MarshalAs(UnmanagedType.BStr)] string? path,
+            [MarshalAs(UnmanagedType.BStr)] string xmlText,
+            int flags,
+            RawVariant userId,
+            RawVariant password,
+            int logonType,
+            RawVariant sddl,
+            out IRegisteredTask? ppTask
+        );
     }
 
-    private static bool Cleanup(object? task, object? folder, object? service)
+    [GeneratedComInterface]
+    [Guid("79184a66-8664-423f-97f1-637356a5d812")]
+    internal partial interface ITaskFolderCollection : IComDispatch
     {
-        ReleaseCom(task);
-        ReleaseCom(folder);
-        ReleaseCom(service);
-        return true;
+        [PreserveSig]
+        int get_Count(out int pCount);
+
+        [PreserveSig]
+        int get_Item(RawVariant index, out ITaskFolder? ppFolder);
+
+        [PreserveSig]
+        int get__NewEnum(out nint ppEnum);
     }
 
-    internal static void ReleaseCom(object? comObject)
+    [GeneratedComInterface]
+    [Guid("86627eb4-42a7-41e4-a4d9-ac33a72f2d52")]
+    internal partial interface IRegisteredTaskCollection : IComDispatch
     {
-        if (comObject is not null && Marshal.IsComObject(comObject))
-            Marshal.FinalReleaseComObject(comObject);
+        [PreserveSig]
+        int get_Count(out int pCount);
+
+        [PreserveSig]
+        int get_Item(RawVariant index, out IRegisteredTask? ppRegisteredTask);
+
+        [PreserveSig]
+        int get__NewEnum(out nint ppEnum);
+    }
+
+    [GeneratedComInterface]
+    [Guid("9c86f320-dee3-4dd1-b972-a303f26b061e")]
+    internal partial interface IRegisteredTask : IComDispatch
+    {
+        [PreserveSig]
+        int get_Name([MarshalAs(UnmanagedType.BStr)] out string? pName);
+
+        [PreserveSig]
+        int get_Path([MarshalAs(UnmanagedType.BStr)] out string? pPath);
+
+        [PreserveSig]
+        int get_State(out int pState);
+
+        [PreserveSig]
+        int get_Enabled(out short pEnabled);
+
+        [PreserveSig]
+        int put_Enabled(short enabled);
+
+        [PreserveSig]
+        int Run(RawVariant @params, out nint ppRunningTask);
+
+        [PreserveSig]
+        int RunEx(
+            RawVariant @params,
+            int flags,
+            int sessionID,
+            [MarshalAs(UnmanagedType.BStr)] string? user,
+            out nint ppRunningTask
+        );
+
+        [PreserveSig]
+        int GetInstances(int flags, out nint ppRunningTasks);
+
+        [PreserveSig]
+        int get_LastRunTime(out double pLastRunTime);
+
+        [PreserveSig]
+        int get_LastTaskResult(out int pLastTaskResult);
+
+        [PreserveSig]
+        int get_NumberOfMissedRuns(out int pNumberOfMissedRuns);
+
+        [PreserveSig]
+        int get_NextRunTime(out double pNextRunTime);
+
+        [PreserveSig]
+        int get_Definition(out nint ppDefinition);
+
+        [PreserveSig]
+        int get_Xml([MarshalAs(UnmanagedType.BStr)] out string? pXml);
     }
 }

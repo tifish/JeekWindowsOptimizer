@@ -32,28 +32,24 @@ public class DisableWindowsDefenderPUAProtectionItem : OptimizationItem
             return;
         }
 
-        // Get-MpPreference costs several seconds; only needed when no registry value is present.
-        // Let a failure propagate so the caller reports the item as not checked.
         var isOptimized = await OptimizationExecutionScheduler.RunAsync(
             OptimizationExecutionAffinity.ExclusiveBackground,
             async () =>
             {
-                PowerShellService.Commands.Clear();
-                PowerShellService
-                    .AddCommand("Get-MpPreference")
-                    .AddCommand("Select-Object")
-                    .AddParameter("ExpandProperty", "PUAProtection");
-                var result = await PowerShellService.InvokeAsync();
-                return (byte)result.First().BaseObject == 0;
+                var result = await PowerShellRunner.RunAsync(
+                    "(Get-MpPreference).PUAProtection",
+                    timeoutMs: 30_000
+                );
+                if (!result.Succeeded || !int.TryParse(result.StdOut.Trim(), out var parsed))
+                    throw new InvalidOperationException(
+                        $"Get-MpPreference failed: {result.StdErr.Trim()}"
+                    );
+                return parsed == 0;
             }
         );
         IsOptimized = isOptimized;
     }
 
-    /// <summary>
-    /// Group policy wins over the local preference; the legacy MpEngine policy covers older
-    /// Windows 10 builds. The local value is what Set-MpPreference writes.
-    /// </summary>
     private static int? ReadPuaProtectionFromRegistry()
     {
         (string KeyPath, string ValueName)[] sources =
@@ -88,11 +84,16 @@ public class DisableWindowsDefenderPUAProtectionItem : OptimizationItem
             {
                 try
                 {
-                    PowerShellService.Commands.Clear();
-                    PowerShellService
-                        .AddCommand("Set-MpPreference")
-                        .AddParameter("PUAProtection", value ? 0 : 1);
-                    await PowerShellService.InvokeAsync();
+                    var target = value ? 0 : 1;
+                    var result = await PowerShellRunner.RunAsync(
+                        $"Set-MpPreference -PUAProtection {target}",
+                        timeoutMs: 30_000
+                    );
+                    if (!result.Succeeded)
+                    {
+                        Log.ZLogError($"Failed to call Set-MpPreference: {result.StdErr.Trim()}");
+                        return false;
+                    }
                     return true;
                 }
                 catch (Exception ex)

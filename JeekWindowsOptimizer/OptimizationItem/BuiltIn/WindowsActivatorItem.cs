@@ -1,5 +1,4 @@
-﻿using System.Management;
-using JeekTools;
+﻿using JeekTools;
 
 namespace JeekWindowsOptimizer;
 
@@ -15,7 +14,6 @@ public class WindowsActivatorItem : OptimizationItem
         @"Tools\Activator"
     );
 
-    /// <summary>The activator is not shipped; the item is offered only when its files are present.</summary>
     public static bool IsAvailable =>
         File.Exists(Path.Join(ActivatorDirectory, "Activate.cmd"))
         && File.Exists(Path.Join(ActivatorDirectory, "Activator.rar"))
@@ -34,24 +32,16 @@ public class WindowsActivatorItem : OptimizationItem
     {
         try
         {
-            using var searcher = new ManagementObjectSearcher(
-                "SELECT LicenseStatus FROM SoftwareLicensingProduct WHERE PartialProductKey IS NOT NULL"
-            );
-            foreach (var o in searcher.Get())
-            {
-                var obj = (ManagementObject)o;
-                var licenseStatus = Convert.ToInt32(obj["LicenseStatus"]);
-                // LicenseStatus: 1 = Licensed
-                if (licenseStatus == 1)
-                    return true;
-            }
+            var result = PowerShellRunner.Run(
+                "Get-CimInstance -ClassName SoftwareLicensingProduct -Filter 'PartialProductKey IS NOT NULL' -ErrorAction SilentlyContinue "
+                + "| Where-Object { $_.LicenseStatus -eq 1 } | Select-Object -First 1 -ExpandProperty LicenseStatus",
+                timeoutMs: 20_000);
+            return result.Succeeded && result.StdOut.Trim() == "1";
         }
         catch
         {
-            // Handle exceptions if needed
+            return false;
         }
-
-        return false;
     }
 
     protected override async Task<bool> IsOptimizedChanging(bool value)

@@ -1,5 +1,6 @@
-﻿using DotNetRun;
-using Json.Easy;
+﻿using System.Text.Json;
+using System.Text.Json.Nodes;
+using DotNetRun;
 
 namespace JeekWindowsOptimizer;
 
@@ -14,20 +15,45 @@ public class WindowsTerminalUseNewWindow : OptimizationItem
         @"%USERPROFILE%\AppData\Local\Packages\Microsoft.WindowsTerminal_8wekyb3d8bbwe\LocalState\settings.json"
     );
 
-    private readonly JsonFile SettingsJson = new(SettingsJsonPath);
+    private static readonly JsonDocumentOptions ParseOptions = new()
+    {
+        CommentHandling = JsonCommentHandling.Skip,
+        AllowTrailingCommas = true,
+    };
+
+    private static readonly JsonSerializerOptions WriteOptions = new()
+    {
+        WriteIndented = true,
+    };
 
     private const string DefaultValue = "useNew";
 
+    private static async Task<JsonObject?> LoadSettingsAsync()
+    {
+        if (!File.Exists(SettingsJsonPath))
+            return null;
+        try
+        {
+            var text = await File.ReadAllTextAsync(SettingsJsonPath).ConfigureAwait(false);
+            return JsonNode.Parse(text, documentOptions: ParseOptions) as JsonObject;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
     public override async Task Initialize()
     {
-        var json = await SettingsJson.Load();
+        var json = await LoadSettingsAsync();
         if (json == null)
         {
             IsOptimized = true;
             return;
         }
 
-        IsOptimized = json.Get("windowingBehavior", DefaultValue) == DefaultValue;
+        var current = json["windowingBehavior"]?.GetValue<string>() ?? DefaultValue;
+        IsOptimized = current == DefaultValue;
     }
 
     protected override async Task<bool> IsOptimizedChanging(bool value)
@@ -36,13 +62,12 @@ public class WindowsTerminalUseNewWindow : OptimizationItem
         if (!value)
             return false;
 
-        var json = await SettingsJson.Load();
+        var json = await LoadSettingsAsync();
         if (json == null)
             return false;
 
-        json.Set("windowingBehavior", DefaultValue);
-        await SettingsJson.Save(json);
-
+        json["windowingBehavior"] = DefaultValue;
+        await File.WriteAllTextAsync(SettingsJsonPath, json.ToJsonString(WriteOptions)).ConfigureAwait(false);
         return true;
     }
 }

@@ -30,32 +30,13 @@ internal static class DebugMcpServer
 {
     private static readonly ILogger Log = LogManager.CreateLogger(nameof(DebugMcpServer));
 
-    // Runtime gate instead of #if DEBUG around the whole file: the code
-    // compiles in every configuration, only Debug builds actually listen.
-    private static readonly bool ListeningEnabled =
-#if DEBUG
-        true;
-#else
-        false;
-#endif
-
-    private static readonly ObjectGraph Graph = new(new ObjectGraphOptions
-    {
-        ResolveRoot = ResolveRoot,
-        RootNamesHelp = "App, Desktop, MainWindow, MainVm",
-        FindNamedChild = (target, name) => target is Visual visual
-            ? FindDescendantByName(visual, name)
-            : throw new InvalidOperationException(
-                $"'#{name}' requires a Visual; {target.GetType().Name} is not one."),
-    });
-
     private static readonly McpHost Host = CreateHost();
 
     public static void Start()
     {
         Host.Start();
         if (Host.PipeName.Length > 0)
-            Log.ZLogInformation($@"Debug MCP listening on \\.\pipe\{Host.PipeName}");
+            Log.ZLogInformation($@"MCP listening on \\.\pipe\{Host.PipeName}");
     }
 
     public static void Stop()
@@ -67,13 +48,11 @@ internal static class DebugMcpServer
     {
         var host = new McpHost(new McpHostOptions
         {
-            ServerName = "jeek-windows-optimizer-debug",
-            ServerTitle = "JeekWindowsOptimizer Debug Server",
-            Graph = Graph,
+            ServerName = "jeek-windows-optimizer",
+            ServerTitle = "JeekWindowsOptimizer MCP Server",
             GetVersion = () => $"{AutoUpdate.GetLocalCommitCount()}",
-            Enabled = ListeningEnabled,
-            // Named pipe only: no port to collide over between worktree instances.
-            PipeName = McpPipeNames.Debug(McpPipeNames.InstanceId(AppPaths.ProgramDir)),
+            Enabled = true,
+            PipeName = McpPipeNames.ForCurrentBuild(AppPaths.ProgramDir),
             DefaultPort = 0,
             UiInvoker = func => Dispatcher.UIThread.InvokeAsync(func).GetTask()
                 .WaitAsync(TimeSpan.FromSeconds(15)),
@@ -228,19 +207,26 @@ internal static class DebugMcpServer
     private static IClassicDesktopStyleApplicationLifetime? Desktop =>
         Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime;
 
-    private static object ResolveRoot(string name) => name switch
+    private static Visual ResolveVisualRoot(string path)
     {
-        "App" => Application.Current
-                 ?? throw new InvalidOperationException("Application.Current is null."),
-        "Desktop" => Desktop
-                     ?? throw new InvalidOperationException("No desktop lifetime."),
-        "MainWindow" => Desktop?.MainWindow
-                        ?? throw new InvalidOperationException("MainWindow is not created yet."),
-        "MainVm" => Desktop?.MainWindow?.DataContext
-                    ?? throw new InvalidOperationException("MainWindow.DataContext is not set yet."),
-        _ => throw new InvalidOperationException(
-            $"Unknown root '{name}'. Available roots: App, Desktop, MainWindow, MainVm."),
-    };
+        var window = Desktop?.MainWindow
+            ?? throw new InvalidOperationException("MainWindow is not created yet.");
+
+        var trimmed = path.Trim();
+        if (string.IsNullOrEmpty(trimmed) || trimmed.Equals("MainWindow", StringComparison.OrdinalIgnoreCase))
+            return window;
+
+        var hashIndex = trimmed.IndexOf('#');
+        if (hashIndex >= 0)
+        {
+            var controlName = trimmed[(hashIndex + 1)..];
+            return FindDescendantByName(window, controlName)
+                ?? throw new InvalidOperationException($"Named visual '#{controlName}' not found.");
+        }
+
+        throw new InvalidOperationException(
+            $"Unsupported visual path '{path}'. Use 'MainWindow' or '#ControlName'.");
+    }
 
     private static Visual? FindDescendantByName(Visual root, string name)
     {
@@ -282,7 +268,7 @@ internal static class DebugMcpServer
     {
         var sb = new StringBuilder();
         sb.AppendLine(
-            $"JeekWindowsOptimizer debug MCP server (build {AutoUpdate.GetLocalCommitCount()}).");
+            $"JeekWindowsOptimizer MCP server (build {AutoUpdate.GetLocalCommitCount()}).");
         sb.AppendLine($"ProcessId: {Environment.ProcessId}");
         sb.AppendLine($"ExecutablePath: {Environment.ProcessPath}");
         sb.AppendLine($"ProgramDir: {AppPaths.ProgramDir}");
@@ -290,14 +276,6 @@ internal static class DebugMcpServer
         sb.AppendLine($@"Pipe: \\.\pipe\{Host.PipeName}");
         sb.AppendLine($"Process uptime: {DateTime.Now - Process.GetCurrentProcess().StartTime:hh\\:mm\\:ss}.");
         sb.AppendLine($"Log file: {LogManager.CurrentRollingLogFile}");
-        sb.AppendLine();
-        sb.AppendLine("Roots for object paths:");
-        sb.AppendLine("- App: the Avalonia Application instance");
-        sb.AppendLine("- Desktop: the IClassicDesktopStyleApplicationLifetime (Windows list, Shutdown, ...)");
-        sb.AppendLine("- MainWindow: the main window");
-        sb.AppendLine("- MainVm: MainWindow.DataContext (MainViewModel)");
-        sb.AppendLine();
-        sb.AppendLine(DebugMcpContract.PathHelp);
         sb.AppendLine();
 
         if (Desktop is not { } desktop)
@@ -332,8 +310,7 @@ internal static class DebugMcpServer
 
         var text = await OnUiAsync(() =>
         {
-            if (Graph.Resolve(path) is not Visual root)
-                throw new InvalidOperationException($"'{path}' is not a Visual.");
+            var root = ResolveVisualRoot(path);
 
             var sb = new StringBuilder();
             var count = 0;
@@ -376,10 +353,10 @@ internal static class DebugMcpServer
         switch (visual)
         {
             case TextBlock { Text.Length: > 0 } textBlock:
-                sb.Append($" Text=\"{ObjectGraph.Truncate(textBlock.Text, 80)}\"");
+                sb.Append($" Text=\"{McpHost.Truncate(textBlock.Text, 80)}\"");
                 break;
             case TextBox { Text.Length: > 0 } textBox:
-                sb.Append($" Text=\"{ObjectGraph.Truncate(textBox.Text, 80)}\"");
+                sb.Append($" Text=\"{McpHost.Truncate(textBox.Text, 80)}\"");
                 break;
         }
 

@@ -474,69 +474,39 @@ internal static class StartupDetailsProbe
 
     private static void CreateMultiTriggerTask(string taskName, string exePath)
     {
-        var serviceType = Type.GetTypeFromProgID("Schedule.Service")
-            ?? throw new InvalidOperationException("Schedule.Service ProgID not found.");
-        object? service = null;
-        object? root = null;
-        object? definition = null;
-        object? triggers = null;
-        var createdTriggers = new List<object>();
-        object? actions = null;
-        object? action = null;
-        object? registered = null;
-        try
-        {
-            service = Activator.CreateInstance(serviceType)!;
-            WindowsScheduledTask.InvokeCom(service, "Connect");
-            root = WindowsScheduledTask.InvokeCom(service, "GetFolder", "\\")!;
-            definition = WindowsScheduledTask.InvokeCom(service, "NewTask", 0)!;
-
-            triggers = WindowsScheduledTask.GetComProperty<object>(definition, "Triggers")!;
-
-            var logon = WindowsScheduledTask.InvokeCom(triggers, "Create", 9)!;
-            createdTriggers.Add(logon);
-            SetProp(logon, "Delay", "PT30S");
-
-            var boot = WindowsScheduledTask.InvokeCom(triggers, "Create", 8)!;
-            createdTriggers.Add(boot);
-
-            var unlock = WindowsScheduledTask.InvokeCom(triggers, "Create", 11)!;
-            createdTriggers.Add(unlock);
-            SetProp(unlock, "StateChange", 8);
-
-            var daily = WindowsScheduledTask.InvokeCom(triggers, "Create", 2)!;
-            createdTriggers.Add(daily);
-            SetProp(daily, "StartBoundary", "2026-01-01T08:30:00");
-            SetProp(daily, "DaysInterval", (short)1);
-            SetProp(daily, "Enabled", false);
-
-            actions = WindowsScheduledTask.GetComProperty<object>(definition, "Actions")!;
-            action = WindowsScheduledTask.InvokeCom(actions, "Create", 0)!;
-            SetProp(action, "Path", exePath);
-
-            registered = WindowsScheduledTask.InvokeCom(
-                root,
-                "RegisterTaskDefinition",
-                taskName,
-                definition,
-                6,
-                "",
-                "",
-                3
-            );
-        }
-        finally
-        {
-            WindowsScheduledTask.ReleaseCom(registered);
-            WindowsScheduledTask.ReleaseCom(action);
-            WindowsScheduledTask.ReleaseCom(actions);
-            foreach (var trigger in createdTriggers)
-                WindowsScheduledTask.ReleaseCom(trigger);
-            WindowsScheduledTask.ReleaseCom(triggers);
-            WindowsScheduledTask.ReleaseCom(definition);
-            WindowsScheduledTask.ReleaseCom(root);
-            WindowsScheduledTask.ReleaseCom(service);
-        }
+        var escapedExe = System.Security.SecurityElement.Escape(exePath);
+        var xml =
+            $"""
+            <?xml version="1.0" encoding="UTF-16"?>
+            <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+              <Triggers>
+                <LogonTrigger>
+                  <Enabled>true</Enabled>
+                  <Delay>PT30S</Delay>
+                </LogonTrigger>
+                <BootTrigger>
+                  <Enabled>true</Enabled>
+                </BootTrigger>
+                <SessionStateChangeTrigger>
+                  <Enabled>true</Enabled>
+                  <StateChange>SessionUnlock</StateChange>
+                </SessionStateChangeTrigger>
+                <CalendarTrigger>
+                  <StartBoundary>2026-01-01T08:30:00</StartBoundary>
+                  <Enabled>false</Enabled>
+                  <ScheduleByDay>
+                    <DaysInterval>1</DaysInterval>
+                  </ScheduleByDay>
+                </CalendarTrigger>
+              </Triggers>
+              <Actions Context="Author">
+                <Exec>
+                  <Command>{escapedExe}</Command>
+                </Exec>
+              </Actions>
+            </Task>
+            """;
+        WindowsScheduledTask.RegisterTaskXml("\\" + taskName, xml);
     }
 
     private static void SetLanguage(string language) =>
@@ -548,15 +518,4 @@ internal static class StartupDetailsProbe
             Localizer.Language = language;
             return reader();
         });
-
-    private static void SetProp(object target, string propertyName, object value)
-    {
-        target.GetType().InvokeMember(
-            propertyName,
-            BindingFlags.SetProperty,
-            binder: null,
-            target: target,
-            args: [value]
-        );
-    }
 }

@@ -1,15 +1,13 @@
 using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.Marshalling;
 
 namespace JeekWindowsOptimizer;
 
 /// <summary>
 ///     Shell known folders (Desktop, Documents, ...): current path lookup and
-///     redirection through <c>IKnownFolderManager::Redirect</c>, the same call
-///     Explorer's Location tab uses. It moves the contents, updates the registry
-///     redirection, and writes the desktop.ini so the new folder keeps its icon
-///     and localized name.
+///     redirection through <c>IKnownFolderManager::Redirect</c> via source-generated COM.
 /// </summary>
-public static class KnownFolders
+public static partial class KnownFolders
 {
     public static readonly Guid Desktop = new("B4BFCC3A-DB2C-424C-B029-7FE99A87C641");
     public static readonly Guid Documents = new("FDD39AD0-238F-46AF-ADB4-6C85480369C7");
@@ -18,9 +16,6 @@ public static class KnownFolders
     public static readonly Guid Music = new("4BD8D571-6D19-48D3-BE97-422220080E43");
     public static readonly Guid Videos = new("18989B1D-99B5-455B-841C-AB7C74E4DDFC");
 
-    // Windows 11 keeps a "Local" twin for each library folder (FOLDERID_LocalDocuments
-    // etc.) that resolves to the same directory. Redirect updates both; restoring the
-    // default leaves the twin with an explicit override that a pristine profile lacks.
     private static readonly Dictionary<Guid, Guid> LocalTwins = new()
     {
         [Documents] = new("F42EE2D3-909F-4907-8871-4C22FC0BF756"),
@@ -35,7 +30,15 @@ public static class KnownFolders
     private const string ShellFoldersKey =
         @"Software\Microsoft\Windows\CurrentVersion\Explorer\Shell Folders";
 
-    /// <summary>Removes the explicit override of the folder's Local twin so it falls back to its default.</summary>
+    private const uint KF_FLAG_DONT_VERIFY = 0x00004000;
+    private const uint KF_REDIRECT_COPY_CONTENTS = 0x00000200;
+    private const uint KF_REDIRECT_DEL_SOURCE_CONTENTS = 0x00000400;
+    private const uint ClsctxInprocServer = 0x1;
+
+    private static readonly Guid ClsidKnownFolderManager = new("4df0c730-df9d-4ae3-9153-aa6b82e9795a");
+    private static readonly Guid IidIKnownFolderManager = new("8BE2D872-86AA-4d47-B776-32CCA40C7018");
+    private static readonly StrategyBasedComWrappers ComWrappers = new();
+
     public static void ClearLocalTwinOverride(Guid folderId)
     {
         if (!LocalTwins.TryGetValue(folderId, out var twin))
@@ -51,17 +54,10 @@ public static class KnownFolders
             }
             catch
             {
-                // Cosmetic cleanup only; the redirect itself already succeeded.
+                // Cosmetic cleanup only.
             }
         }
     }
-
-    private const uint KF_FLAG_DONT_VERIFY = 0x00004000;
-
-    // KF_REDIRECT_FLAGS (shobjidl_core.h). Note USER_EXCLUSIVE is 0x1 and CHECK_ONLY is
-    // 0x10; mixing them up turns a "dry run" into a real redirect.
-    private const uint KF_REDIRECT_COPY_CONTENTS = 0x00000200;
-    private const uint KF_REDIRECT_DEL_SOURCE_CONTENTS = 0x00000400;
 
     public static string? GetPath(Guid folderId)
     {
@@ -79,13 +75,6 @@ public static class KnownFolders
         }
     }
 
-    /// <summary>
-    ///     Redirects the folder to <paramref name="targetPath" />, moving its contents.
-    ///     Runs on a dedicated STA thread because the move can take minutes. There is no
-    ///     dry-run mode; callers validate with <see cref="ValidateRedirectTarget" /> first.
-    ///     The call reports no progress and shows no copy dialog — see the DiskSpace
-    ///     README for why driving the shell's own dialog is not an option here.
-    /// </summary>
     public static Task<(bool Succeeded, string? Error)> Redirect(
         Guid folderId,
         string targetPath,
@@ -117,11 +106,6 @@ public static class KnownFolders
         return completion.Task;
     }
 
-    /// <summary>
-    ///     Local sanity checks before a redirect: the target must be an absolute path on
-    ///     a ready NTFS drive, must not be the current location, must not sit inside the
-    ///     current location, and must not already be another known folder.
-    /// </summary>
     public static string? ValidateRedirectTarget(Guid folderId, string currentPath, string targetPath)
     {
         if (string.IsNullOrWhiteSpace(targetPath) || !Path.IsPathRooted(targetPath))
@@ -178,48 +162,59 @@ public static class KnownFolders
         IntPtr ownerWindow
     )
     {
-        // Known subfolders move along with the parent, exactly like Explorer's Location
-        // tab. KF_REDIRECT_EXCLUDE_ALL_KNOWN_SUBFOLDERS is not usable here: on Windows 11
-        // Music/Pictures/... each have a "Local" twin (FOLDERID_LocalMusic etc.) that
-        // resolves to the same directory, and excluding it fails the whole call with
-        // "there is a folder in the same location that can't be redirected".
-        // KF_REDIRECT_WITH_UI (0x20) is deliberately not set: it only governs conflict
-        // and error prompts, never a progress dialog, and any shell UI raised from this
-        // worker thread has nothing pumping messages for it.
         var flags = KF_REDIRECT_COPY_CONTENTS | KF_REDIRECT_DEL_SOURCE_CONTENTS;
 
-        var manager = (IKnownFolderManager)new KnownFolderManagerClass();
+        var createHr = CoCreateInstance(
+            ClsidKnownFolderManager,
+            0,
+            ClsctxInprocServer,
+            IidIKnownFolderManager,
+            out var ptr);
+        if (createHr < 0 || ptr == 0)
+            return (false, Marshal.GetExceptionForHR(createHr)?.Message ?? $"CoCreateInstance failed: 0x{createHr:X8}");
+
+        IKnownFolderManager manager;
         try
         {
-            var hr = manager.Redirect(
-                ref folderId,
-                ownerWindow,
-                flags,
-                targetPath,
-                0,
-                IntPtr.Zero,
-                out var errorPtr
-            );
-
-            string? error = null;
-            if (errorPtr != IntPtr.Zero)
-            {
-                error = Marshal.PtrToStringUni(errorPtr);
-                Marshal.FreeCoTaskMem(errorPtr);
-            }
-
-            if (hr == 0)
-                return (true, null);
-
-            return (false, string.IsNullOrWhiteSpace(error)
-                ? Marshal.GetExceptionForHR(hr)?.Message ?? $"HRESULT 0x{hr:X8}"
-                : error);
+            manager = (IKnownFolderManager)ComWrappers.GetOrCreateObjectForComInstance(ptr, CreateObjectFlags.UniqueInstance);
         }
         finally
         {
-            Marshal.FinalReleaseComObject(manager);
+            Marshal.Release(ptr);
         }
+
+        var hr = manager.Redirect(
+            in folderId,
+            ownerWindow,
+            flags,
+            targetPath,
+            0,
+            IntPtr.Zero,
+            out var errorPtr
+        );
+
+        string? error = null;
+        if (errorPtr != IntPtr.Zero)
+        {
+            error = Marshal.PtrToStringUni(errorPtr);
+            Marshal.FreeCoTaskMem(errorPtr);
+        }
+
+        if (hr == 0)
+            return (true, null);
+
+        return (false, string.IsNullOrWhiteSpace(error)
+            ? Marshal.GetExceptionForHR(hr)?.Message ?? $"HRESULT 0x{hr:X8}"
+            : error);
     }
+
+    [LibraryImport("ole32.dll")]
+    private static partial int CoCreateInstance(
+        in Guid rclsid,
+        nint pUnkOuter,
+        uint dwClsContext,
+        in Guid riid,
+        out nint ppv);
 
     [DllImport("Shell32.dll")]
     private static extern int SHGetKnownFolderPath(
@@ -229,29 +224,23 @@ public static class KnownFolders
         out IntPtr ppszPath
     );
 
-    [ComImport]
-    [Guid("4df0c730-df9d-4ae3-9153-aa6b82e9795a")]
-    private class KnownFolderManagerClass;
-
-    [ComImport]
+    [GeneratedComInterface]
     [Guid("8BE2D872-86AA-4d47-B776-32CCA40C7018")]
-    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    private interface IKnownFolderManager
+    internal partial interface IKnownFolderManager
     {
-        // Vtable order matters; only Redirect is used.
-        void FolderIdFromCsidl(int nCsidl, out Guid pfid);
-        void FolderIdToCsidl(ref Guid rfid, out int pnCsidl);
-        void GetFolderIds(out IntPtr ppKFId, out uint pCount);
-        void GetFolder(ref Guid rfid, out IntPtr ppkf);
-        void GetFolderByName([MarshalAs(UnmanagedType.LPWStr)] string pszCanonicalName, out IntPtr ppkf);
-        void RegisterFolder(ref Guid rfid, IntPtr pKFD);
-        void UnregisterFolder(ref Guid rfid);
-        void FindFolderFromPath([MarshalAs(UnmanagedType.LPWStr)] string pszPath, int mode, out IntPtr ppkf);
-        void FindFolderFromIDList(IntPtr pidl, out IntPtr ppkf);
+        [PreserveSig] int FolderIdFromCsidl(int nCsidl, out Guid pfid);
+        [PreserveSig] int FolderIdToCsidl(in Guid rfid, out int pnCsidl);
+        [PreserveSig] int GetFolderIds(out IntPtr ppKFId, out uint pCount);
+        [PreserveSig] int GetFolder(in Guid rfid, out IntPtr ppkf);
+        [PreserveSig] int GetFolderByName([MarshalAs(UnmanagedType.LPWStr)] string pszCanonicalName, out IntPtr ppkf);
+        [PreserveSig] int RegisterFolder(in Guid rfid, IntPtr pKFD);
+        [PreserveSig] int UnregisterFolder(in Guid rfid);
+        [PreserveSig] int FindFolderFromPath([MarshalAs(UnmanagedType.LPWStr)] string pszPath, int mode, out IntPtr ppkf);
+        [PreserveSig] int FindFolderFromIDList(IntPtr pidl, out IntPtr ppkf);
 
         [PreserveSig]
         int Redirect(
-            ref Guid rfid,
+            in Guid rfid,
             IntPtr hwnd,
             uint flags,
             [MarshalAs(UnmanagedType.LPWStr)] string pszTargetPath,

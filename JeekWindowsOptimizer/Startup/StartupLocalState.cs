@@ -48,7 +48,7 @@ public static class StartupLocalState
     {
         lock (Gate)
         {
-            JsonSettingsFile.TryLoad(FilePath, out StartupLocalSettings settings);
+            JsonSettingsFile.TryLoad(FilePath, OptimizerJsonContext.Default.StartupLocalSettings, out StartupLocalSettings settings);
             settings.FirstSeenUtc ??= new Dictionary<string, DateTime>(StringComparer.Ordinal);
             // JSON does not preserve a dictionary's comparer.
             var starts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
@@ -71,7 +71,7 @@ public static class StartupLocalState
     {
         try
         {
-            SharedDataFile.WriteAllTextAtomic(FilePath, JsonSettingsFile.Serialize(_settings));
+            SharedDataFile.WriteAllTextAtomic(FilePath, JsonSettingsFile.Serialize(_settings, OptimizerJsonContext.Default.StartupLocalSettings));
         }
         catch (Exception ex)
         {
@@ -101,7 +101,7 @@ public static class StartupLocalState
             _settings.BaselineTakenUtc = DateTime.UtcNow;
             try
             {
-                SharedDataFile.WriteAllTextAtomic(FilePath, JsonSettingsFile.Serialize(_settings));
+                SharedDataFile.WriteAllTextAtomic(FilePath, JsonSettingsFile.Serialize(_settings, OptimizerJsonContext.Default.StartupLocalSettings));
             }
             catch
             {
@@ -149,7 +149,7 @@ public static class StartupLocalState
             _settings.OriginalServiceStart[serviceName] = start;
             try
             {
-                SharedDataFile.WriteAllTextAtomic(FilePath, JsonSettingsFile.Serialize(_settings));
+                SharedDataFile.WriteAllTextAtomic(FilePath, JsonSettingsFile.Serialize(_settings, OptimizerJsonContext.Default.StartupLocalSettings));
             }
             catch
             {

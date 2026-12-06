@@ -1,6 +1,4 @@
 using System.ComponentModel;
-using System.Globalization;
-using System.Management;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -58,21 +56,28 @@ internal static class DriverStoreCleanup
             if (!Path.GetFullPath(directory).StartsWith(root, StringComparison.OrdinalIgnoreCase) || !FileSystemCleaner.IsPlainDirectoryPath(directory))
                 throw new IOException("Unexpected driver store path.");
             var architecture = Regex.Match(Path.GetFileName(directory), @"_(amd64|arm64|x86|arm|ia64)_", RegexOptions.IgnoreCase);
-            if (!architecture.Success) continue; // Do not compare packages for unknown architectures.
+            if (!architecture.Success) continue;
             resolved.Add(package with { Directory = directory, Architecture = architecture.Groups[1].Value });
         }
+
         var inUse = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        using var search = new ManagementObjectSearcher("SELECT InfName FROM Win32_PnPSignedDriver");
-        using var values = search.Get();
-        foreach (ManagementObject value in values)
-            if (value["InfName"] is string inf) inUse.Add(inf);
+        var pnpResult = await PowerShellRunner.RunAsync(
+            "Get-CimInstance -ClassName Win32_PnPSignedDriver -Property InfName | ForEach-Object { if ($_.InfName) { $_.InfName } }",
+            timeoutMs: 30_000,
+            cancellationToken: token
+        );
+        if (!pnpResult.Succeeded)
+            throw new IOException("Failed to enumerate signed PnP drivers: " + pnpResult.StdErr.Trim());
+
+        foreach (var inf in PowerShellRunner.SplitLines(pnpResult.StdOut))
+            inUse.Add(inf);
+
         return SelectOld(resolved, inUse);
     }
 
     internal static string DeleteArguments(string published)
     {
         if (!Regex.IsMatch(published, @"^oem\d+\.inf$", RegexOptions.IgnoreCase)) throw new ArgumentException("Invalid published INF");
-        // PnPUtil supplies the final in-use guard, including devices absent from the WMI inventory.
         return "/delete-driver " + published;
     }
 

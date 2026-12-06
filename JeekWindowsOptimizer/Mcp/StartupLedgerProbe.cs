@@ -21,12 +21,6 @@ public static class StartupLedgerProbe
     /// <summary>Records one check. A delegate type, not Action, so the detail argument can default.</summary>
     private delegate void CheckFn(string name, bool passed, string detail = "");
 
-    private static readonly JsonSerializerOptions JsonOptions = new()
-    {
-        WriteIndented = true,
-        Converters = { new JsonStringEnumConverter() },
-    };
-
     public static Task<string> RunAsync(string scenario)
     {
         var report = new StringBuilder();
@@ -140,7 +134,7 @@ public static class StartupLedgerProbe
             "\"Machine\": \"PC-A\"",
             "\"Machine\": \"PC-A\",\n      \"FutureField\": 42"
         );
-        var reparsed = JsonSerializer.Deserialize<StartupDecisionLedger>(json, JsonOptions)!;
+        var reparsed = JsonSerializer.Deserialize(json, OptimizerJsonContext.Default.StartupDecisionLedger)!;
         var roundTripped = Serialize(reparsed);
         check("unknown fields from a newer build are preserved",
             roundTripped.Contains("FutureField"));
@@ -761,5 +755,5 @@ public static class StartupLedgerProbe
         File.WriteAllText(Path.Combine(dir, name), Serialize(ledger));
 
     private static string Serialize(StartupDecisionLedger ledger) =>
-        JsonSerializer.Serialize(ledger, JsonOptions);
+        JsonSerializer.Serialize(ledger, OptimizerJsonContext.Default.StartupDecisionLedger);
 }

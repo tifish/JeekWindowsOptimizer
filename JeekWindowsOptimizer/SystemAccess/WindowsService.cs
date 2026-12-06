@@ -1,25 +1,36 @@
-using System.Management;
+using System.Runtime.InteropServices;
+using System.ServiceProcess;
 using Microsoft.Win32;
 
 namespace JeekWindowsOptimizer;
 
+/// <summary>
+/// AOT-safe Windows service controller using Win32 Service Control Manager (advapi32.dll)
+/// and Registry directly, without System.Management/WMI.
+/// </summary>
 public class WindowsService(string serviceName) : IDisposable
 {
+    private const uint ScManagerConnect = 0x0001;
+    private const uint ServiceQueryConfig = 0x0001;
+    private const uint ServiceChangeConfig = 0x0002;
+    private const uint ServiceQueryStatus = 0x0004;
+    private const uint ServiceStart = 0x0010;
+    private const uint ServiceStop = 0x0020;
+    private const uint ServicePauseContinue = 0x0040;
+    private const uint ServiceDelete = 0x00010000;
+
+    private const uint ServiceNoChange = 0xFFFFFFFF;
+    private const uint ServiceControlStop = 0x00000001;
+    private const uint ServiceControlPause = 0x00000002;
+    private const uint ServiceControlContinue = 0x00000003;
+
     private readonly string _serviceName = serviceName;
-    private readonly ManagementObject _serviceObject = new(
-        $"Win32_Service.Name=\"{EscapeWmiString(serviceName)}\""
-    );
-    private bool? _wmiExists;
 
     public void Dispose()
     {
-        _serviceObject.Dispose();
+        // Stateless SCM wrapper; handles are closed per call.
     }
 
-    /// <summary>
-    /// Finds installed service names matching a prefix (e.g. <c>CDPUserSvc</c> matches
-    /// the template and <c>CDPUserSvc_xxxxx</c> per-user instances).
-    /// </summary>
     public static List<string> FindNamesByPrefix(string prefix)
     {
         if (string.IsNullOrEmpty(prefix))
@@ -27,24 +38,17 @@ public class WindowsService(string serviceName) : IDisposable
 
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        // User-service templates (e.g. CDPUserSvc) often do not appear in Win32_Service.
         if (RegistryKeyExists(prefix))
             names.Add(prefix);
 
         try
         {
-            var likePattern = EscapeWqlLike(prefix) + "%";
-            using var searcher = new ManagementObjectSearcher(
-                $"SELECT Name FROM Win32_Service WHERE Name LIKE '{likePattern}'"
-            );
-            using var results = searcher.Get();
-
-            foreach (ManagementBaseObject result in results)
+            foreach (var sc in ServiceController.GetServices())
             {
-                using (result)
+                using (sc)
                 {
-                    if (result["Name"] is string name && !string.IsNullOrEmpty(name))
-                        names.Add(name);
+                    if (sc.ServiceName.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                        names.Add(sc.ServiceName);
                 }
             }
         }
@@ -53,7 +57,6 @@ public class WindowsService(string serviceName) : IDisposable
             // Fall through to registry enumeration.
         }
 
-        // Registry covers templates and instances WMI may miss.
         try
         {
             using var servicesKey = Registry.LocalMachine.OpenSubKey(
@@ -78,12 +81,6 @@ public class WindowsService(string serviceName) : IDisposable
         return list;
     }
 
-    private static string EscapeWmiString(string value) =>
-        value.Replace("\\", "\\\\").Replace("\"", "\\\"");
-
-    private static string EscapeWqlLike(string value) =>
-        value.Replace("\\", "\\\\").Replace("'", "\\'").Replace("%", "[%]");
-
     private static string ServiceRegistryPath(string name) =>
         $@"SYSTEM\CurrentControlSet\Services\{name}";
 
@@ -93,75 +90,57 @@ public class WindowsService(string serviceName) : IDisposable
         return key is not null;
     }
 
-    private bool WmiExists()
+    private bool ScmExists()
     {
-        if (_wmiExists.HasValue)
-            return _wmiExists.Value;
-
+        var scm = OpenSCManagerW(null, null, ScManagerConnect);
+        if (scm == IntPtr.Zero)
+            return false;
         try
         {
-            _serviceObject.Get();
-            _wmiExists = true;
+            var svc = OpenServiceW(scm, _serviceName, ServiceQueryStatus);
+            if (svc == IntPtr.Zero)
+                return false;
+            CloseServiceHandle(svc);
+            return true;
         }
-        catch
+        finally
         {
-            _wmiExists = false;
+            CloseServiceHandle(scm);
         }
-
-        return _wmiExists.Value;
     }
 
-    public bool Exists()
-    {
-        // Registry first: a WMI lookup for a missing service costs ~100 ms or more.
-        return RegistryKeyExists(_serviceName) || WmiExists();
-    }
+    public bool Exists() => RegistryKeyExists(_serviceName) || ScmExists();
 
     public bool Start()
     {
-        if (!WmiExists())
-            return false;
-
-        try
+        return WithServiceHandle(ServiceStart | ServiceQueryStatus, svc =>
         {
-            return (uint)_serviceObject.InvokeMethod("StartService", null) == 0;
-        }
-        catch
-        {
-            return false;
-        }
+            if (StartServiceW(svc, 0, IntPtr.Zero))
+                return true;
+            // ERROR_SERVICE_ALREADY_RUNNING = 1056
+            return Marshal.GetLastWin32Error() == 1056;
+        });
     }
 
     public bool Stop()
     {
-        if (!WmiExists())
-            return true; // Nothing running that WMI can see.
+        if (!ScmExists())
+            return true;
 
-        try
+        return WithServiceHandle(ServiceStop | ServiceQueryStatus, svc =>
         {
-            return (uint)_serviceObject.InvokeMethod("StopService", null) == 0;
-        }
-        catch
-        {
-            return false;
-        }
+            if (ControlService(svc, ServiceControlStop, out _))
+                return true;
+            // ERROR_SERVICE_NOT_ACTIVE = 1062
+            return Marshal.GetLastWin32Error() == 1062;
+        });
     }
 
-    public bool Pause()
-    {
-        if (!WmiExists())
-            return false;
+    public bool Pause() =>
+        WithServiceHandle(ServicePauseContinue, svc => ControlService(svc, ServiceControlPause, out _));
 
-        return (uint)_serviceObject.InvokeMethod("PauseService", null) == 0;
-    }
-
-    public bool Resume()
-    {
-        if (!WmiExists())
-            return false;
-
-        return (uint)_serviceObject.InvokeMethod("ResumeService", null) == 0;
-    }
+    public bool Resume() =>
+        WithServiceHandle(ServicePauseContinue, svc => ControlService(svc, ServiceControlContinue, out _));
 
     public void Restart()
     {
@@ -169,32 +148,12 @@ public class WindowsService(string serviceName) : IDisposable
         Start();
     }
 
-    /// <summary>
-    /// Stops the service and removes its registration. Returns <c>true</c> once the
-    /// service no longer exists.
-    /// </summary>
     public bool Delete()
     {
-        // Stop first so the delete completes immediately instead of pending until reboot.
         Stop();
 
-        if (WmiExists())
-        {
-            try
-            {
-                _serviceObject.InvokeMethod("Delete", null);
-            }
-            catch
-            {
-                // Fall through to registry removal.
-            }
+        WithServiceHandle(ServiceDelete, svc => DeleteService(svc));
 
-            // The cached WMI object is stale after a delete; force a re-probe.
-            _wmiExists = null;
-        }
-
-        // Registry removal covers user-service templates/instances WMI cannot delete
-        // and cleans up when the WMI delete left the key behind.
         if (RegistryKeyExists(_serviceName))
         {
             try
@@ -206,7 +165,7 @@ public class WindowsService(string serviceName) : IDisposable
             }
             catch
             {
-                // Ignore; reflected in the Exists() check below.
+                // Ignore; reflected in Exists() check below.
             }
         }
 
@@ -224,36 +183,12 @@ public class WindowsService(string serviceName) : IDisposable
 
     public StartMode GetStartMode()
     {
-        // Prefer the registry Start value: WMI does not always reflect registry edits for
-        // per-user service instances until reboot, and templates may not appear in WMI.
         var fromRegistry = GetStartModeFromRegistry();
         if (fromRegistry.HasValue)
             return fromRegistry.Value;
 
-        if (WmiExists())
-        {
-            try
-            {
-                var startMode = (string)_serviceObject.GetPropertyValue("StartMode");
-                return startMode switch
-                {
-                    "Boot" => StartMode.Boot,
-                    "System" => StartMode.System,
-                    "Auto" => StartMode.Automatic,
-                    "Manual" => StartMode.Manual,
-                    "Disabled" => StartMode.Disabled,
-                    _ => throw new ArgumentOutOfRangeException(
-                        nameof(startMode),
-                        startMode,
-                        null
-                    ),
-                };
-            }
-            catch
-            {
-                // Fall through.
-            }
-        }
+        if (TryGetStartModeFromScm(out var scmMode))
+            return scmMode;
 
         throw new InvalidOperationException(
             $"Cannot read start mode for service '{_serviceName}'."
@@ -262,33 +197,88 @@ public class WindowsService(string serviceName) : IDisposable
 
     public bool SetStartMode(StartMode startMode)
     {
-        // Prefer WMI when it works (normal Win32 services).
-        if (WmiExists())
+        var startValue = (uint)startMode;
+        if (WithServiceHandle(ServiceChangeConfig, svc =>
+                ChangeServiceConfigW(
+                    svc,
+                    ServiceNoChange,
+                    startValue,
+                    ServiceNoChange,
+                    null,
+                    null,
+                    IntPtr.Zero,
+                    null,
+                    null,
+                    null,
+                    null)))
         {
-            try
-            {
-                var startModeString = startMode switch
-                {
-                    StartMode.Boot => "Boot",
-                    StartMode.System => "System",
-                    StartMode.Automatic => "Automatic",
-                    StartMode.Manual => "Manual",
-                    StartMode.Disabled => "Disabled",
-                    _ => throw new ArgumentOutOfRangeException(nameof(startMode), startMode, null),
-                };
-
-                if ((uint)_serviceObject.InvokeMethod("ChangeStartMode", [startModeString]) == 0)
-                    return true;
-            }
-            catch
-            {
-                // Fall through to registry (needed for per-user service instances).
-            }
+            return true;
         }
 
-        // Registry is required for user-service templates (not in Win32_Service) and
-        // instances that reject ChangeStartMode with ERROR_INVALID_PARAMETER (21).
         return SetStartModeViaRegistry(startMode);
+    }
+
+    private bool WithServiceHandle(uint access, Func<IntPtr, bool> action)
+    {
+        var scm = OpenSCManagerW(null, null, ScManagerConnect);
+        if (scm == IntPtr.Zero)
+            return false;
+        try
+        {
+            var svc = OpenServiceW(scm, _serviceName, access);
+            if (svc == IntPtr.Zero)
+                return false;
+            try
+            {
+                return action(svc);
+            }
+            finally
+            {
+                CloseServiceHandle(svc);
+            }
+        }
+        finally
+        {
+            CloseServiceHandle(scm);
+        }
+    }
+
+    private bool TryGetStartModeFromScm(out StartMode mode)
+    {
+        mode = StartMode.Manual;
+        var found = false;
+        var resolvedMode = StartMode.Manual;
+
+        WithServiceHandle(ServiceQueryConfig, svc =>
+        {
+            QueryServiceConfigW(svc, IntPtr.Zero, 0, out var bytesNeeded);
+            if (bytesNeeded == 0)
+                return false;
+
+            var buffer = Marshal.AllocHGlobal((int)bytesNeeded);
+            try
+            {
+                if (!QueryServiceConfigW(svc, buffer, bytesNeeded, out _))
+                    return false;
+
+                // QUERY_SERVICE_CONFIGW: dwServiceType (offset 0), dwStartType (offset 4)
+                var startType = Marshal.ReadInt32(buffer, 4);
+                if (startType is >= 0 and <= 4)
+                {
+                    resolvedMode = (StartMode)startType;
+                    found = true;
+                    return true;
+                }
+                return false;
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(buffer);
+            }
+        });
+
+        mode = resolvedMode;
+        return found;
     }
 
     private StartMode? GetStartModeFromRegistry()
@@ -296,18 +286,8 @@ public class WindowsService(string serviceName) : IDisposable
         try
         {
             using var key = Registry.LocalMachine.OpenSubKey(ServiceRegistryPath(_serviceName));
-            if (key?.GetValue("Start") is int start)
-            {
-                return start switch
-                {
-                    0 => StartMode.Boot,
-                    1 => StartMode.System,
-                    2 => StartMode.Automatic,
-                    3 => StartMode.Manual,
-                    4 => StartMode.Disabled,
-                    _ => null,
-                };
-            }
+            if (key?.GetValue("Start") is int start and >= 0 and <= 4)
+                return (StartMode)start;
         }
         catch
         {
@@ -328,17 +308,7 @@ public class WindowsService(string serviceName) : IDisposable
             if (key is null)
                 return false;
 
-            var startValue = startMode switch
-            {
-                StartMode.Boot => 0,
-                StartMode.System => 1,
-                StartMode.Automatic => 2,
-                StartMode.Manual => 3,
-                StartMode.Disabled => 4,
-                _ => throw new ArgumentOutOfRangeException(nameof(startMode), startMode, null),
-            };
-
-            key.SetValue("Start", startValue, RegistryValueKind.DWord);
+            key.SetValue("Start", (int)startMode, RegistryValueKind.DWord);
             return GetStartModeFromRegistry() == startMode;
         }
         catch
@@ -346,4 +316,61 @@ public class WindowsService(string serviceName) : IDisposable
             return false;
         }
     }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ServiceStatus
+    {
+        public uint dwServiceType;
+        public uint dwCurrentState;
+        public uint dwControlsAccepted;
+        public uint dwWin32ExitCode;
+        public uint dwServiceSpecificExitCode;
+        public uint dwCheckPoint;
+        public uint dwWaitHint;
+    }
+
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern IntPtr OpenSCManagerW(string? lpMachineName, string? lpDatabaseName, uint dwDesiredAccess);
+
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern IntPtr OpenServiceW(IntPtr hSCManager, string lpServiceName, uint dwDesiredAccess);
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool CloseServiceHandle(IntPtr hSCObject);
+
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool StartServiceW(IntPtr hService, uint dwNumServiceArgs, IntPtr lpServiceArgVectors);
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool ControlService(IntPtr hService, uint dwControl, out ServiceStatus lpServiceStatus);
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool DeleteService(IntPtr hService);
+
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool ChangeServiceConfigW(
+        IntPtr hService,
+        uint dwServiceType,
+        uint dwStartType,
+        uint dwErrorControl,
+        string? lpBinaryPathName,
+        string? lpLoadOrderGroup,
+        IntPtr lpdwTagId,
+        string? lpDependencies,
+        string? lpServiceStartName,
+        string? lpPassword,
+        string? lpDisplayName);
+
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool QueryServiceConfigW(
+        IntPtr hService,
+        IntPtr lpServiceConfig,
+        uint cbBufSize,
+        out uint pcbBytesNeeded);
 }

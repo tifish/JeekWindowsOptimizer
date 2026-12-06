@@ -1,5 +1,5 @@
 using System.Diagnostics;
-using System.Management;
+using System.Runtime.InteropServices;
 using DotNetRun;
 using Microsoft.Win32;
 
@@ -14,11 +14,6 @@ public readonly record struct WindowsTimeSynchronizationStatus(
     bool IsEnabled
 );
 
-/// <summary>
-/// Enables or disables Windows automatic time synchronization
-/// (W32Time + NTP client). Enabling forces Automatic start; disabling
-/// restores the Windows default Manual (trigger start) and Type=NoSync.
-/// </summary>
 public static class WindowsTimeSynchronization
 {
     public const string ServiceName = "W32Time";
@@ -29,6 +24,7 @@ public static class WindowsTimeSynchronization
     private const string TypeAllSync = "AllSync";
     private const string TriggerInfoPath =
         @"SYSTEM\CurrentControlSet\Services\W32Time\TriggerInfo";
+    private const int NetSetupDomainName = 3;
 
     private static readonly RegistryValue TypeValue = new(
         @"HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Services\W32Time\Parameters",
@@ -133,26 +129,30 @@ public static class WindowsTimeSynchronization
 
     private static bool IsDomainJoined()
     {
+        IntPtr nameBuffer = IntPtr.Zero;
         try
         {
-            using var searcher = new ManagementObjectSearcher(
-                "SELECT PartOfDomain FROM Win32_ComputerSystem"
-            );
-            foreach (ManagementObject obj in searcher.Get())
-            {
-                using (obj)
-                {
-                    return obj["PartOfDomain"] is true;
-                }
-            }
+            if (NetGetJoinInformation(null, out nameBuffer, out int status) == 0)
+                return status == NetSetupDomainName;
         }
         catch
         {
             // Workgroup default: NTP.
         }
+        finally
+        {
+            if (nameBuffer != IntPtr.Zero)
+                NetApiBufferFree(nameBuffer);
+        }
 
         return false;
     }
+
+    [DllImport("netapi32.dll", CharSet = CharSet.Unicode)]
+    private static extern int NetGetJoinInformation(string? lpServer, out IntPtr lpNameBuffer, out int bufferType);
+
+    [DllImport("netapi32.dll")]
+    private static extern int NetApiBufferFree(IntPtr buffer);
 
     private static void RunW32Time(string arguments)
     {
@@ -169,7 +169,7 @@ public static class WindowsTimeSynchronization
         }
         catch
         {
-            // Best-effort: registry and service state are what Initialize checks.
+            // Best-effort.
         }
     }
 }

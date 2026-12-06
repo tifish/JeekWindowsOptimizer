@@ -3,6 +3,8 @@
 /.vscode
 obj/
 tools/*/bin/
+/JeekWindowsOptimizer/bin/
+/publish/
 *.user
 /bin/Runtime
 /bin/Libs

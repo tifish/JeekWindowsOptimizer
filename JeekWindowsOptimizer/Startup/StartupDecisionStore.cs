@@ -32,12 +32,6 @@ internal sealed class StartupDecisionShardStore
 {
     private static readonly ILogger Log = LogManager.CreateLogger(nameof(StartupDecisionStore));
 
-    internal static readonly JsonSerializerOptions JsonOptions = new()
-    {
-        WriteIndented = true,
-        Converters = { new JsonStringEnumConverter() },
-    };
-
     private static readonly TimeSpan SaveDebounce = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan RetryDelay = TimeSpan.FromSeconds(3);
     private static readonly TimeSpan SelfWriteSuppressionWindow = TimeSpan.FromSeconds(2);
@@ -419,7 +413,7 @@ internal sealed class StartupDecisionShardStore
             merged.Normalize();
 
             var toWrite = merged.CloneSorted(ownerMachine: _sanitizedMachineName);
-            var json = JsonSerializer.Serialize(toWrite, JsonOptions);
+            var json = JsonSerializer.Serialize(toWrite, OptimizerJsonContext.Default.StartupDecisionLedger);
 
             MarkSelfWrite();
             WriteAllTextAtomicWithRetry(shardPath, json);
@@ -764,7 +758,7 @@ internal sealed class StartupDecisionShardStore
 
         try
         {
-            var parsed = JsonSerializer.Deserialize<StartupDecisionLedger>(text, JsonOptions);
+            var parsed = JsonSerializer.Deserialize(text, OptimizerJsonContext.Default.StartupDecisionLedger);
             if (parsed is null)
             {
                 error = "File did not parse into a ledger.";
@@ -923,7 +917,7 @@ internal sealed class StartupDecisionShardStore
     }
 
     private static string SerializeCanonical(StartupDecisionLedger ledger) =>
-        JsonSerializer.Serialize(ledger.CloneSorted(ownerMachine: null), JsonOptions);
+        JsonSerializer.Serialize(ledger.CloneSorted(ownerMachine: null), OptimizerJsonContext.Default.StartupDecisionLedger);
 
     // ---------- Machine name sanitization ----------
 

@@ -531,92 +531,28 @@ internal static class StartupDeleteProbe
 
     private static void CreateShortcut(string lnkPath, string targetPath)
     {
-        var shellType = Type.GetTypeFromProgID("WScript.Shell")
-            ?? throw new InvalidOperationException("WScript.Shell ProgID not found.");
-        object? shell = null;
-        object? shortcut = null;
-        try
-        {
-            shell = Activator.CreateInstance(shellType)!;
-            shortcut = shellType.InvokeMember(
-                "CreateShortcut",
-                BindingFlags.InvokeMethod,
-                null,
-                shell,
-                [lnkPath]
-            )!;
-            shortcut.GetType().InvokeMember(
-                "TargetPath",
-                BindingFlags.SetProperty,
-                null,
-                shortcut,
-                [targetPath]
-            );
-            shortcut.GetType().InvokeMember(
-                "Save",
-                BindingFlags.InvokeMethod,
-                null,
-                shortcut,
-                null
-            );
-        }
-        finally
-        {
-            if (shortcut is not null && Marshal.IsComObject(shortcut))
-                Marshal.FinalReleaseComObject(shortcut);
-            if (shell is not null && Marshal.IsComObject(shell))
-                Marshal.FinalReleaseComObject(shell);
-        }
+        JeekTools.ShellLinkHelper.Create(lnkPath, targetPath);
     }
 
     private static void CreateLogonTask(string taskName, string exePath)
     {
-        var serviceType = Type.GetTypeFromProgID("Schedule.Service")
-            ?? throw new InvalidOperationException("Schedule.Service ProgID not found.");
-        object? service = null;
-        object? root = null;
-        object? definition = null;
-        object? triggers = null;
-        object? trigger = null;
-        object? actions = null;
-        object? action = null;
-        object? registered = null;
-        try
-        {
-            service = Activator.CreateInstance(serviceType)!;
-            WindowsScheduledTask.InvokeCom(service, "Connect");
-            root = WindowsScheduledTask.InvokeCom(service, "GetFolder", "\\")!;
-            definition = WindowsScheduledTask.InvokeCom(service, "NewTask", 0)!;
-
-            triggers = WindowsScheduledTask.GetComProperty<object>(definition, "Triggers")!;
-            trigger = WindowsScheduledTask.InvokeCom(triggers, "Create", 9)!; // TASK_TRIGGER_LOGON
-
-            actions = WindowsScheduledTask.GetComProperty<object>(definition, "Actions")!;
-            action = WindowsScheduledTask.InvokeCom(actions, "Create", 0)!; // TASK_ACTION_EXEC
-            action.GetType().InvokeMember("Path", BindingFlags.SetProperty, null, action, [exePath]);
-
-            // TASK_CREATE_OR_UPDATE = 6, TASK_LOGON_INTERACTIVE_TOKEN = 3.
-            registered = WindowsScheduledTask.InvokeCom(
-                root,
-                "RegisterTaskDefinition",
-                taskName,
-                definition,
-                6,
-                "",
-                "",
-                3
-            );
-        }
-        finally
-        {
-            WindowsScheduledTask.ReleaseCom(registered);
-            WindowsScheduledTask.ReleaseCom(action);
-            WindowsScheduledTask.ReleaseCom(actions);
-            WindowsScheduledTask.ReleaseCom(trigger);
-            WindowsScheduledTask.ReleaseCom(triggers);
-            WindowsScheduledTask.ReleaseCom(definition);
-            WindowsScheduledTask.ReleaseCom(root);
-            WindowsScheduledTask.ReleaseCom(service);
-        }
+        var escapedExe = System.Security.SecurityElement.Escape(exePath);
+        var xml =
+            $"""
+            <?xml version="1.0" encoding="UTF-16"?>
+            <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+              <Triggers>
+                <LogonTrigger>
+                  <Enabled>true</Enabled>
+                </LogonTrigger>
+              </Triggers>
+              <Actions Context="Author">
+                <Exec>
+                  <Command>{escapedExe}</Command>
+                </Exec>
+              </Actions>
+            </Task>
+            """;
+        WindowsScheduledTask.RegisterTaskXml("\\" + taskName, xml);
     }
 }

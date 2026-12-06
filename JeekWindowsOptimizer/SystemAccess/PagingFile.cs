@@ -1,10 +1,9 @@
-using System.Management;
+using System.Text.Json;
 
 namespace JeekWindowsOptimizer;
 
 /// <summary>
-///     Paging file configuration through WMI. Settings take effect after a reboot;
-///     <see cref="GetUsage" /> reports the files that exist right now.
+///     Paging file configuration through PowerShell CIM/WMI (AOT-safe, no System.Management).
 /// </summary>
 public static class PagingFile
 {
@@ -23,175 +22,129 @@ public static class PagingFile
 
     public static State GetState()
     {
-        return new State(IsAutomaticallyManaged(), GetSettings(), GetUsage());
-    }
-
-    public static bool IsAutomaticallyManaged()
-    {
         try
         {
-            using var searcher = new ManagementObjectSearcher(
-                "SELECT AutomaticManagedPagefile FROM Win32_ComputerSystem"
-            );
-            foreach (ManagementObject system in searcher.Get())
-            {
-                using (system)
-                    return system["AutomaticManagedPagefile"] is true;
-            }
-        }
-        catch
-        {
-            // WMI unavailable; assume the Windows default.
-        }
+            const string script =
+                "$cs = Get-CimInstance -ClassName Win32_ComputerSystem -Property AutomaticManagedPagefile | Select-Object -First 1; "
+                + "$settings = @(Get-CimInstance -ClassName Win32_PageFileSetting | ForEach-Object { [pscustomobject]@{ Name = [string]$_.Name; InitialSize = [uint32]$_.InitialSize; MaximumSize = [uint32]$_.MaximumSize } }); "
+                + "$usages = @(Get-CimInstance -ClassName Win32_PageFileUsage | ForEach-Object { [pscustomobject]@{ Name = [string]$_.Name; AllocatedBaseSize = [int64]$_.AllocatedBaseSize; CurrentUsage = [int64]$_.CurrentUsage } }); "
+                + "[pscustomobject]@{ Auto = [bool]($cs.AutomaticManagedPagefile); Settings = $settings; Usages = $usages } | ConvertTo-Json -Depth 4 -Compress";
 
-        return true;
-    }
-
-    public static IReadOnlyList<Setting> GetSettings()
-    {
-        var settings = new List<Setting>();
-        try
-        {
-            using var searcher = new ManagementObjectSearcher(
-                "SELECT Name, InitialSize, MaximumSize FROM Win32_PageFileSetting"
-            );
-            foreach (ManagementObject setting in searcher.Get())
+            var result = PowerShellRunner.Run(script, timeoutMs: 20_000);
+            if (result.Succeeded && !string.IsNullOrWhiteSpace(result.StdOut))
             {
-                using (setting)
+                using var doc = JsonDocument.Parse(result.StdOut.Trim());
+                var root = doc.RootElement;
+                var auto = root.TryGetProperty("Auto", out var autoEl) && autoEl.ValueKind == JsonValueKind.True;
+
+                var settings = new List<Setting>();
+                if (root.TryGetProperty("Settings", out var sEl))
                 {
-                    settings.Add(
-                        new Setting(
-                            setting["Name"] as string ?? "",
-                            Convert.ToUInt32(setting["InitialSize"] ?? 0u),
-                            Convert.ToUInt32(setting["MaximumSize"] ?? 0u)
-                        )
-                    );
+                    foreach (var item in EnumerateElements(sEl))
+                    {
+                        settings.Add(new Setting(
+                            ReadString(item, "Name"),
+                            ReadUInt32(item, "InitialSize"),
+                            ReadUInt32(item, "MaximumSize")
+                        ));
+                    }
                 }
-            }
-        }
-        catch
-        {
-            // WMI unavailable.
-        }
 
-        return settings;
-    }
-
-    public static IReadOnlyList<Usage> GetUsage()
-    {
-        var usages = new List<Usage>();
-        try
-        {
-            using var searcher = new ManagementObjectSearcher(
-                "SELECT Name, AllocatedBaseSize, CurrentUsage FROM Win32_PageFileUsage"
-            );
-            foreach (ManagementObject usage in searcher.Get())
-            {
-                using (usage)
+                var usages = new List<Usage>();
+                if (root.TryGetProperty("Usages", out var uEl))
                 {
-                    usages.Add(
-                        new Usage(
-                            usage["Name"] as string ?? "",
-                            Convert.ToInt64(usage["AllocatedBaseSize"] ?? 0u) * 1024 * 1024,
-                            Convert.ToInt64(usage["CurrentUsage"] ?? 0u) * 1024 * 1024
-                        )
-                    );
+                    foreach (var item in EnumerateElements(uEl))
+                    {
+                        usages.Add(new Usage(
+                            ReadString(item, "Name"),
+                            ReadInt64(item, "AllocatedBaseSize") * 1024 * 1024,
+                            ReadInt64(item, "CurrentUsage") * 1024 * 1024
+                        ));
+                    }
                 }
+
+                return new State(auto, settings, usages);
             }
         }
         catch
         {
-            // WMI unavailable.
+            // Fall back to default state.
         }
 
-        return usages;
+        return new State(true, [], []);
     }
 
-    /// <summary>
-    ///     Windows' default: automatic management, which puts a system-managed file on
-    ///     the system drive. Explicit per-drive settings are removed so they cannot
-    ///     resurface when automatic management is turned off again later.
-    /// </summary>
+    public static bool IsAutomaticallyManaged() => GetState().AutomaticallyManaged;
+
+    public static IReadOnlyList<Setting> GetSettings() => GetState().Settings;
+
+    public static IReadOnlyList<Usage> GetUsage() => GetState().Usages;
+
     public static void RestoreAutomatic()
     {
-        using (
-            var searcher = new ManagementObjectSearcher("SELECT * FROM Win32_PageFileSetting")
-        )
-        {
-            foreach (ManagementObject setting in searcher.Get())
-            {
-                using (setting)
-                    setting.Delete();
-            }
-        }
+        const string script =
+            "$ErrorActionPreference = 'Stop'; "
+            + "Get-WmiObject -Class Win32_PageFileSetting | ForEach-Object { $_.Delete() }; "
+            + "$cs = Get-WmiObject -Class Win32_ComputerSystem; "
+            + "if (-not $cs.AutomaticManagedPagefile) { $cs.AutomaticManagedPagefile = $true; $cs.Put() | Out-Null }";
 
-        using var systemSearcher = new ManagementObjectSearcher("SELECT * FROM Win32_ComputerSystem");
-        foreach (ManagementObject system in systemSearcher.Get())
-        {
-            using (system)
-            {
-                if (system["AutomaticManagedPagefile"] is not true)
-                {
-                    system["AutomaticManagedPagefile"] = true;
-                    system.Put();
-                }
-            }
-        }
+        var result = PowerShellRunner.Run(script, timeoutMs: 30_000);
+        if (!result.Succeeded)
+            throw new IOException($"Failed to restore automatic paging file: {result.StdErr.Trim()}");
     }
 
-    /// <summary>
-    ///     Replaces every paging file with a single system-managed one on
-    ///     <paramref name="driveRoot" /> (e.g. <c>D:\</c>). Automatic management is
-    ///     turned off first because it forces the file back onto the system drive.
-    /// </summary>
     public static void MoveTo(string driveRoot)
     {
         var target = Path.Join(Path.GetPathRoot(driveRoot) ?? driveRoot, "pagefile.sys");
+        var quoted = PowerShellRunner.QuoteSingle(target);
 
-        var wasAutomatic = SetAutomaticManagement(false);
-        try
-        {
-            // WMI's CreateOrUpdate handles both a new destination and an existing
-            // custom-sized entry. Keep the existing files until this write succeeds.
-            using var pageFileClass = new ManagementClass("Win32_PageFileSetting");
-            using var instance = pageFileClass.CreateInstance();
-            instance["Name"] = target;
-            instance["InitialSize"] = 0u;
-            instance["MaximumSize"] = 0u;
-            instance.Put(new PutOptions { Type = PutType.UpdateOrCreate });
+        var script =
+            "$ErrorActionPreference = 'Stop'; "
+            + $"$target = {quoted}; "
+            + "$cs = Get-WmiObject -Class Win32_ComputerSystem; "
+            + "$wasAuto = [bool]$cs.AutomaticManagedPagefile; "
+            + "if ($wasAuto) { $cs.AutomaticManagedPagefile = $false; $cs.Put() | Out-Null }; "
+            + "try { "
+            + "  $existing = Get-WmiObject -Class Win32_PageFileSetting | Where-Object { $_.Name -ieq $target } | Select-Object -First 1; "
+            + "  if ($null -ne $existing) { $existing.InitialSize = 0; $existing.MaximumSize = 0; $existing.Put() | Out-Null } "
+            + "  else { Set-WmiInstance -Class Win32_PageFileSetting -Arguments @{ Name = $target; InitialSize = 0; MaximumSize = 0 } | Out-Null }; "
+            + "  Get-WmiObject -Class Win32_PageFileSetting | Where-Object { $_.Name -ine $target } | ForEach-Object { $_.Delete() }; "
+            + "} catch { "
+            + "  if ($wasAuto) { $cs2 = Get-WmiObject -Class Win32_ComputerSystem; $cs2.AutomaticManagedPagefile = $true; $cs2.Put() | Out-Null }; "
+            + "  throw "
+            + "}";
 
-            using var searcher = new ManagementObjectSearcher("SELECT * FROM Win32_PageFileSetting");
-            using var settings = searcher.Get();
-            foreach (ManagementObject setting in settings)
-            {
-                using (setting)
-                    if (!string.Equals((string)setting["Name"], target, StringComparison.OrdinalIgnoreCase))
-                        setting.Delete();
-            }
-        }
-        catch
-        {
-            if (wasAutomatic)
-                SetAutomaticManagement(true);
-            throw;
-        }
+        var result = PowerShellRunner.Run(script, timeoutMs: 30_000);
+        if (!result.Succeeded)
+            throw new IOException($"Failed to move paging file to {target}: {result.StdErr.Trim()}");
     }
 
-    private static bool SetAutomaticManagement(bool enabled)
+    private static IEnumerable<JsonElement> EnumerateElements(JsonElement el)
     {
-        using var searcher = new ManagementObjectSearcher("SELECT * FROM Win32_ComputerSystem");
-        using var systems = searcher.Get();
-        foreach (ManagementObject system in systems)
+        if (el.ValueKind == JsonValueKind.Array)
         {
-            using (system)
-            {
-                if ((bool)system["AutomaticManagedPagefile"] == enabled)
-                    return false;
-                system["AutomaticManagedPagefile"] = enabled;
-                system.Put();
-                return true;
-            }
+            foreach (var item in el.EnumerateArray())
+                if (item.ValueKind == JsonValueKind.Object)
+                    yield return item;
         }
-        throw new IOException("Windows did not return the paging file management setting.");
+        else if (el.ValueKind == JsonValueKind.Object)
+        {
+            yield return el;
+        }
     }
+
+    private static string ReadString(JsonElement el, string name) =>
+        el.TryGetProperty(name, out var prop) && prop.ValueKind == JsonValueKind.String
+            ? prop.GetString() ?? ""
+            : "";
+
+    private static uint ReadUInt32(JsonElement el, string name) =>
+        el.TryGetProperty(name, out var prop) && prop.ValueKind == JsonValueKind.Number && prop.TryGetUInt32(out var v)
+            ? v
+            : 0u;
+
+    private static long ReadInt64(JsonElement el, string name) =>
+        el.TryGetProperty(name, out var prop) && prop.ValueKind == JsonValueKind.Number && prop.TryGetInt64(out var v)
+            ? v
+            : 0L;
 }

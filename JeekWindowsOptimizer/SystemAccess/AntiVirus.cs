@@ -1,6 +1,4 @@
-﻿using System.Management;
-
-namespace JeekWindowsOptimizer;
+﻿namespace JeekWindowsOptimizer;
 
 public static class AntiVirus
 {
@@ -18,7 +16,6 @@ public static class AntiVirus
         if (name.Equals("Microsoft Defender Antivirus", StringComparison.OrdinalIgnoreCase))
             return true;
 
-        // Localized / partial product names still refer to the built-in stack.
         if (name.Contains("Windows Defender", StringComparison.OrdinalIgnoreCase))
             return true;
         if (name.Contains("Microsoft Defender", StringComparison.OrdinalIgnoreCase))
@@ -29,27 +26,28 @@ public static class AntiVirus
         return false;
     }
 
-    public static bool HasThirdPartyAntivirusInstalled()
+    private static List<string> QueryAntivirusDisplayNames()
     {
         try
         {
-            using var searcher = new ManagementObjectSearcher(
-                @"root\SecurityCenter2",
-                "SELECT displayName FROM AntiVirusProduct"
-            );
-            foreach (ManagementObject av in searcher.Get())
-            {
-                using (av)
-                {
-                    var displayName = av["displayName"]?.ToString();
-                    if (!IsMicrosoftDefenderProductName(displayName))
-                        return true;
-                }
-            }
+            var result = PowerShellRunner.Run(
+                "Get-CimInstance -Namespace 'root\\SecurityCenter2' -ClassName AntiVirusProduct -ErrorAction SilentlyContinue "
+                + "| ForEach-Object { $_.displayName }",
+                timeoutMs: 15_000);
+            return result.Succeeded ? PowerShellRunner.SplitLines(result.StdOut) : [];
         }
         catch
         {
-            // SecurityCenter2 is missing on some SKUs / locked-down systems.
+            return [];
+        }
+    }
+
+    public static bool HasThirdPartyAntivirusInstalled()
+    {
+        foreach (var displayName in QueryAntivirusDisplayNames())
+        {
+            if (!IsMicrosoftDefenderProductName(displayName))
+                return true;
         }
 
         return false;
@@ -60,27 +58,12 @@ public static class AntiVirus
         if (string.IsNullOrWhiteSpace(name))
             return false;
 
-        try
+        foreach (var displayName in QueryAntivirusDisplayNames())
         {
-            using var searcher = new ManagementObjectSearcher(
-                @"root\SecurityCenter2",
-                "SELECT displayName FROM AntiVirusProduct"
-            );
-            foreach (ManagementObject av in searcher.Get())
-            {
-                using (av)
-                {
-                    var displayName = av["displayName"]?.ToString() ?? "";
-                    if (IsMicrosoftDefenderProductName(displayName))
-                        continue;
-                    if (displayName.Contains(name, StringComparison.OrdinalIgnoreCase))
-                        return true;
-                }
-            }
-        }
-        catch
-        {
-            // Ignore WMI failures; callers also use driver/service fingerprints.
+            if (IsMicrosoftDefenderProductName(displayName))
+                continue;
+            if (displayName.Contains(name, StringComparison.OrdinalIgnoreCase))
+                return true;
         }
 
         return false;

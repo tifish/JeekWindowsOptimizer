@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Xml.Linq;
 using JeekTools;
 using JeekWindowsOptimizer.Startup;
 using Microsoft.Extensions.Logging;
@@ -17,35 +19,15 @@ public static class ScheduledTaskScanner
 {
     private static readonly ILogger Log = LogManager.CreateLogger(nameof(ScheduledTaskScanner));
 
-    // TASK_TRIGGER_TYPE2 values that mean "runs at startup".
-    private const int TriggerRegistration = 7;
-    private const int TriggerBoot = 8;
-    private const int TriggerLogon = 9;
-    private const int TriggerSessionStateChange = 11;
-
-    // TASK_ACTION_TYPE values.
-    private const int ActionExec = 0;
-    private const int ActionComHandler = 5;
-
     public static List<RawStartupEntry> Scan()
     {
         var entries = new List<RawStartupEntry>();
-        object? service = null;
 
         try
         {
-            var serviceType = Type.GetTypeFromProgID("Schedule.Service");
-            if (serviceType is null)
-                return entries;
-
-            service = Activator.CreateInstance(serviceType);
-            if (service is null)
-                return entries;
-
-            WindowsScheduledTask.InvokeCom(service, "Connect");
-
-            var root = WindowsScheduledTask.InvokeCom(service, "GetFolder", "\\");
-            if (root is null)
+            var service = WindowsScheduledTask.CreateConnectedService();
+            var rootHr = service.GetFolder("\\", out var root);
+            if (rootHr < 0 || root is null)
                 return entries;
 
             WalkFolder(root, entries, depth: 0);
@@ -54,15 +36,15 @@ public static class ScheduledTaskScanner
         {
             Log.ZLogWarning(ex, $"Failed to enumerate scheduled tasks");
         }
-        finally
-        {
-            WindowsScheduledTask.ReleaseCom(service);
-        }
 
         return entries;
     }
 
-    private static void WalkFolder(object folder, List<RawStartupEntry> entries, int depth)
+    private static void WalkFolder(
+        WindowsScheduledTask.ITaskFolder folder,
+        List<RawStartupEntry> entries,
+        int depth
+    )
     {
         // The tree is shallow in practice; the cap is only a guard against a pathological loop.
         if (depth > 12)
@@ -72,31 +54,15 @@ public static class ScheduledTaskScanner
         {
             // GetTasks(1) includes tasks that are hidden from the Task Scheduler UI. Persistence
             // very often sets the hidden flag, so leaving them out would defeat the purpose.
-            if (WindowsScheduledTask.InvokeCom(folder, "GetTasks", 1) is { } tasks)
+            if (folder.GetTasks(1, out var tasks) >= 0 && tasks is not null && tasks.get_Count(out var count) >= 0)
             {
-                try
+                for (var i = 1; i <= count; i++)
                 {
-                    var count = WindowsScheduledTask.GetComProperty<int>(tasks, "Count");
-                    for (var i = 1; i <= count; i++)
-                    {
-                        var task = WindowsScheduledTask.GetComIndexed(tasks, "Item", i);
-                        if (task is null)
-                            continue;
+                    if (tasks.get_Item(WindowsScheduledTask.RawVariant.FromInt32(i), out var task) < 0 || task is null)
+                        continue;
 
-                        try
-                        {
-                            if (ReadTask(task) is { } entry)
-                                entries.Add(entry);
-                        }
-                        finally
-                        {
-                            WindowsScheduledTask.ReleaseCom(task);
-                        }
-                    }
-                }
-                finally
-                {
-                    WindowsScheduledTask.ReleaseCom(tasks);
+                    if (ReadTask(task) is { } entry)
+                        entries.Add(entry);
                 }
             }
         }
@@ -107,31 +73,15 @@ public static class ScheduledTaskScanner
 
         try
         {
-            if (WindowsScheduledTask.InvokeCom(folder, "GetFolders", 0) is not { } folders)
+            if (folder.GetFolders(0, out var folders) < 0 || folders is null || folders.get_Count(out var count) < 0)
                 return;
 
-            try
+            for (var i = 1; i <= count; i++)
             {
-                var count = WindowsScheduledTask.GetComProperty<int>(folders, "Count");
-                for (var i = 1; i <= count; i++)
-                {
-                    var child = WindowsScheduledTask.GetComIndexed(folders, "Item", i);
-                    if (child is null)
-                        continue;
+                if (folders.get_Item(WindowsScheduledTask.RawVariant.FromInt32(i), out var child) < 0 || child is null)
+                    continue;
 
-                    try
-                    {
-                        WalkFolder(child, entries, depth + 1);
-                    }
-                    finally
-                    {
-                        WindowsScheduledTask.ReleaseCom(child);
-                    }
-                }
-            }
-            finally
-            {
-                WindowsScheduledTask.ReleaseCom(folders);
+                WalkFolder(child, entries, depth + 1);
             }
         }
         catch (Exception ex)
@@ -140,47 +90,46 @@ public static class ScheduledTaskScanner
         }
     }
 
-    private static RawStartupEntry? ReadTask(object task)
+    private static RawStartupEntry? ReadTask(WindowsScheduledTask.IRegisteredTask task)
     {
         var path = "";
 
         try
         {
-            path = WindowsScheduledTask.GetComProperty<string>(task, "Path");
-            var enabled = WindowsScheduledTask.GetComProperty<bool>(task, "Enabled");
+            if (task.get_Path(out var rawPath) < 0 || string.IsNullOrEmpty(rawPath))
+                return null;
+            path = rawPath;
 
-            var definition = WindowsScheduledTask.GetComProperty<object>(task, "Definition");
-            if (definition is null)
+            var enabled = task.get_Enabled(out var rawEnabled) >= 0 && rawEnabled != 0;
+            if (task.get_Xml(out var xml) < 0 || string.IsNullOrWhiteSpace(xml))
                 return null;
 
-            try
-            {
-                var (hasStartupTrigger, triggers) = ReadTriggers(definition);
-                if (!hasStartupTrigger)
-                    return null;
+            var doc = XDocument.Parse(xml);
+            var root = doc.Root;
+            if (root is null)
+                return null;
 
-                var (command, imagePath) = ReadPrimaryAction(definition);
-                var canModify = WindowsScheduledTask.CanModify(path);
+            var (hasStartupTrigger, triggers) = ReadTriggers(root);
+            if (!hasStartupTrigger)
+                return null;
 
-                return new RawStartupEntry
-                {
-                    Kind = StartupItemKind.ScheduledTask,
-                    Name = path,
-                    Location = "Task Scheduler",
-                    Command = command,
-                    ImagePath = imagePath,
-                    IsEnabled = enabled,
-                    CanToggle = canModify,
-                    ReadOnlyReasonKey = canModify ? null : "StartupStatusTaskProtected",
-                    RestoreState = path,
-                    DeleteTarget = canModify ? new ScheduledTaskDeleteTarget(path) : null,
-                    TaskTriggers = triggers,
-                };
-            }
-            finally
+            var (command, imagePath) = ReadPrimaryAction(root);
+            var canModify = WindowsScheduledTask.CanModifyFromXml(xml);
+
+            return new RawStartupEntry
             {
-                WindowsScheduledTask.ReleaseCom(definition);
-            }
+                Kind = StartupItemKind.ScheduledTask,
+                Name = path,
+                Location = "Task Scheduler",
+                Command = command,
+                ImagePath = imagePath,
+                IsEnabled = enabled,
+                CanToggle = canModify,
+                ReadOnlyReasonKey = canModify ? null : "StartupStatusTaskProtected",
+                RestoreState = path,
+                DeleteTarget = canModify ? new ScheduledTaskDeleteTarget(path) : null,
+                TaskTriggers = triggers,
+            };
         }
         catch (Exception ex)
         {
@@ -215,131 +164,144 @@ public static class ScheduledTaskScanner
     }
 
     private static (bool HasStartupTrigger, List<ScheduledTaskTriggerInfo> Triggers) ReadTriggers(
-        object definition
+        XElement taskRoot
     )
     {
         var result = new List<ScheduledTaskTriggerInfo>();
         var hasStartup = false;
-        var triggers = WindowsScheduledTask.GetComProperty<object>(definition, "Triggers");
-        if (triggers is null)
+        var triggersElem = ElementLocal(taskRoot, "Triggers");
+        if (triggersElem is null)
             return (false, result);
 
-        try
+        foreach (var triggerElem in triggersElem.Elements())
         {
-            var count = WindowsScheduledTask.GetComProperty<int>(triggers, "Count");
-            for (var i = 1; i <= count; i++)
+            try
             {
-                var trigger = WindowsScheduledTask.GetComIndexed(triggers, "Item", i);
-                if (trigger is null)
-                    continue;
+                var info = ParseTriggerElement(triggerElem);
+                if (info.Kind is ScheduledTaskTriggerKind.Registration
+                    or ScheduledTaskTriggerKind.Boot
+                    or ScheduledTaskTriggerKind.Logon
+                    or ScheduledTaskTriggerKind.SessionStateChange)
+                {
+                    hasStartup = true;
+                }
 
-                try
-                {
-                    var type = WindowsScheduledTask.GetComProperty<int>(trigger, "Type");
-                    if (type is TriggerRegistration or TriggerBoot or TriggerLogon
-                        or TriggerSessionStateChange)
-                        hasStartup = true;
-
-                    result.Add(ReadTriggerInfo(trigger, type));
-                }
-                catch
-                {
-                    // One unreadable trigger must not discard the rest.
-                }
-                finally
-                {
-                    WindowsScheduledTask.ReleaseCom(trigger);
-                }
+                result.Add(info);
             }
-        }
-        catch
-        {
-            // A task whose triggers cannot be read is not treated as a startup item.
-        }
-        finally
-        {
-            WindowsScheduledTask.ReleaseCom(triggers);
+            catch
+            {
+                // One unreadable trigger must not discard the rest.
+            }
         }
 
         return (hasStartup, result);
     }
 
-    private static ScheduledTaskTriggerInfo ReadTriggerInfo(object trigger, int type)
+    private static ScheduledTaskTriggerInfo ParseTriggerElement(XElement triggerElem)
     {
-        var kind = Enum.IsDefined(typeof(ScheduledTaskTriggerKind), type)
-            ? (ScheduledTaskTriggerKind)type
-            : ScheduledTaskTriggerKind.Unknown;
+        var localName = triggerElem.Name.LocalName;
+        var kind = ScheduledTaskTriggerKind.Unknown;
+        var interval = 0;
 
-        var enabled = TryGetComProperty(trigger, "Enabled", true);
-        var startBoundary = TryGetComProperty<string?>(trigger, "StartBoundary", null);
+        switch (localName)
+        {
+            case "EventTrigger":
+                kind = ScheduledTaskTriggerKind.Event;
+                break;
+            case "TimeTrigger":
+                kind = ScheduledTaskTriggerKind.Time;
+                break;
+            case "CalendarTrigger":
+                if (ElementLocal(triggerElem, "ScheduleByDay") is { } byDay)
+                {
+                    kind = ScheduledTaskTriggerKind.Daily;
+                    interval = ParseInt(ElementValue(byDay, "DaysInterval"));
+                }
+                else if (ElementLocal(triggerElem, "ScheduleByWeek") is { } byWeek)
+                {
+                    kind = ScheduledTaskTriggerKind.Weekly;
+                    interval = ParseInt(ElementValue(byWeek, "WeeksInterval"));
+                }
+                else if (ElementLocal(triggerElem, "ScheduleByMonth") is not null)
+                {
+                    kind = ScheduledTaskTriggerKind.Monthly;
+                }
+                else if (ElementLocal(triggerElem, "ScheduleByMonthDayOfWeek") is not null)
+                {
+                    kind = ScheduledTaskTriggerKind.MonthlyDayOfWeek;
+                }
+                break;
+            case "IdleTrigger":
+                kind = ScheduledTaskTriggerKind.Idle;
+                break;
+            case "RegistrationTrigger":
+                kind = ScheduledTaskTriggerKind.Registration;
+                break;
+            case "BootTrigger":
+                kind = ScheduledTaskTriggerKind.Boot;
+                break;
+            case "LogonTrigger":
+                kind = ScheduledTaskTriggerKind.Logon;
+                break;
+            case "SessionStateChangeTrigger":
+                kind = ScheduledTaskTriggerKind.SessionStateChange;
+                break;
+        }
 
-        string? delay = null;
-        if (type is 0 or TriggerRegistration or TriggerBoot or TriggerLogon or TriggerSessionStateChange)
-            delay = TryGetComProperty<string?>(trigger, "Delay", null);
+        var enabledText = ElementValue(triggerElem, "Enabled");
+        var enabled = enabledText is null || !string.Equals(enabledText, "false", StringComparison.OrdinalIgnoreCase);
 
-        string? userId = null;
-        if (type is TriggerLogon or TriggerSessionStateChange)
-            userId = TryGetComProperty<string?>(trigger, "UserId", null);
+        var startBoundary = NormalizeOptional(ElementValue(triggerElem, "StartBoundary"));
+        var delay = kind is ScheduledTaskTriggerKind.Event
+            or ScheduledTaskTriggerKind.Registration
+            or ScheduledTaskTriggerKind.Boot
+            or ScheduledTaskTriggerKind.Logon
+            or ScheduledTaskTriggerKind.SessionStateChange
+            ? NormalizeOptional(ElementValue(triggerElem, "Delay"))
+            : null;
+
+        var userId = kind is ScheduledTaskTriggerKind.Logon or ScheduledTaskTriggerKind.SessionStateChange
+            ? NormalizeOptional(ElementValue(triggerElem, "UserId"))
+            : null;
 
         var sessionChange = ScheduledTaskSessionChange.Unknown;
-        if (type == TriggerSessionStateChange)
+        if (kind == ScheduledTaskTriggerKind.SessionStateChange)
         {
-            var rawChange = TryGetComProperty(trigger, "StateChange", 0);
-            if (Enum.IsDefined(typeof(ScheduledTaskSessionChange), rawChange))
-                sessionChange = (ScheduledTaskSessionChange)rawChange;
+            sessionChange = ParseSessionStateChange(ElementValue(triggerElem, "StateChange"));
         }
-
-        var interval = type switch
-        {
-            2 => TryGetComProperty(trigger, "DaysInterval", 0),
-            3 => TryGetComProperty(trigger, "WeeksInterval", 0),
-            _ => 0,
-        };
 
         string? repeatInterval = null;
-        var repetition = TryGetComProperty<object?>(trigger, "Repetition", null);
-        if (repetition is not null)
-        {
-            try
-            {
-                repeatInterval = TryGetComProperty<string?>(repetition, "Interval", null);
-            }
-            finally
-            {
-                WindowsScheduledTask.ReleaseCom(repetition);
-            }
-        }
+        if (ElementLocal(triggerElem, "Repetition") is { } repElem)
+            repeatInterval = NormalizeOptional(ElementValue(repElem, "Interval"));
 
         return new ScheduledTaskTriggerInfo
         {
             Kind = kind,
             Enabled = enabled,
             SessionChange = sessionChange,
-            UserId = string.IsNullOrWhiteSpace(userId) ? null : userId.Trim(),
-            DelayIso = string.IsNullOrWhiteSpace(delay) ? null : delay.Trim(),
-            StartBoundary = string.IsNullOrWhiteSpace(startBoundary) ? null : startBoundary.Trim(),
-            RepetitionIntervalIso = string.IsNullOrWhiteSpace(repeatInterval) ? null : repeatInterval.Trim(),
+            UserId = userId,
+            DelayIso = delay,
+            StartBoundary = startBoundary,
+            RepetitionIntervalIso = repeatInterval,
             Interval = interval,
         };
     }
 
-    private static T TryGetComProperty<T>(object target, string propertyName, T defaultValue)
+    private static ScheduledTaskSessionChange ParseSessionStateChange(string? value)
     {
-        try
+        if (string.IsNullOrWhiteSpace(value))
+            return ScheduledTaskSessionChange.Unknown;
+
+        return value.Trim() switch
         {
-            var value = WindowsScheduledTask.GetComProperty<object?>(target, propertyName);
-            if (value is T typed)
-                return typed;
-            if (value is not null && typeof(T) == typeof(int))
-                return (T)(object)Convert.ToInt32(value);
-            if (value is not null && typeof(T) == typeof(bool))
-                return (T)(object)Convert.ToBoolean(value);
-            return defaultValue;
-        }
-        catch
-        {
-            return defaultValue;
-        }
+            "ConsoleConnect" => ScheduledTaskSessionChange.ConsoleConnect,
+            "ConsoleDisconnect" => ScheduledTaskSessionChange.ConsoleDisconnect,
+            "RemoteConnect" => ScheduledTaskSessionChange.RemoteConnect,
+            "RemoteDisconnect" => ScheduledTaskSessionChange.RemoteDisconnect,
+            "SessionLock" => ScheduledTaskSessionChange.SessionLock,
+            "SessionUnlock" => ScheduledTaskSessionChange.SessionUnlock,
+            _ => ScheduledTaskSessionChange.Unknown,
+        };
     }
 
     /// <summary>
@@ -351,88 +313,88 @@ public static class ScheduledTaskScanner
     ///         id to its server gives them a real publisher.
     ///     </para>
     /// </summary>
-    private static (string Command, string ImagePath) ReadPrimaryAction(object definition)
+    private static (string Command, string ImagePath) ReadPrimaryAction(XElement taskRoot)
     {
-        var actions = WindowsScheduledTask.GetComProperty<object>(definition, "Actions");
-        if (actions is null)
+        var actionsElem = ElementLocal(taskRoot, "Actions");
+        if (actionsElem is null)
             return ("", "");
 
-        try
+        var actions = actionsElem.Elements().ToList();
+
+        // An executable action is the more informative one, so prefer it over a handler.
+        for (var pass = 0; pass < 2; pass++)
         {
-            var count = WindowsScheduledTask.GetComProperty<int>(actions, "Count");
+            var wantedName = pass == 0 ? "Exec" : "ComHandler";
 
-            // An executable action is the more informative one, so prefer it over a handler.
-            for (var pass = 0; pass < 2; pass++)
+            foreach (var action in actions)
             {
-                var wanted = pass == 0 ? ActionExec : ActionComHandler;
+                if (!string.Equals(action.Name.LocalName, wantedName, StringComparison.Ordinal))
+                    continue;
 
-                for (var i = 1; i <= count; i++)
+                try
                 {
-                    var action = WindowsScheduledTask.GetComIndexed(actions, "Item", i);
-                    if (action is null)
+                    if (pass == 0)
+                    {
+                        var path = ElementValue(action, "Command") ?? "";
+                        var arguments = ElementValue(action, "Arguments") ?? "";
+                        if (path.Length == 0)
+                            continue;
+
+                        var command = arguments.Length > 0 ? $"\"{path}\" {arguments}" : path;
+
+                        // Run the whole command through the shared extractor rather than trusting
+                        // the action's Command: a task that launches through cmd would otherwise be
+                        // recorded as cmd, and every such task would share one identity.
+                        var image = StartupIdentity.ExtractImagePath(command);
+                        if (image.Length == 0)
+                            image = path;
+
+                        // A task can name its program relative to its own working directory.
+                        var workingDirectory = ElementValue(action, "WorkingDirectory") ?? "";
+                        image = ResolveAgainstWorkingDirectory(image, workingDirectory);
+
+                        return (command, image);
+                    }
+
+                    var classId = ElementValue(action, "ClassId");
+                    var server = ComServerRegistry.ResolveServer(classId);
+                    if (string.IsNullOrEmpty(server))
                         continue;
 
-                    try
-                    {
-                        if (WindowsScheduledTask.GetComProperty<int>(action, "Type") != wanted)
-                            continue;
-
-                        if (wanted == ActionExec)
-                        {
-                            var path = WindowsScheduledTask.GetComProperty<string>(action, "Path") ?? "";
-                            var arguments =
-                                WindowsScheduledTask.GetComProperty<string>(action, "Arguments") ?? "";
-                            if (path.Length == 0)
-                                continue;
-
-                            var command = arguments.Length > 0 ? $"\"{path}\" {arguments}" : path;
-
-                            // Run the whole command through the shared extractor rather than trusting
-                            // the action's Path: a task that launches through cmd would otherwise be
-                            // recorded as cmd, and every such task would share one identity.
-                            var image = StartupIdentity.ExtractImagePath(command);
-                            if (image.Length == 0)
-                                image = path;
-
-                            // A task can name its program relative to its own working directory.
-                            var workingDirectory =
-                                WindowsScheduledTask.GetComProperty<string>(action, "WorkingDirectory") ?? "";
-                            image = ResolveAgainstWorkingDirectory(image, workingDirectory);
-
-                            return (command, image);
-                        }
-
-                        var classId = WindowsScheduledTask.GetComProperty<string>(action, "ClassId");
-                        var server = ComServerRegistry.ResolveServer(classId);
-                        if (string.IsNullOrEmpty(server))
-                            continue;
-
-                        var name = ComServerRegistry.ResolveName(classId);
-                        var label = string.IsNullOrWhiteSpace(name)
-                            ? ComServerRegistry.Normalize(classId)
-                            : $"{name} {ComServerRegistry.Normalize(classId)}";
-                        return ($"COM: {label}", server);
-                    }
-                    catch
-                    {
-                        // A single unreadable action must not lose the rest.
-                    }
-                    finally
-                    {
-                        WindowsScheduledTask.ReleaseCom(action);
-                    }
+                    var name = ComServerRegistry.ResolveName(classId);
+                    var label = string.IsNullOrWhiteSpace(name)
+                        ? ComServerRegistry.Normalize(classId)
+                        : $"{name} {ComServerRegistry.Normalize(classId)}";
+                    return ($"COM: {label}", server);
+                }
+                catch
+                {
+                    // A single unreadable action must not lose the rest.
                 }
             }
-        }
-        catch
-        {
-            // E-mail and message actions have no file behind them; the row stays unattributed.
-        }
-        finally
-        {
-            WindowsScheduledTask.ReleaseCom(actions);
         }
 
         return ("", "");
     }
+
+    private static XElement? ElementLocal(XElement parent, string localName)
+    {
+        foreach (var child in parent.Elements())
+        {
+            if (string.Equals(child.Name.LocalName, localName, StringComparison.Ordinal))
+                return child;
+        }
+        return null;
+    }
+
+    private static string? ElementValue(XElement parent, string localName) =>
+        ElementLocal(parent, localName)?.Value;
+
+    private static string? NormalizeOptional(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    private static int ParseInt(string? value) =>
+        int.TryParse(value?.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed)
+            ? parsed
+            : 0;
 }

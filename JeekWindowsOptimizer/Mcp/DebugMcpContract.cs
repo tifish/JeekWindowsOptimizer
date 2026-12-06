@@ -3,50 +3,19 @@ using System.Text.Json.Nodes;
 namespace JeekWindowsOptimizer.Mcp;
 
 /// <summary>
-/// The debug surface's tool contract. Every tool the host serves must appear
+/// The unified AOT-safe MCP tool contract. Every tool the host serves must appear
 /// here — a tool missing from this list is invisible to clients.
 /// </summary>
 public static class DebugMcpContract
 {
-    public const string PathHelp =
-        "Paths start from a root: App (the Application), Desktop (the desktop lifetime), "
-        + "MainWindow, or MainVm (MainWindow.DataContext). Segments: '.Member' reads a property or field "
-        + "(non-public included), '[0]' indexes a list, '[\"key\"]' indexes a dictionary, and "
-        + "'#Name' finds a named control in the visual tree below the current object. "
-        + "Examples: MainVm.Groups[0].Items[0].IsOptimized, MainWindow.#SearchTextBox.Text";
-
     public static JsonArray BuildToolList() => new(
         Tool("describe",
-            "Overview of the running app: instance, windows, roots, path syntax, and log file. Start here.",
+            "Overview of the running app: instance, windows, paths, and log file. Start here.",
             new()),
-        Tool("get_value", "Read a value from the app's object graph. " + PathHelp,
+        Tool("visual_tree", "Dump the visual tree below the main window or a named control ('#Name').",
             new()
             {
-                ["path"] = Prop("string", "Object path to read."),
-                ["depth"] = Prop("integer", "Nested expansion depth, 0-5 (default 1)."),
-            }, ["path"]),
-        Tool("set_value", "Write a property, field, or list element on the UI thread. " + PathHelp,
-            new()
-            {
-                ["path"] = Prop("string", "Object path to write."),
-                ["value"] = new JsonObject
-                {
-                    ["description"] = "New JSON value; {$path: ...} passes a live object.",
-                },
-            }, ["path", "value"]),
-        Tool("invoke", "Execute an ICommand or call a method on the UI thread. " + PathHelp,
-            new()
-            {
-                ["path"] = Prop("string", "Object path ending with a command or method."),
-                ["args"] = new JsonObject { ["type"] = "array", ["description"] = "JSON arguments." },
-                ["depth"] = Prop("integer", "Return expansion depth, 0-5 (default 1)."),
-            }, ["path"]),
-        Tool("list_members", "List properties, fields, and methods at a path. " + PathHelp,
-            new() { ["path"] = Prop("string", "Object path to inspect.") }, ["path"]),
-        Tool("visual_tree", "Dump the visual tree below a visual.",
-            new()
-            {
-                ["path"] = Prop("string", "Starting Visual path (default MainWindow)."),
+                ["path"] = Prop("string", "Starting Visual ('MainWindow' or '#ControlName'; default 'MainWindow')."),
                 ["max_depth"] = Prop("integer", "Maximum depth (default 12)."),
             }),
         Tool("screenshot", "Render the main window to PNG.", new()),
@@ -296,7 +265,7 @@ public static class DebugMcpContract
     {
         var schema = new JsonObject { ["type"] = "object", ["properties"] = properties };
         if (required is { Length: > 0 })
-            schema["required"] = new JsonArray([.. required.Select(JsonNode (r) => r)]);
+            schema["required"] = new JsonArray(required.Select(r => (JsonNode)JsonValue.Create(r)!).ToArray());
         return new JsonObject { ["name"] = name, ["description"] = description, ["inputSchema"] = schema };
     }
 
