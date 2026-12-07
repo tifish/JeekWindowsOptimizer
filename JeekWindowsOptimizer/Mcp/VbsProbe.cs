@@ -195,7 +195,18 @@ internal static class VbsProbe
                         failures
                     );
 
-                    // Optimize -> all 5 registry values = 0 and BCD = Off.
+                    // Pre-seed HVCI = 1 (unoptimized in DisableKernelMemoryIntegrityProtection)
+                    // to verify DisableVbs neither depends on nor alters HVCI.
+                    using (var hvciKey = hkcu.CreateSubKey($@"{probePath}\{VirtualizationBasedSecurity.HvciKeyPath}"))
+                    {
+                        hvciKey.SetValue(
+                            VirtualizationBasedSecurity.HvciEnabledValueName,
+                            1,
+                            RegistryValueKind.DWord
+                        );
+                    }
+
+                    // Optimize -> 4 VBS/LSA registry values = 0, BCD = Off, HVCI stays 1.
                     Check(
                         VirtualizationBasedSecurity.SetDisabled(
                             true,
@@ -219,8 +230,8 @@ internal static class VbsProbe
                             && afterOptimize.PolicyVbsEnabled == 0
                             && afterOptimize.ControlLsaCfgFlags == 0
                             && afterOptimize.PolicyLsaCfgFlags == 0
-                            && afterOptimize.HvciEnabled == 0,
-                        "synthetic state should be fully disabled after SetDisabled(true)",
+                            && afterOptimize.HvciEnabled == 1,
+                        "synthetic state should be disabled after SetDisabled(true) while preserving HVCI=1",
                         failures
                     );
 
@@ -248,7 +259,7 @@ internal static class VbsProbe
                     );
                     mockBcdQueryOk = true;
 
-                    // Revert -> BCD = Auto, 4 DeviceGuard/LSA values removed, HVCI preserved.
+                    // Revert -> BCD = Auto, 4 DeviceGuard/LSA values removed, HVCI still preserved as 1.
                     Check(
                         VirtualizationBasedSecurity.SetDisabled(
                             false,
@@ -272,13 +283,51 @@ internal static class VbsProbe
                             && afterRevert.PolicyVbsEnabled is null
                             && afterRevert.ControlLsaCfgFlags is null
                             && afterRevert.PolicyLsaCfgFlags is null
-                            && afterRevert.HvciEnabled == 0,
-                        "SetDisabled(false) should restore BCD=Auto, remove VBS/LSA keys, and preserve HVCI",
+                            && afterRevert.HvciEnabled == 1,
+                        "SetDisabled(false) should restore BCD=Auto, remove VBS/LSA keys, and preserve HVCI=1",
+                        failures
+                    );
+
+                    // Also verify HVCI=0 (optimized in DisableKernelMemoryIntegrityProtection) stays 0 across optimize + revert.
+                    using (var hvciKey = hkcu.CreateSubKey($@"{probePath}\{VirtualizationBasedSecurity.HvciKeyPath}"))
+                    {
+                        hvciKey.SetValue(
+                            VirtualizationBasedSecurity.HvciEnabledValueName,
+                            0,
+                            RegistryValueKind.DWord
+                        );
+                    }
+                    Check(
+                        VirtualizationBasedSecurity.SetDisabled(
+                            true,
+                            RegistryHive.CurrentUser,
+                            probePath,
+                            MockQuery,
+                            MockSet
+                        )
+                            && VirtualizationBasedSecurity.GetStatus(
+                                RegistryHive.CurrentUser,
+                                probePath,
+                                MockQuery
+                            ).HvciEnabled == 0
+                            && VirtualizationBasedSecurity.SetDisabled(
+                                false,
+                                RegistryHive.CurrentUser,
+                                probePath,
+                                MockQuery,
+                                MockSet
+                            )
+                            && VirtualizationBasedSecurity.GetStatus(
+                                RegistryHive.CurrentUser,
+                                probePath,
+                                MockQuery
+                            ).HvciEnabled == 0,
+                        "SetDisabled(true/false) must preserve HVCI=0 when DisableKernelMemoryIntegrityProtection is optimized",
                         failures
                     );
 
                     sb.AppendLine(
-                        "synthetic_vbs_probe: checked BCD parsing, BCD failure guard, optimize, partial checks, and revert."
+                        "synthetic_vbs_probe: checked BCD parsing, BCD failure guard, optimize, partial checks, revert, and HVCI preservation (both 1 and 0)."
                     );
                 }
                 finally

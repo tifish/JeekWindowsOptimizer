@@ -22,16 +22,17 @@ public readonly record struct VirtualizationBasedSecurityStatus(
         && ControlVbsEnabled == 0
         && PolicyVbsEnabled == 0
         && ControlLsaCfgFlags == 0
-        && PolicyLsaCfgFlags == 0
-        && HvciEnabled == 0;
+        && PolicyLsaCfgFlags == 0;
 }
 
 /// <summary>
 /// Inspects and toggles Windows Virtualization-Based Security (VBS), Credential Guard,
-/// HVCI, and the boot-time Windows hypervisor (<c>bcdedit hypervisorlaunchtype</c>).
+/// and the boot-time Windows hypervisor (<c>bcdedit hypervisorlaunchtype</c>).
 /// Disabling these keeps the host OS bare-metal while still allowing hardware
 /// virtualization (AMD SVM / Intel VT-x) in BIOS for Type-2 hypervisors like VMware
-/// or VirtualBox.
+/// or VirtualBox. Memory Integrity (HVCI) is reported for diagnostics only and is
+/// left untouched so <c>DisableKernelMemoryIntegrityProtection</c> retains full
+/// ownership of its own setting across optimize and revert.
 /// </summary>
 public static class VirtualizationBasedSecurity
 {
@@ -111,7 +112,6 @@ public static class VirtualizationBasedSecurity
             WriteDword(baseKey, CombinePath(keyPrefix, PolicyDeviceGuardKeyPath), EnableVbsValueName, 0);
             WriteDword(baseKey, CombinePath(keyPrefix, ControlLsaKeyPath), LsaCfgFlagsValueName, 0);
             WriteDword(baseKey, CombinePath(keyPrefix, PolicyDeviceGuardKeyPath), LsaCfgFlagsValueName, 0);
-            WriteDword(baseKey, CombinePath(keyPrefix, HvciKeyPath), HvciEnabledValueName, 0);
         }
         else
         {
@@ -119,7 +119,6 @@ public static class VirtualizationBasedSecurity
             DeleteValue(baseKey, CombinePath(keyPrefix, PolicyDeviceGuardKeyPath), EnableVbsValueName);
             DeleteValue(baseKey, CombinePath(keyPrefix, ControlLsaKeyPath), LsaCfgFlagsValueName);
             DeleteValue(baseKey, CombinePath(keyPrefix, PolicyDeviceGuardKeyPath), LsaCfgFlagsValueName);
-            // Leave HvciKeyPath\Enabled untouched so DisableKernelMemoryIntegrityProtection keeps its own state.
         }
 
         var status = GetStatus(hive, keyPrefix, bcdQuery);
