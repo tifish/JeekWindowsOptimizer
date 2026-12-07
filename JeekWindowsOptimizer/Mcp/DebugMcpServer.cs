@@ -104,6 +104,16 @@ internal static class DebugMcpServer
             var task = await OnUiAsync(() => HardwarePowerProbe.RunProbeAsync(RequireMainVm(), includeLive));
             return ToolText(await task);
         });
+        host.AddTool("vbs_status", async _ =>
+        {
+            var task = await OnUiAsync(() => VbsProbe.DescribeStatusAsync(RequireMainVm()));
+            return ToolText(await task);
+        });
+        host.AddTool("vbs_probe", async _ =>
+        {
+            var task = await OnUiAsync(() => VbsProbe.RunProbeAsync(RequireMainVm()));
+            return ToolText(await task);
+        });
         host.AddTool("service_probe", ServiceProbeAsync);
         host.AddTool("service_delete", ServiceDeleteAsync);
         host.AddTool("driver_remove_probe", DriverRemoveProbeAsync);

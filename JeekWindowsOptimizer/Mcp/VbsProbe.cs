@@ -1,0 +1,326 @@
+using System.Text;
+using Microsoft.Win32;
+
+namespace JeekWindowsOptimizer.Mcp;
+
+internal static class VbsProbe
+{
+    private const string SyntheticProbeKeyPrefix =
+        @"Software\JeekWindowsOptimizer\DebugProbe\Vbs";
+
+    public static async Task<string> DescribeStatusAsync(MainViewModel vm)
+    {
+        var status = await OptimizationExecutionScheduler.RunAsync(
+            OptimizationExecutionAffinity.Background,
+            VirtualizationBasedSecurity.GetStatus
+        );
+
+        var sb = new StringBuilder();
+        sb.AppendLine($"bcdQuerySucceeded={status.BcdQuerySucceeded}");
+        sb.AppendLine($"hypervisorLaunchType={status.HypervisorLaunchType ?? "unset"}");
+        sb.AppendLine($"isHypervisorLaunchOff={status.IsHypervisorLaunchOff}");
+        sb.AppendLine($"controlVbsEnabled={FormatNullableInt(status.ControlVbsEnabled)}");
+        sb.AppendLine($"policyVbsEnabled={FormatNullableInt(status.PolicyVbsEnabled)}");
+        sb.AppendLine($"controlLsaCfgFlags={FormatNullableInt(status.ControlLsaCfgFlags)}");
+        sb.AppendLine($"policyLsaCfgFlags={FormatNullableInt(status.PolicyLsaCfgFlags)}");
+        sb.AppendLine($"hvciEnabled={FormatNullableInt(status.HvciEnabled)}");
+        sb.AppendLine($"isDisabled={status.IsDisabled}");
+
+        var found = FindDisableVbsItem(vm);
+        if (found is { } entry)
+        {
+            sb.AppendLine(
+                $"item=[{entry.Category}] {entry.Item.GroupNameKey}/{entry.Item.NameKey}: "
+                    + $"optimized={entry.Item.IsOptimized} checked={entry.Item.IsChecked} "
+                    + $"shouldReboot={entry.Item.ShouldReboot} path={entry.Path}"
+            );
+            sb.AppendLine($"itemName={entry.Item.Name}");
+        }
+        else
+        {
+            sb.AppendLine("item=missing");
+        }
+
+        return sb.ToString();
+    }
+
+    public static async Task<string> RunProbeAsync(MainViewModel vm)
+    {
+        var sb = new StringBuilder();
+        var failures = new List<string>();
+
+        var liveStatus = await OptimizationExecutionScheduler.RunAsync(
+            OptimizationExecutionAffinity.Background,
+            VirtualizationBasedSecurity.GetStatus
+        );
+
+        var found = FindDisableVbsItem(vm);
+        Check(found is not null, "DisableVbsItem is not registered in MainViewModel", failures);
+        if (found is { } entry)
+        {
+            Check(
+                entry.Category == "Personal"
+                    && entry.Item.Category == OptimizationItemCategory.Personal,
+                $"DisableVbsItem should be in Personal category, got {entry.Category}/{entry.Item.Category}",
+                failures
+            );
+            Check(
+                entry.Item.GroupNameKey == "Kernel",
+                $"DisableVbsItem should be in Kernel group, got {entry.Item.GroupNameKey}",
+                failures
+            );
+            Check(entry.Item.ShouldReboot, "DisableVbsItem should set ShouldReboot=true", failures);
+            Check(
+                !string.IsNullOrWhiteSpace(entry.Item.Name)
+                    && entry.Item.Name != entry.Item.NameKey,
+                $"DisableVbsItem Name localization missing: {entry.Item.Name}",
+                failures
+            );
+            Check(
+                !string.IsNullOrWhiteSpace(entry.Item.Description)
+                    && entry.Item.Description != entry.Item.DescriptionKey,
+                $"DisableVbsItem Description localization missing: {entry.Item.Description}",
+                failures
+            );
+            Check(
+                entry.Item.IsOptimized == liveStatus.IsDisabled,
+                $"DisableVbsItem.IsOptimized ({entry.Item.IsOptimized}) != live status ({liveStatus.IsDisabled})",
+                failures
+            );
+            sb.AppendLine(
+                $"live_registration: [{entry.Category}] {entry.Item.GroupNameKey}/{entry.Item.NameKey} optimized={entry.Item.IsOptimized} liveDisabled={liveStatus.IsDisabled}"
+            );
+        }
+
+        await RunSyntheticProbeAsync(sb, failures);
+
+        sb.AppendLine();
+        sb.AppendLine(
+            failures.Count == 0
+                ? "RESULT: PASS"
+                : $"RESULT: FAIL ({failures.Count} failure(s): {string.Join("; ", failures)})"
+        );
+        return sb.ToString();
+    }
+
+    private static Task RunSyntheticProbeAsync(StringBuilder sb, List<string> failures)
+    {
+        return OptimizationExecutionScheduler.RunAsync(
+            OptimizationExecutionAffinity.ExclusiveBackground,
+            () =>
+            {
+                // 1. BCD parser checks.
+                Check(
+                    VirtualizationBasedSecurity.ParseHypervisorLaunchType("") is null,
+                    "empty bcd output should parse as null",
+                    failures
+                );
+                Check(
+                    VirtualizationBasedSecurity.ParseHypervisorLaunchType(
+                        "Windows 启动加载器\r\n-------------------\r\nidentifier              {current}\r\nnx                      OptIn\r\n"
+                    ) is null,
+                    "bcd output without hypervisorlaunchtype should parse as null",
+                    failures
+                );
+                Check(
+                    string.Equals(
+                        VirtualizationBasedSecurity.ParseHypervisorLaunchType(
+                            "Windows 启动加载器\r\nidentifier              {current}\r\nhypervisorlaunchtype    Off\r\n"
+                        ),
+                        "Off",
+                        StringComparison.Ordinal
+                    ),
+                    "bcd output with hypervisorlaunchtype Off should parse as Off",
+                    failures
+                );
+                Check(
+                    string.Equals(
+                        VirtualizationBasedSecurity.ParseHypervisorLaunchType(
+                            "  HYPERVISORLAUNCHTYPE\tAuto  \n"
+                        ),
+                        "Auto",
+                        StringComparison.Ordinal
+                    ),
+                    "bcd parser should handle mixed case and tabs",
+                    failures
+                );
+
+                // 2. Isolated HKCU + mock BCD apply / partial / failure / revert checks.
+                var probePath = $@"{SyntheticProbeKeyPrefix}\{Guid.NewGuid():N}";
+                using var hkcu = RegistryKey.OpenBaseKey(
+                    RegistryHive.CurrentUser,
+                    RegistryView.Registry64
+                );
+
+                try
+                {
+                    string? mockBcdValue = null;
+                    var mockBcdQueryOk = true;
+                    (bool, string?) MockQuery() => (mockBcdQueryOk, mockBcdValue);
+                    bool MockSet(bool off)
+                    {
+                        mockBcdValue = off ? "Off" : "Auto";
+                        return true;
+                    }
+
+                    // Initial empty state -> not disabled.
+                    var initial = VirtualizationBasedSecurity.GetStatus(
+                        RegistryHive.CurrentUser,
+                        probePath,
+                        MockQuery
+                    );
+                    Check(!initial.IsDisabled, "empty synthetic state should not be disabled", failures);
+
+                    // BCD write failure must abort before writing registry keys.
+                    var failResult = VirtualizationBasedSecurity.SetDisabled(
+                        true,
+                        RegistryHive.CurrentUser,
+                        probePath,
+                        MockQuery,
+                        _ => false
+                    );
+                    Check(!failResult, "SetDisabled(true) must return false when bcdedit fails", failures);
+                    var afterFail = VirtualizationBasedSecurity.GetStatus(
+                        RegistryHive.CurrentUser,
+                        probePath,
+                        MockQuery
+                    );
+                    Check(
+                        afterFail.ControlVbsEnabled is null
+                            && afterFail.PolicyVbsEnabled is null
+                            && afterFail.ControlLsaCfgFlags is null
+                            && afterFail.PolicyLsaCfgFlags is null
+                            && afterFail.HvciEnabled is null,
+                        "failed bcdedit must not partially write registry values",
+                        failures
+                    );
+
+                    // Optimize -> all 5 registry values = 0 and BCD = Off.
+                    Check(
+                        VirtualizationBasedSecurity.SetDisabled(
+                            true,
+                            RegistryHive.CurrentUser,
+                            probePath,
+                            MockQuery,
+                            MockSet
+                        ),
+                        "SetDisabled(true) returned false on synthetic fixture",
+                        failures
+                    );
+                    var afterOptimize = VirtualizationBasedSecurity.GetStatus(
+                        RegistryHive.CurrentUser,
+                        probePath,
+                        MockQuery
+                    );
+                    Check(
+                        afterOptimize.IsDisabled
+                            && afterOptimize.HypervisorLaunchType == "Off"
+                            && afterOptimize.ControlVbsEnabled == 0
+                            && afterOptimize.PolicyVbsEnabled == 0
+                            && afterOptimize.ControlLsaCfgFlags == 0
+                            && afterOptimize.PolicyLsaCfgFlags == 0
+                            && afterOptimize.HvciEnabled == 0,
+                        "synthetic state should be fully disabled after SetDisabled(true)",
+                        failures
+                    );
+
+                    // Partial check: if BCD is Auto or query fails, IsDisabled must be false.
+                    mockBcdValue = "Auto";
+                    Check(
+                        !VirtualizationBasedSecurity.GetStatus(
+                            RegistryHive.CurrentUser,
+                            probePath,
+                            MockQuery
+                        ).IsDisabled,
+                        "IsDisabled must be false when hypervisorlaunchtype is Auto",
+                        failures
+                    );
+                    mockBcdValue = "Off";
+                    mockBcdQueryOk = false;
+                    Check(
+                        !VirtualizationBasedSecurity.GetStatus(
+                            RegistryHive.CurrentUser,
+                            probePath,
+                            MockQuery
+                        ).IsDisabled,
+                        "IsDisabled must be false when BCD query fails",
+                        failures
+                    );
+                    mockBcdQueryOk = true;
+
+                    // Revert -> BCD = Auto, 4 DeviceGuard/LSA values removed, HVCI preserved.
+                    Check(
+                        VirtualizationBasedSecurity.SetDisabled(
+                            false,
+                            RegistryHive.CurrentUser,
+                            probePath,
+                            MockQuery,
+                            MockSet
+                        ),
+                        "SetDisabled(false) returned false on synthetic fixture",
+                        failures
+                    );
+                    var afterRevert = VirtualizationBasedSecurity.GetStatus(
+                        RegistryHive.CurrentUser,
+                        probePath,
+                        MockQuery
+                    );
+                    Check(
+                        !afterRevert.IsDisabled
+                            && afterRevert.HypervisorLaunchType == "Auto"
+                            && afterRevert.ControlVbsEnabled is null
+                            && afterRevert.PolicyVbsEnabled is null
+                            && afterRevert.ControlLsaCfgFlags is null
+                            && afterRevert.PolicyLsaCfgFlags is null
+                            && afterRevert.HvciEnabled == 0,
+                        "SetDisabled(false) should restore BCD=Auto, remove VBS/LSA keys, and preserve HVCI",
+                        failures
+                    );
+
+                    sb.AppendLine(
+                        "synthetic_vbs_probe: checked BCD parsing, BCD failure guard, optimize, partial checks, and revert."
+                    );
+                }
+                finally
+                {
+                    hkcu.DeleteSubKeyTree(probePath, throwOnMissingSubKey: false);
+                }
+            }
+        );
+    }
+
+    private static (string Category, DisableVbsItem Item, string Path)? FindDisableVbsItem(
+        MainViewModel vm
+    )
+    {
+        var categories = new (string Name, string CollectionProp, List<OptimizationGroup> Groups)[]
+        {
+            ("Optimizing", "OptimizingGroups", vm.OptimizingGroups),
+            ("Antivirus", "AntivirusGroups", vm.AntivirusGroups),
+            ("Personal", "PersonalGroups", vm.PersonalGroups),
+        };
+
+        foreach (var (category, prop, groups) in categories)
+        {
+            for (var gi = 0; gi < groups.Count; gi++)
+            {
+                var group = groups[gi];
+                for (var ii = 0; ii < group.Items.Count; ii++)
+                {
+                    if (group.Items[ii] is DisableVbsItem item)
+                        return (category, item, $"MainVm.{prop}[{gi}].Items[{ii}]");
+                }
+            }
+        }
+
+        return null;
+    }
+
+    private static string FormatNullableInt(int? value) => value?.ToString() ?? "unset";
+
+    private static void Check(bool condition, string message, List<string> failures)
+    {
+        if (!condition)
+            failures.Add(message);
+    }
+}

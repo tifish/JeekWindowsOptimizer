@@ -69,6 +69,12 @@ public static class DebugMcpContract
             {
                 ["include_live_power_plan_toggle"] = Prop("boolean", "Also toggle live power-plan items on the active scheme and restore exact original AC values (default false)."),
             }),
+        Tool("vbs_status",
+            "Read live Virtualization-Based Security (VBS), Credential Guard, HVCI, and BCD hypervisorlaunchtype state together with the DisableVbsItem state.",
+            new()),
+        Tool("vbs_probe",
+            "Run isolated regression checks for DisableVbsItem registration, BCD hypervisorlaunchtype parsing, and HKCU/mock-BCD optimize/revert behavior without modifying real VBS or BCD settings.",
+            new()),
         Tool("service_probe",
             "Report whether a Windows service exists and its start mode.",
             new() { ["name"] = Prop("string", "Service name.") }, ["name"]),
