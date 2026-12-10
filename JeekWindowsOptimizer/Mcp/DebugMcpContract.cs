@@ -261,6 +261,15 @@ public static class DebugMcpContract
                 },
                 ["timeout_seconds"] = Prop("integer", "Max seconds to wait (default 1800)."),
             }),
+        Tool("user_folder_redirect_probe",
+            "Redirect a throwaway per-user known folder (registered under a random id, removed afterwards; the user's own folders are never touched) "
+                + "through the same code the user-folder move uses: the shell redirect, the manual copy fallback after a shell failure, a locked file "
+                + "(both paths fail, source and path stay intact, error carries the HRESULT and file name), and cancellation.",
+            new()
+            {
+                ["scenario"] = Prop("string", "all | shell | fallback | locked | cancel (default all)."),
+                ["target_root"] = Prop("string", "NTFS folder to create the targets in, e.g. D:\\Temp (default: the temp folder)."),
+            }),
         Tool("storage_move_probe",
             "Exercise configuration move conflict dialogs, cancellation, and file preservation in temporary folders.", new()),
         Tool("auto_update_probe",

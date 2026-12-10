@@ -35,6 +35,8 @@
 - `KF_REDIRECT_FLAGS` 中 `USER_EXCLUSIVE` 是 0x1、`CHECK_ONLY` 是 0x10、`WITH_UI` 是 0x20，写错就会把“试运行”变成真实迁移。
 - 不能加 `EXCLUDE_ALL_KNOWN_SUBFOLDERS`：Windows 11 上音乐 / 图片等各有一个解析到同一目录的 `Local*` 已知文件夹，排除它会让整个调用失败。
 - 没有可靠的试运行；用 `ValidateRedirectTarget` 做本地校验。
+- 失败文本可能只有 “Unexpected error from PerformRedirection”（中文系统为 “PerformRedirection 发生意外错误”），真正原因只在 HRESULT 里，所以错误信息总是带上 `(0x........)`。
+- 系统调用失败且文件夹仍指向原位置时，`UserFolderRelocationItem` 改用 `KnownFolderManualMove` 重做：自己复制（跳过重解析点，保留 desktop.ini 与文件夹的只读/隐藏/系统属性，目标里大小与时间相同的文件视为上次已复制）→ `SHSetKnownFolderPath` 切换路径（`Local*` 双胞胎仍指向原位置时一起切换）→ 尽力删除源文件。切换前出错或取消，只回滚本次新建的文件；整个迁移失败且目标目录是本次新建时，再删掉目标里与源文件大小、时间一致的副本（系统调用失败前已复制的部分）。Debug MCP 的 `user_folder_redirect_probe` 用临时注册的已知文件夹验证系统路径、回退路径、文件被占用和取消。
 - 调用不报告进度，也不弹复制对话框。别再尝试用 `IFileOperation` 去拿系统自带的复制窗口：同样的调用在独立进程里能正常弹出 `OperationStatusWindow`，但在本进程的工作线程里，一旦 shell 需要显示 UI 就会永久卡死（没有消息泵），只有在对话框出现前就完成的小操作才会成功。
 - 迁移进度：迁移行卡片与顶部工具栏均展示进度条。用户目录按目标盘剩余空间推算（每秒一次 `DriveInfo.AvailableFreeSpace`，复制阶段显示 0%–95% 确定进度条和已复制字节数；复制完成后删除源文件阶段切回不定长滚动条并提示“正在清理源文件…”——源盘要等删除提交后才反映出空间，不要改回遍历目录测量大小）；Docker 虚拟磁盘在 1 MiB 流式复制（0%–60%）与分块 SHA256 校验（60%–98%）阶段上报精确百分比；WSL 2 发行版在 `wsl --manage --move` 期间每 500 ms 读取目标目录已写入体积估算 0%–95% 进度（无法读取时保持滚动条）；页面文件显示不定长滚动条。
 
@@ -42,7 +44,7 @@
 
 - 新增清理项：继承 `DiskSpaceCleanupItem`，实现 `ScanCore` / `CleanCore`，在 `DiskSpaceItemManager.CreateItems()` 注册，并在 `Languages.tab` 增加 `*Name` / `*Description`。
 - 新增迁移项：继承 `DiskSpaceRelocationItem`，实现 `RefreshCoreAsync` / `GetTargetPath` / `MoveCoreAsync`。
-- 调试：Debug MCP 提供 `disk_space_items`、`disk_space_scan`、`disk_space_clean`、`disk_space_enqueue`、`disk_space_relocation_check`、`disk_space_relocate`、`disk_space_restore_default`、`disk_space_move_checked`，以及只跑隔离样本的 `disk_space_cleanup_probe`、`group_navigation_probe`、`virtual_disk_migration_probe`、`wsl_native_migration_probe`。会真实改动系统的接口只在 Debug 面向开发者暴露。
+- 调试：Debug MCP 提供 `disk_space_items`、`disk_space_scan`、`disk_space_clean`、`disk_space_enqueue`、`disk_space_relocation_check`、`disk_space_relocate`、`disk_space_restore_default`、`disk_space_move_checked`，以及只跑隔离样本的 `disk_space_cleanup_probe`、`user_folder_redirect_probe`、`group_navigation_probe`、`virtual_disk_migration_probe`、`wsl_native_migration_probe`。会真实改动系统的接口只在 Debug 面向开发者暴露。
 
 扫描状态与清理 / 迁移的忙碌状态独立：逐项更新汇总，已完成扫描的项目可以立即操作，无需等待耗时项。扫描期间禁止重复全量扫描，清理只包含已完成扫描且不忙碌的项目；汇总会提示仍在扫描。Debug MCP 的 `disk_space_items` 同时返回扫描状态与命令可用性。
 

@@ -89,26 +89,36 @@ public class UserFolderRelocationItem(
         CancellationToken cancellationToken
     )
     {
-        return RedirectToAsync(GetTargetPath(drive));
+        return RedirectToAsync(GetTargetPath(drive), cancellationToken);
     }
 
     protected override async Task<(bool Succeeded, string? Error)> RestoreDefaultCoreAsync(
         CancellationToken cancellationToken
     )
     {
-        var result = await RedirectToAsync(DefaultLocation);
+        var result = await RedirectToAsync(DefaultLocation, cancellationToken);
         if (result.Succeeded)
             KnownFolders.ClearLocalTwinOverride(FolderId);
         return result;
     }
 
+    /// <summary>Debug probe only: behave as if the shell's redirect had failed.</summary>
+    internal bool SimulateShellRedirectFailure { get; set; }
+
     /// <summary>
     ///     Redirects to an explicit path. Used by move, restore, and the debug surface.
+    ///     The shell's own redirect goes first; if it fails while the folder is still at the
+    ///     source, the move is redone step by step (<see cref="KnownFolderManualMove" />).
     /// </summary>
-    public async Task<(bool Succeeded, string? Error)> RedirectToAsync(string target)
+    public async Task<(bool Succeeded, string? Error)> RedirectToAsync(
+        string target,
+        CancellationToken cancellationToken = default
+    )
     {
         if (KnownFolders.ValidateRedirectTarget(FolderId, CurrentLocation, target) is { } error)
             return (false, error);
+
+        var source = KnownFolders.GetPath(FolderId) ?? CurrentLocation;
 
         var createdTarget = false;
         try
@@ -124,14 +134,70 @@ public class UserFolderRelocationItem(
             return (false, ex.Message);
         }
 
-        var redirect = KnownFolders.Redirect(FolderId, target, OwnerWindowHandle);
+        var redirect = SimulateShellRedirectFailure
+            ? Task.FromResult<(bool Succeeded, string? Error)>((false, "Simulated shell redirect failure"))
+            : KnownFolders.Redirect(FolderId, target, OwnerWindowHandle);
         await ReportProgressUntilDone(redirect, target, SizeBytes ?? 0);
         var result = await redirect;
 
-        if (!result.Succeeded)
-            CleanUpEmptyTarget(target, createdTarget);
+        if (!result.Succeeded && CanRetryManually(source, target))
+            result = await MoveManuallyAsync(source, target, result.Error, cancellationToken);
+
+        if (!result.Succeeded && KnownFolders.PathsEqual(KnownFolders.GetPath(FolderId) ?? "", source))
+            CleanUpFailedTarget(source, target, createdTarget);
 
         return result;
+    }
+
+    /// <summary>
+    ///     Only when the shell left the folder where it was: once it points elsewhere, the
+    ///     shell got past the switch and redoing the move would act on the wrong source.
+    /// </summary>
+    private bool CanRetryManually(string source, string target)
+    {
+        var now = KnownFolders.GetPath(FolderId);
+        return !string.IsNullOrEmpty(now)
+            && KnownFolders.PathsEqual(now, source)
+            && !KnownFolders.PathsEqual(source, target)
+            && Directory.Exists(source);
+    }
+
+    private async Task<(bool Succeeded, string? Error)> MoveManuallyAsync(
+        string source,
+        string target,
+        string? shellError,
+        CancellationToken cancellationToken
+    )
+    {
+        var progress = new Progress<KnownFolderManualMove.Progress>(update =>
+        {
+            if (update.Deleting)
+            {
+                ReportProgress(Localizer.Get("DiskSpaceMoveProgressDeleting"));
+                return;
+            }
+
+            var percent = update.TotalBytes <= 0
+                ? 95
+                : Math.Clamp(update.CopiedBytes * 95.0 / update.TotalBytes, 0, 95);
+            ReportProgress(
+                string.Format(
+                    Localizer.Get("DiskSpaceMoveProgressCopying"),
+                    ByteSize.Format(update.CopiedBytes),
+                    ByteSize.Format(update.TotalBytes),
+                    (int)Math.Round(percent)
+                ),
+                percent,
+                update.CopiedBytes
+            );
+        });
+
+        var manual = await KnownFolderManualMove.RunAsync(FolderId, source, target, progress, cancellationToken);
+        ReportProgress("");
+
+        return manual.Succeeded
+            ? manual
+            : (false, string.Format(Localizer.Get("UserFolderManualMoveFailed"), shellError, manual.Error));
     }
 
     /// <summary>
@@ -215,16 +281,65 @@ public class UserFolderRelocationItem(
         }
     }
 
-    /// <summary>Leaves no empty stub behind when a move we started did not go through.</summary>
-    private static void CleanUpEmptyTarget(string target, bool createdTarget)
+    /// <summary>
+    ///     Leaves nothing behind when a move into a folder this run created did not go
+    ///     through: the shell copies part of the tree before it gives up. Only files that are
+    ///     still at the source with the same size and time are removed, so nothing that
+    ///     exists only at the target is lost.
+    /// </summary>
+    private static void CleanUpFailedTarget(string source, string target, bool createdTarget)
     {
-        if (!createdTarget)
+        if (!createdTarget || !Directory.Exists(target))
             return;
 
         try
         {
-            if (Directory.Exists(target) && !Directory.EnumerateFileSystemEntries(target).Any())
-                Directory.Delete(target);
+            var options = new EnumerationOptions
+            {
+                AttributesToSkip = FileAttributes.ReparsePoint,
+                IgnoreInaccessible = true,
+                RecurseSubdirectories = true,
+            };
+
+            foreach (var file in new DirectoryInfo(target).EnumerateFiles("*", options))
+            {
+                try
+                {
+                    var original = new FileInfo(Path.Join(source, Path.GetRelativePath(target, file.FullName)));
+                    if (!original.Exists
+                        || original.Length != file.Length
+                        || original.LastWriteTimeUtc != file.LastWriteTimeUtc)
+                        continue;
+
+                    file.Attributes = FileAttributes.Normal;
+                    file.Delete();
+                }
+                catch
+                {
+                    // Keep it.
+                }
+            }
+
+            var directories = new DirectoryInfo(target)
+                .EnumerateDirectories("*", options)
+                .Select(d => d.FullName)
+                .OrderByDescending(path => path.Length)
+                .Append(target);
+            foreach (var directory in directories)
+            {
+                try
+                {
+                    if (!Directory.EnumerateFileSystemEntries(directory).Any())
+                    {
+                        File.SetAttributes(directory, FileAttributes.Directory);
+                        Directory.Delete(directory);
+                    }
+                }
+                catch
+                {
+                    // Keep it.
+                }
+            }
         }
         catch
         {

@@ -164,24 +164,9 @@ public static partial class KnownFolders
     {
         var flags = KF_REDIRECT_COPY_CONTENTS | KF_REDIRECT_DEL_SOURCE_CONTENTS;
 
-        var createHr = CoCreateInstance(
-            ClsidKnownFolderManager,
-            0,
-            ClsctxInprocServer,
-            IidIKnownFolderManager,
-            out var ptr);
-        if (createHr < 0 || ptr == 0)
-            return (false, Marshal.GetExceptionForHR(createHr)?.Message ?? $"CoCreateInstance failed: 0x{createHr:X8}");
-
-        IKnownFolderManager manager;
-        try
-        {
-            manager = (IKnownFolderManager)ComWrappers.GetOrCreateObjectForComInstance(ptr, CreateObjectFlags.UniqueInstance);
-        }
-        finally
-        {
-            Marshal.Release(ptr);
-        }
+        var manager = CreateManager(out var createHr);
+        if (manager is null)
+            return (false, $"CoCreateInstance: {DescribeHResult(createHr)}");
 
         var hr = manager.Redirect(
             in folderId,
@@ -203,9 +188,136 @@ public static partial class KnownFolders
         if (hr == 0)
             return (true, null);
 
+        // The shell's own text can be as vague as "Unexpected error from PerformRedirection";
+        // the HRESULT is the only clue to what actually failed, so it is never dropped.
         return (false, string.IsNullOrWhiteSpace(error)
-            ? Marshal.GetExceptionForHR(hr)?.Message ?? $"HRESULT 0x{hr:X8}"
-            : error);
+            ? DescribeHResult(hr)
+            : $"{error.Trim()} (0x{hr:X8})");
+    }
+
+    public static string DescribeHResult(int hr)
+    {
+        var message = Marshal.GetExceptionForHR(hr)?.Message;
+        return string.IsNullOrWhiteSpace(message) ? $"HRESULT 0x{hr:X8}" : $"{message.Trim()} (0x{hr:X8})";
+    }
+
+    /// <summary>
+    ///     Points a known folder at <paramref name="path" /> without moving anything; the
+    ///     registry half of a redirect. Returns the HRESULT.
+    /// </summary>
+    public static int SetPath(Guid folderId, string path)
+    {
+        return SHSetKnownFolderPath(in folderId, 0, 0, path);
+    }
+
+    /// <summary>
+    ///     Moves the <c>Local*</c> twin along when it still resolves to the old location, as
+    ///     the shell's redirect does for known folders found at the source. Best effort.
+    /// </summary>
+    public static void FollowLocalTwin(Guid folderId, string oldPath, string newPath)
+    {
+        if (!LocalTwins.TryGetValue(folderId, out var twin))
+            return;
+
+        var twinPath = GetPath(twin);
+        if (string.IsNullOrEmpty(twinPath) || !PathsEqual(twinPath, oldPath))
+            return;
+
+        SetPath(twin, newPath);
+    }
+
+    public static bool PathsEqual(string a, string b)
+    {
+        try
+        {
+            return string.Equals(
+                Path.TrimEndingDirectorySeparator(Path.GetFullPath(a)),
+                Path.TrimEndingDirectorySeparator(Path.GetFullPath(b)),
+                StringComparison.OrdinalIgnoreCase
+            );
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    ///     Registers a throwaway per-user known folder at <c>%USERPROFILE%\relativePath</c>
+    ///     so the debug probe can exercise real redirects without touching the user's own
+    ///     folders. Needs elevation (the definition lives under HKLM).
+    /// </summary>
+    internal static int RegisterSandboxFolder(Guid folderId, string name, string relativePath)
+    {
+        var manager = CreateManager(out var createHr);
+        if (manager is null)
+            return createHr;
+
+        // KNOWNFOLDER_DEFINITION, 64-bit layout.
+        var definition = Marshal.AllocHGlobal(112);
+        var namePtr = Marshal.StringToCoTaskMemUni(name);
+        var relativePtr = Marshal.StringToCoTaskMemUni(relativePath);
+        try
+        {
+            for (var offset = 0; offset < 112; offset += 8)
+                Marshal.WriteInt64(definition, offset, 0);
+            Marshal.WriteInt32(definition, 0, 4); // KF_CATEGORY_PERUSER
+            Marshal.WriteIntPtr(definition, 8, namePtr);
+            var profile = ProfileFolderId.ToByteArray();
+            Marshal.Copy(profile, 0, definition + 24, profile.Length);
+            Marshal.WriteIntPtr(definition, 40, relativePtr);
+            return manager.RegisterFolder(in folderId, definition);
+        }
+        finally
+        {
+            Marshal.FreeCoTaskMem(relativePtr);
+            Marshal.FreeCoTaskMem(namePtr);
+            Marshal.FreeHGlobal(definition);
+        }
+    }
+
+    /// <summary>Removes a sandbox folder's definition and any per-user path it left behind.</summary>
+    internal static int UnregisterSandboxFolder(Guid folderId)
+    {
+        var valueName = folderId.ToString("B").ToUpperInvariant();
+        foreach (var keyPath in new[] { UserShellFoldersKey, ShellFoldersKey })
+        {
+            try
+            {
+                using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(keyPath, writable: true);
+                key?.DeleteValue(valueName, throwOnMissingValue: false);
+            }
+            catch
+            {
+                // Leftover per-user value only.
+            }
+        }
+
+        var manager = CreateManager(out var createHr);
+        return manager?.UnregisterFolder(in folderId) ?? createHr;
+    }
+
+    private static readonly Guid ProfileFolderId = new("5E6C858F-0E22-4760-9AFE-EA3317B67173");
+
+    private static IKnownFolderManager? CreateManager(out int hr)
+    {
+        hr = CoCreateInstance(
+            ClsidKnownFolderManager,
+            0,
+            ClsctxInprocServer,
+            IidIKnownFolderManager,
+            out var ptr);
+        if (hr < 0 || ptr == 0)
+            return null;
+
+        try
+        {
+            return (IKnownFolderManager)ComWrappers.GetOrCreateObjectForComInstance(ptr, CreateObjectFlags.UniqueInstance);
+        }
+        finally
+        {
+            Marshal.Release(ptr);
+        }
     }
 
     [LibraryImport("ole32.dll")]
@@ -215,6 +327,9 @@ public static partial class KnownFolders
         uint dwClsContext,
         in Guid riid,
         out nint ppv);
+
+    [LibraryImport("shell32.dll", StringMarshalling = StringMarshalling.Utf16)]
+    private static partial int SHSetKnownFolderPath(in Guid rfid, uint dwFlags, nint hToken, string pszPath);
 
     [DllImport("Shell32.dll")]
     private static extern int SHGetKnownFolderPath(
