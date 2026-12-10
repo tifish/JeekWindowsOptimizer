@@ -95,7 +95,8 @@ internal static class UserFolderRedirectProbe
                     lockedFile = null;
                     Require(!ok, "Redirect succeeded with a locked file.");
                     RequireUnmoved(id, source, target);
-                    Require(error?.Contains("b.txt", StringComparison.OrdinalIgnoreCase) == true, $"Error does not name the locked file: {error}");
+                    error ??= "";
+                    Require(error.Contains("b.txt", StringComparison.OrdinalIgnoreCase), $"Error does not name the locked file: {error}");
                     Require(error.Contains("0x8007", StringComparison.OrdinalIgnoreCase), $"Error lacks the shell's HRESULT: {error}");
                     Require(error.Contains(source, StringComparison.OrdinalIgnoreCase) && error.Contains(target, StringComparison.OrdinalIgnoreCase),
                         $"Error lacks the source/target paths: {error}");
