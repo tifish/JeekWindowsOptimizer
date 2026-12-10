@@ -635,8 +635,12 @@ PagingFileNone	Disabled	未启用
 DiskSpaceMoveTargetExistsNote	Note: the destination folder already exists and is not empty; moved files will be merged into it.	提示：目标文件夹已存在且不为空，迁移的文件将与其中现有内容合并。
 DiskSpaceMoveProgressCopying	Copying… {0} / {1} ({2}%)	正在复制… {0} / {1} ({2}%)
 DiskSpaceMoveProgressDeleting	Cleaning up source files…	正在清理源文件…
-UserFolderManualMoveFailed	Windows could not move the folder ({0}), and copying it file by file also failed: {1}	Windows 迁移失败（{0}），改为逐个复制也未成功：{1}
+UserFolderManualMoveFailed	Windows could not move the folder: {0}\nCopying it file by file also failed: {1}	Windows 迁移失败：{0}\n改为逐个复制也未成功：{1}
 UserFolderCopyFileFailed	Cannot copy "{0}": {1}	无法复制“{0}”：{1}
+UserFolderScanFailed	Cannot read the contents of "{0}": {1}	无法读取“{0}”的内容：{1}
+UserFolderSetPathFailed	Cannot point the folder at "{0}": {1}	无法把文件夹位置改为“{0}”：{1}
+UserFolderMoveFailedDetails	{0}\nFrom: {1}\nTo: {2}\nFolder is now at: {3}\nDetailed log: {4}	{0}\n源：{1}\n目标：{2}\n文件夹当前位置：{3}\n详细日志：{4}
+ErrorCodeLine	Error code {0}: {1}	错误码 {0}：{1}
 UserFolderMoveCancelled	Move cancelled; the folder stays where it was.	迁移已取消，文件夹仍在原位置。
 MoveCheckedDiskSpaceItems	Move checked	迁移选中项
 DiskSpaceMoveSummary	checked to move: {0}	已选迁移 {0}

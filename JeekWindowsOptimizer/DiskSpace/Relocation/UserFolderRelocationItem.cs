@@ -1,4 +1,8 @@
 using Jeek.Avalonia.Localization;
+using JeekTools;
+using Microsoft.Extensions.Logging;
+using Microsoft.Win32;
+using ZLogger;
 
 namespace JeekWindowsOptimizer;
 
@@ -17,6 +21,8 @@ public class UserFolderRelocationItem(
     string descriptionKey
 ) : DiskSpaceRelocationItem
 {
+    private static readonly ILogger Log = LogManager.CreateLogger(nameof(UserFolderRelocationItem));
+
     public Guid FolderId { get; } = folderId;
 
     public override string NameKey => nameKey;
@@ -115,10 +121,48 @@ public class UserFolderRelocationItem(
         CancellationToken cancellationToken = default
     )
     {
+        var source = KnownFolders.GetPath(FolderId) ?? CurrentLocation;
+        LogContext(source, target);
+
+        (bool Succeeded, string? Error) result;
+        try
+        {
+            result = await RedirectCoreAsync(source, target, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            Log.ZLogError(ex, $"User folder move threw: {NameKey} source={source} target={target}");
+            result = (false, $"{ex.GetType().Name}: {ex.Message} (0x{ex.HResult:X8})");
+        }
+
+        var nowAt = KnownFolders.GetPath(FolderId) ?? "";
+        if (result.Succeeded)
+        {
+            Log.ZLogInformation($"User folder move succeeded: {NameKey} now at {nowAt}");
+            return result;
+        }
+
+        Log.ZLogWarning($"User folder move failed: {NameKey} source={source} target={target} nowAt={nowAt} registry={KnownFolders.GetRawUserShellFolderValue(FolderId)}\n{result.Error}");
+
+        // Everything needed to start digging, in text the user can select and paste.
+        return (false, string.Format(
+            Localizer.Get("UserFolderMoveFailedDetails"),
+            result.Error,
+            source,
+            target,
+            nowAt,
+            LogManager.CurrentRollingLogFile
+        ));
+    }
+
+    private async Task<(bool Succeeded, string? Error)> RedirectCoreAsync(
+        string source,
+        string target,
+        CancellationToken cancellationToken
+    )
+    {
         if (KnownFolders.ValidateRedirectTarget(FolderId, CurrentLocation, target) is { } error)
             return (false, error);
-
-        var source = KnownFolders.GetPath(FolderId) ?? CurrentLocation;
 
         var createdTarget = false;
         try
@@ -131,7 +175,8 @@ public class UserFolderRelocationItem(
         }
         catch (Exception ex)
         {
-            return (false, ex.Message);
+            Log.ZLogWarning(ex, $"Cannot create the target folder {target}");
+            return (false, $"{ex.Message} (0x{ex.HResult:X8})");
         }
 
         var redirect = SimulateShellRedirectFailure
@@ -140,13 +185,66 @@ public class UserFolderRelocationItem(
         await ReportProgressUntilDone(redirect, target, SizeBytes ?? 0);
         var result = await redirect;
 
-        if (!result.Succeeded && CanRetryManually(source, target))
-            result = await MoveManuallyAsync(source, target, result.Error, cancellationToken);
+        if (!result.Succeeded)
+        {
+            var retry = CanRetryManually(source, target);
+            Log.ZLogInformation($"Shell redirect failed for {NameKey}; folder now at {KnownFolders.GetPath(FolderId)}; manual fallback {(retry ? "starting" : "skipped")}");
+            if (retry)
+                result = await MoveManuallyAsync(source, target, result.Error, cancellationToken);
+        }
 
         if (!result.Succeeded && KnownFolders.PathsEqual(KnownFolders.GetPath(FolderId) ?? "", source))
             CleanUpFailedTarget(source, target, createdTarget);
 
         return result;
+    }
+
+    /// <summary>
+    ///     One log record with what a failure report usually lacks: the raw registry values,
+    ///     the <c>Local*</c> twin, the target's state and drive, and the Windows build.
+    /// </summary>
+    private void LogContext(string source, string target)
+    {
+        try
+        {
+            var twin = KnownFolders.GetLocalTwin(FolderId);
+            var twinText = twin is { } twinId
+                ? $"{twinId:B} -> {KnownFolders.GetPath(twinId) ?? "(none)"} [{KnownFolders.GetRawUserShellFolderValue(twinId)}]"
+                : "none";
+
+            Log.ZLogInformation($"User folder move starting: {NameKey} id={FolderId:B}\n  source={source} exists={Directory.Exists(source)} attributes={Attributes(source)} size={SizeBytes?.ToString() ?? "?"}\n  target={target} exists={Directory.Exists(target)} entries={CountEntries(target)} attributes={Attributes(target)}\n  registry={KnownFolders.GetRawUserShellFolderValue(FolderId)}\n  twin={twinText}\n  targetDrive={DescribeDrive(target)}\n  windows={DescribeWindows()} elevated={Environment.IsPrivilegedProcess} user={Environment.UserDomainName}\\{Environment.UserName}");
+        }
+        catch (Exception ex)
+        {
+            Log.ZLogWarning(ex, $"Could not collect move diagnostics for {NameKey}");
+        }
+
+        static string Attributes(string path) =>
+            Directory.Exists(path) ? File.GetAttributes(path).ToString() : "-";
+
+        static string CountEntries(string path)
+        {
+            if (!Directory.Exists(path))
+                return "-";
+            var count = Directory.EnumerateFileSystemEntries(path).Take(1001).Count();
+            return count > 1000 ? ">1000" : count.ToString();
+        }
+
+        static string DescribeDrive(string path)
+        {
+            var drive = TryGetDrive(path);
+            if (drive is null)
+                return "?";
+            return drive.IsReady
+                ? $"{drive.Name} {drive.DriveType} {drive.DriveFormat} free={drive.AvailableFreeSpace} total={drive.TotalSize}"
+                : $"{drive.Name} not ready";
+        }
+
+        static string DescribeWindows()
+        {
+            using var key = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion");
+            return $"{key?.GetValue("ProductName")} {key?.GetValue("DisplayVersion")} build {key?.GetValue("CurrentBuild")}.{key?.GetValue("UBR")}";
+        }
     }
 
     /// <summary>

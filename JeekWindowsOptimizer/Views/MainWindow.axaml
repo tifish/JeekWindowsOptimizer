@@ -1861,7 +1861,8 @@
                                                                     Classes.status-success="{Binding IsDone}"
                                                                     Classes.status-accent="{Binding IsQueuedOrWorking}"
                                                                     IsVisible="{Binding HasStatusText}">
-                                                                    <TextBlock FontSize="12" Text="{Binding StatusText}" TextWrapping="Wrap" />
+                                                                    <!-- Selectable: failure text carries paths, error codes and the log file to paste into a report. -->
+                                                                    <SelectableTextBlock FontSize="12" Text="{Binding StatusText}" TextWrapping="Wrap" />
                                                                 </Border>
                                                                 <ProgressBar
                                                                     Grid.Column="1"

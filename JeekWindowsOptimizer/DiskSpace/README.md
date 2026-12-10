@@ -35,7 +35,8 @@
 - `KF_REDIRECT_FLAGS` 中 `USER_EXCLUSIVE` 是 0x1、`CHECK_ONLY` 是 0x10、`WITH_UI` 是 0x20，写错就会把“试运行”变成真实迁移。
 - 不能加 `EXCLUDE_ALL_KNOWN_SUBFOLDERS`：Windows 11 上音乐 / 图片等各有一个解析到同一目录的 `Local*` 已知文件夹，排除它会让整个调用失败。
 - 没有可靠的试运行；用 `ValidateRedirectTarget` 做本地校验。
-- 失败文本可能只有 “Unexpected error from PerformRedirection”（中文系统为 “PerformRedirection 发生意外错误”），真正原因只在 HRESULT 里，所以错误信息总是带上 `(0x........)`。
+- 失败文本可能只有 “Unexpected error from PerformRedirection”（中文系统为 “PerformRedirection 发生意外错误”），真正原因只在 HRESULT 里，所以错误信息总是另起一行写出错误码及其系统说明（`KnownFolders.DescribeHResult`）。
+- 失败时界面上的状态文字可选中复制，包含系统与回退两条路径各自的错误、源/目标、文件夹当前实际位置和日志文件路径。日志里每次迁移都有一条现场记录（`User folder move starting`：注册表原始值、`Local*` 双胞胎、目标是否已存在及条目数、目标盘、Windows 版本与是否提权），外加系统调用的 HRESULT/原文/耗时、回退各阶段（失败阶段与堆栈、跳过的链接、删不掉的源文件）。
 - 系统调用失败且文件夹仍指向原位置时，`UserFolderRelocationItem` 改用 `KnownFolderManualMove` 重做：自己复制（跳过重解析点，保留 desktop.ini 与文件夹的只读/隐藏/系统属性，目标里大小与时间相同的文件视为上次已复制）→ `SHSetKnownFolderPath` 切换路径（`Local*` 双胞胎仍指向原位置时一起切换）→ 尽力删除源文件。切换前出错或取消，只回滚本次新建的文件；整个迁移失败且目标目录是本次新建时，再删掉目标里与源文件大小、时间一致的副本（系统调用失败前已复制的部分）。Debug MCP 的 `user_folder_redirect_probe` 用临时注册的已知文件夹验证系统路径、回退路径、文件被占用和取消。
 - 调用不报告进度，也不弹复制对话框。别再尝试用 `IFileOperation` 去拿系统自带的复制窗口：同样的调用在独立进程里能正常弹出 `OperationStatusWindow`，但在本进程的工作线程里，一旦 shell 需要显示 UI 就会永久卡死（没有消息泵），只有在对话框出现前就完成的小操作才会成功。
 - 迁移进度：迁移行卡片与顶部工具栏均展示进度条。用户目录按目标盘剩余空间推算（每秒一次 `DriveInfo.AvailableFreeSpace`，复制阶段显示 0%–95% 确定进度条和已复制字节数；复制完成后删除源文件阶段切回不定长滚动条并提示“正在清理源文件…”——源盘要等删除提交后才反映出空间，不要改回遍历目录测量大小）；Docker 虚拟磁盘在 1 MiB 流式复制（0%–60%）与分块 SHA256 校验（60%–98%）阶段上报精确百分比；WSL 2 发行版在 `wsl --manage --move` 期间每 500 ms 读取目标目录已写入体积估算 0%–95% 进度（无法读取时保持滚动条）；页面文件显示不定长滚动条。

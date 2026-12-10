@@ -97,7 +97,17 @@ internal static class UserFolderRedirectProbe
                     RequireUnmoved(id, source, target);
                     Require(error?.Contains("b.txt", StringComparison.OrdinalIgnoreCase) == true, $"Error does not name the locked file: {error}");
                     Require(error.Contains("0x8007", StringComparison.OrdinalIgnoreCase), $"Error lacks the shell's HRESULT: {error}");
-                    return $"PASS: failed cleanly, source intact. error={error}";
+                    Require(error.Contains(source, StringComparison.OrdinalIgnoreCase) && error.Contains(target, StringComparison.OrdinalIgnoreCase),
+                        $"Error lacks the source/target paths: {error}");
+                    var logFile = JeekTools.LogManager.CurrentRollingLogFile;
+                    Require(logFile.Length > 0 && error.Contains(logFile, StringComparison.OrdinalIgnoreCase), $"Error lacks the log file path: {error}");
+                    await Task.Delay(1500); // ZLogger writes asynchronously.
+                    string log;
+                    using (var reader = new StreamReader(new FileStream(logFile, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)))
+                        log = await reader.ReadToEndAsync();
+                    foreach (var marker in new[] { $"User folder move starting: ProbeName id={id:B}", "IKnownFolderManager::Redirect failed", "Manual move failed at stage=copy", "User folder move failed: ProbeName" })
+                        Require(log.Contains(marker, StringComparison.Ordinal), $"Log lacks \"{marker}\".");
+                    return $"PASS: failed cleanly, source intact, details in the message and the log. error=\n{error}";
                 }
                 case "cancel":
                 {

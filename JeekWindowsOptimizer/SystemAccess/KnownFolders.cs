@@ -1,5 +1,10 @@
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.Marshalling;
+using Jeek.Avalonia.Localization;
+using JeekTools;
+using Microsoft.Extensions.Logging;
+using ZLogger;
 
 namespace JeekWindowsOptimizer;
 
@@ -9,6 +14,8 @@ namespace JeekWindowsOptimizer;
 /// </summary>
 public static partial class KnownFolders
 {
+    private static readonly ILogger Log = LogManager.CreateLogger(nameof(KnownFolders));
+
     public static readonly Guid Desktop = new("B4BFCC3A-DB2C-424C-B029-7FE99A87C641");
     public static readonly Guid Documents = new("FDD39AD0-238F-46AF-ADB4-6C85480369C7");
     public static readonly Guid Downloads = new("374DE290-123F-4565-9164-39C4925E467B");
@@ -93,7 +100,8 @@ public static partial class KnownFolders
             }
             catch (Exception ex)
             {
-                completion.SetResult((false, ex.Message));
+                Log.ZLogError(ex, $"IKnownFolderManager::Redirect threw: folder={folderId:B} target={targetPath}");
+                completion.SetResult((false, $"{ex.GetType().Name}: {ex.Message}"));
             }
         })
         {
@@ -166,7 +174,12 @@ public static partial class KnownFolders
 
         var manager = CreateManager(out var createHr);
         if (manager is null)
-            return (false, $"CoCreateInstance: {DescribeHResult(createHr)}");
+        {
+            Log.ZLogWarning($"CoCreateInstance(KnownFolderManager) failed: hr=0x{createHr:X8} ({DescribeHResult(createHr)})");
+            return (false, $"CoCreateInstance: " + string.Format(Localizer.Get("ErrorCodeLine"), $"0x{createHr:X8}", DescribeHResult(createHr)));
+        }
+
+        var stopwatch = Stopwatch.StartNew();
 
         var hr = manager.Redirect(
             in folderId,
@@ -185,20 +198,69 @@ public static partial class KnownFolders
             Marshal.FreeCoTaskMem(errorPtr);
         }
 
+        stopwatch.Stop();
+        var shellText = error?.Trim() ?? "";
         if (hr == 0)
+        {
+            Log.ZLogInformation($"IKnownFolderManager::Redirect succeeded: folder={folderId:B} target={targetPath} elapsed={stopwatch.ElapsedMilliseconds}ms");
             return (true, null);
+        }
 
         // The shell's own text can be as vague as "Unexpected error from PerformRedirection";
         // the HRESULT is the only clue to what actually failed, so it is never dropped.
-        return (false, string.IsNullOrWhiteSpace(error)
-            ? DescribeHResult(hr)
-            : $"{error.Trim()} (0x{hr:X8})");
+        Log.ZLogWarning($"IKnownFolderManager::Redirect failed: folder={folderId:B} target={targetPath} flags=0x{flags:X} hwnd={(ownerWindow == 0 ? "none" : "set")} hr=0x{hr:X8} ({DescribeHResult(hr)}) shellText=\"{shellText}\" elapsed={stopwatch.ElapsedMilliseconds}ms");
+        var codeLine = string.Format(Localizer.Get("ErrorCodeLine"), $"0x{hr:X8}", DescribeHResult(hr));
+        return (false, shellText.Length == 0 ? codeLine : $"{shellText}\n{codeLine}");
     }
 
+    /// <summary>
+    ///     The system's own text for an HRESULT (localized by Windows), e.g. "Access is denied."
+    ///     for 0x80070005; for Win32 HRESULTs the plain Win32 code is looked up as well.
+    /// </summary>
     public static string DescribeHResult(int hr)
     {
-        var message = Marshal.GetExceptionForHR(hr)?.Message;
-        return string.IsNullOrWhiteSpace(message) ? $"HRESULT 0x{hr:X8}" : $"{message.Trim()} (0x{hr:X8})";
+        var message = SystemMessage(hr);
+        if (message.Length == 0 && (hr & 0xFFFF0000) == unchecked((int)0x80070000))
+            message = SystemMessage(hr & 0xFFFF);
+        return message.Length == 0 ? $"HRESULT 0x{hr:X8}" : message;
+
+        static string SystemMessage(int code)
+        {
+            var text = Marshal.GetPInvokeErrorMessage(code)?.Trim() ?? "";
+            return text.StartsWith("Unknown error", StringComparison.OrdinalIgnoreCase) ? "" : text;
+        }
+    }
+
+    /// <summary>The raw (unexpanded) per-user registry value behind a known folder, for diagnostics.</summary>
+    public static string? GetRawUserShellFolderValue(Guid folderId)
+    {
+        try
+        {
+            using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(UserShellFoldersKey);
+            if (key is null)
+                return null;
+            foreach (var name in LegacyValueNames(folderId).Append(folderId.ToString("B").ToUpperInvariant()))
+            {
+                if (key.GetValue(name, null, Microsoft.Win32.RegistryValueOptions.DoNotExpandEnvironmentNames) is string value)
+                    return $"{name}={value}";
+            }
+            return "(none)";
+        }
+        catch (Exception ex)
+        {
+            return $"(unreadable: {ex.Message})";
+        }
+    }
+
+    public static Guid? GetLocalTwin(Guid folderId) => LocalTwins.TryGetValue(folderId, out var twin) ? twin : null;
+
+    private static IEnumerable<string> LegacyValueNames(Guid folderId)
+    {
+        if (folderId == Desktop) yield return "Desktop";
+        else if (folderId == Documents) yield return "Personal";
+        else if (folderId == Pictures) yield return "My Pictures";
+        else if (folderId == Music) yield return "My Music";
+        else if (folderId == Videos) yield return "My Video";
     }
 
     /// <summary>

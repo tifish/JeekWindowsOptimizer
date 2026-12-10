@@ -1,4 +1,7 @@
 using Jeek.Avalonia.Localization;
+using JeekTools;
+using Microsoft.Extensions.Logging;
+using ZLogger;
 
 namespace JeekWindowsOptimizer;
 
@@ -11,6 +14,8 @@ namespace JeekWindowsOptimizer;
 /// </summary>
 public static class KnownFolderManualMove
 {
+    private static readonly ILogger Log = LogManager.CreateLogger(nameof(KnownFolderManualMove));
+
     public readonly record struct Progress(long CopiedBytes, long TotalBytes, bool Deleting);
 
     // Folder attributes that carry desktop.ini customization (localized name, icon).
@@ -41,21 +46,28 @@ public static class KnownFolderManualMove
         CancellationToken cancellationToken
     )
     {
+        Log.ZLogInformation($"Manual move started: folder={folderId:B} source={source} target={target}");
+
         var entries = new List<Entry>();
+        var skippedLinks = new List<string>();
         long totalBytes;
         FileAttributes rootAttributes;
         try
         {
             rootAttributes = File.GetAttributes(source);
-            totalBytes = Collect(source, target, entries);
+            totalBytes = Collect(source, target, entries, skippedLinks);
         }
         catch (Exception ex)
         {
-            return (false, ex.Message);
+            Log.ZLogWarning(ex, $"Manual move: listing the source failed: source={source}");
+            return (false, string.Format(Localizer.Get("UserFolderScanFailed"), source, Describe(ex)));
         }
+
+        Log.ZLogInformation($"Manual move: {entries.Count(e => !e.IsDirectory)} files, {entries.Count(e => e.IsDirectory)} folders, {totalBytes} bytes; skipped links: {(skippedLinks.Count == 0 ? "none" : string.Join("; ", skippedLinks))}");
 
         var created = new List<(string Path, bool IsDirectory)>();
         long copiedBytes = 0;
+        var stage = "copy";
         try
         {
             if (!Directory.Exists(target))
@@ -90,17 +102,26 @@ public static class KnownFolderManualMove
 
             cancellationToken.ThrowIfCancellationRequested();
 
+            stage = "SHSetKnownFolderPath";
             var hr = KnownFolders.SetPath(folderId, target);
             if (hr < 0)
-                throw new IOException($"SHSetKnownFolderPath: {KnownFolders.DescribeHResult(hr)}");
+                throw new IOException(
+                    string.Format(
+                        Localizer.Get("UserFolderSetPathFailed"),
+                        target,
+                        string.Format(Localizer.Get("ErrorCodeLine"), $"0x{hr:X8}", KnownFolders.DescribeHResult(hr))
+                    )
+                ) { HResult = hr };
         }
         catch (OperationCanceledException)
         {
+            Log.ZLogInformation($"Manual move cancelled at stage={stage} after {copiedBytes}/{totalBytes} bytes; rolling back {created.Count} new entries");
             RollBack(created);
             return (false, Localizer.Get("UserFolderMoveCancelled"));
         }
         catch (Exception ex)
         {
+            Log.ZLogWarning(ex, $"Manual move failed at stage={stage} after {copiedBytes}/{totalBytes} bytes; rolling back {created.Count} new entries");
             RollBack(created);
             return (false, ex.Message);
         }
@@ -108,15 +129,19 @@ public static class KnownFolderManualMove
         KnownFolders.FollowLocalTwin(folderId, source, target);
 
         progress?.Report(new Progress(copiedBytes, totalBytes, true));
-        DeleteSource(source, entries);
+        var leftovers = DeleteSource(source, entries);
+        Log.ZLogInformation($"Manual move done: now at {KnownFolders.GetPath(folderId)}; left at the source: {(leftovers.Count == 0 ? "nothing" : string.Join("; ", leftovers.Take(50)) + (leftovers.Count > 50 ? $" (+{leftovers.Count - 50} more)" : ""))}");
         return (true, null);
     }
+
+    /// <summary>The exception's text plus its HRESULT, which often says more than the text.</summary>
+    private static string Describe(Exception ex) => $"{ex.Message} (0x{ex.HResult:X8})";
 
     /// <summary>
     ///     Pre-order list of what to copy. Reparse points (the legacy "My Music" style
     ///     junctions inside Documents, symlinks) are neither followed nor copied.
     /// </summary>
-    private static long Collect(string sourceDirectory, string targetDirectory, List<Entry> entries)
+    private static long Collect(string sourceDirectory, string targetDirectory, List<Entry> entries, List<string> skippedLinks)
     {
         long total = 0;
         var options = new EnumerationOptions
@@ -129,13 +154,16 @@ public static class KnownFolderManualMove
         foreach (var info in new DirectoryInfo(sourceDirectory).EnumerateFileSystemInfos("*", options))
         {
             if (info.Attributes.HasFlag(FileAttributes.ReparsePoint))
+            {
+                skippedLinks.Add($"{info.FullName} -> {info.LinkTarget ?? "?"}");
                 continue;
+            }
 
             var target = Path.Join(targetDirectory, info.Name);
             if (info is DirectoryInfo)
             {
                 entries.Add(new Entry(info.FullName, target, true, info.Attributes, 0));
-                total += Collect(info.FullName, target, entries);
+                total += Collect(info.FullName, target, entries, skippedLinks);
             }
             else if (info is FileInfo file)
             {
@@ -170,7 +198,7 @@ public static class KnownFolderManualMove
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             throw new IOException(
-                string.Format(Localizer.Get("UserFolderCopyFileFailed"), entry.Source, ex.Message),
+                string.Format(Localizer.Get("UserFolderCopyFileFailed"), entry.Source, Describe(ex)),
                 ex
             );
         }
@@ -223,8 +251,9 @@ public static class KnownFolderManualMove
     ///     The folder already lives at the target; anything that cannot be deleted (a file
     ///     opened by another program, a junction) is simply left behind, as the shell does.
     /// </summary>
-    private static void DeleteSource(string source, List<Entry> entries)
+    private static List<string> DeleteSource(string source, List<Entry> entries)
     {
+        var leftovers = new List<string>();
         foreach (var entry in entries.Where(e => !e.IsDirectory))
         {
             try
@@ -232,9 +261,9 @@ public static class KnownFolderManualMove
                 File.SetAttributes(entry.Source, FileAttributes.Normal);
                 File.Delete(entry.Source);
             }
-            catch
+            catch (Exception ex)
             {
-                // Left behind.
+                leftovers.Add($"{entry.Source} ({Describe(ex)})");
             }
         }
 
@@ -248,10 +277,12 @@ public static class KnownFolderManualMove
                     Directory.Delete(directory);
                 }
             }
-            catch
+            catch (Exception ex)
             {
-                // Left behind.
+                leftovers.Add($"{directory} ({Describe(ex)})");
             }
         }
+
+        return leftovers;
     }
 }
