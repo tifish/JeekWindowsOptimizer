@@ -23,6 +23,7 @@ internal static class DeveloperCacheProbe
         {
             Write(Path.Join(local, "Microsoft", "VisualStudio", "17.0_test", "ComponentModelCache", "entry"));
             Write(Path.Join(local, "Microsoft", "VisualStudio", "18.0_other", "ComponentModelCache", "entry"));
+            Write(Path.Join(local, "JetBrains", "Rider2025.1", "caches", "entry"));
             var keep = new[]
             {
                 Write(Path.Join(user, ".cargo", "bin", "cargo.exe")),
@@ -30,11 +31,15 @@ internal static class DeveloperCacheProbe
                 Write(Path.Join(user, ".gradle", "gradle.properties")),
                 Write(Path.Join(user, ".gradle", "jdks", "keep")),
                 Write(Path.Join(user, ".m2", "settings-security.xml")),
+                Write(Path.Join(user, ".cache", "huggingface", "token")),
                 Write(Path.Join(roaming, "Code", "User", "settings.json")),
                 Write(Path.Join(roaming, "Code", "User", "History", "keep")),
                 Write(Path.Join(roaming, "Code", "Backups", "unsaved")),
                 Write(Path.Join(local, "Microsoft", "VisualStudio", "17.0_test", "privateregistry.bin")),
                 Write(Path.Join(local, "Microsoft", "VisualStudio", "unrecognized", "ComponentModelCache", "keep")),
+                Write(Path.Join(local, "JetBrains", "Rider2025.1", "log", "keep.log")),
+                Write(Path.Join(local, "UnrealEngine", "Common", "Zen", "Install", "zenserver.exe")),
+                Write(Path.Join(local, "AzureFunctionsTools", "feed-v4.json")),
                 Write(Path.Join(shared, "Microsoft", "VisualStudio", "Packages", "_Instances", "keep")),
                 Write(Path.Join(shared, "Installer", "keep.msi")),
             };
@@ -71,6 +76,19 @@ internal static class DeveloperCacheProbe
             await pip.CleanAsync();
             Check(pip.State == DiskSpaceItemState.Failed && File.Exists(outsideFile), "nested link rejected");
             Directory.Delete(Path.Join(pipPath, "link"));
+
+            // HuggingFace Hub uses internal snapshots -> blobs symlinks; verify safe unlink without touching outside targets.
+            var hfHub = paths.Resolve("HuggingFace").Single();
+            var hfBlob = Write(Path.Join(hfHub, "models--demo", "blobs", "abc123"), 250);
+            Directory.CreateDirectory(Path.Join(hfHub, "models--demo", "snapshots", "rev1"));
+            File.CreateSymbolicLink(Path.Join(hfHub, "models--demo", "snapshots", "rev1", "model.bin"), hfBlob);
+            Directory.CreateSymbolicLink(Path.Join(hfHub, "outside-link"), outside);
+            var hfItem = new DeveloperCacheCleanupItem("HuggingFace", paths, () => false);
+            await hfItem.RefreshAsync();
+            Check(hfItem.SizeBytes == 250, "HuggingFace counts blob once and skips symlinks");
+            await hfItem.CleanAsync();
+            Check(hfItem.State == DiskSpaceItemState.Done && hfItem.SizeBytes == 0 && File.Exists(outsideFile),
+                "HuggingFace unlinks internal/external symlinks cleanly without touching outside target");
             environment["PIP_CACHE_DIR"] = user;
             await pip.CleanAsync();
             Check(pip.State == DiskSpaceItemState.Failed && keep.All(File.Exists), "protected override rejected");
@@ -90,6 +108,20 @@ internal static class DeveloperCacheProbe
             Check(paths.Resolve("Cargo").Single().EndsWith(@"custom cargo\registry\cache"), "Cargo home override");
             environment["GOCACHE"] = "off";
             Check(paths.Resolve("GoBuild").Count == 0, "disabled Go cache");
+            environment["PLAYWRIGHT_BROWSERS_PATH"] = "0";
+            Check(paths.Resolve("Playwright").Count == 0, "project-local Playwright browsers skipped");
+            environment["UV_CACHE_DIR"] = Path.Join(root, "custom uv");
+            Check(paths.Resolve("Uv").Single() == environment["UV_CACHE_DIR"], "uv environment override");
+            environment["GOPATH"] = Path.Join(root, "gopath1") + Path.PathSeparator + Path.Join(root, "gopath2");
+            Check(paths.Resolve("GoMod").Single() == Path.Join(root, "gopath1", "pkg", "mod"), "GOPATH first entry for GoMod");
+            environment["GOMODCACHE"] = Path.Join(root, "custom gomod");
+            Check(paths.Resolve("GoMod").Single() == environment["GOMODCACHE"], "GOMODCACHE precedence");
+            environment["HF_HOME"] = Path.Join(root, "custom hf");
+            Check(paths.Resolve("HuggingFace").Single() == Path.Join(root, "custom hf", "hub"), "HF_HOME override");
+            environment["HUGGINGFACE_HUB_CACHE"] = Path.Join(root, "custom hf hub");
+            Check(paths.Resolve("HuggingFace").Single() == environment["HUGGINGFACE_HUB_CACHE"], "HUGGINGFACE_HUB_CACHE precedence");
+            environment["SCOOP_CACHE"] = Path.Join(root, "custom scoop");
+            Check(paths.Resolve("PackageManagers").Contains(environment["SCOOP_CACHE"]), "SCOOP_CACHE override");
             File.WriteAllText(Path.Join(user, ".npmrc"), "//registry.example/:_authToken=not-a-real-secret\ncache=" + Path.Join(root, "npm custom") + "\n");
             Check(paths.Resolve("Npm").All(p => p.StartsWith(Path.Join(root, "npm custom"))), "npm user config");
             environment["npm_config_cache"] = Path.Join(root, "npm env");
@@ -99,8 +131,8 @@ internal static class DeveloperCacheProbe
             var items = DiskSpaceItemManager.CreateItems();
             Check(items.Select(i => i.NameKey).Distinct().Count() == items.Count, "no duplicate rows");
             var developer = items.Where(i => i.GroupNameKey == DeveloperCacheCleanupItem.DeveloperGroup).Cast<DiskSpaceCleanupItem>().ToList();
-            Check(developer.Count == DeveloperCachePaths.Kinds.Length + 3 + AiToolVersionCleanup.Kinds.Length && developer.All(i => !i.IsChecked), "NuGet and AI tool cleanups included; entire developer group opt-in");
-            return "PASS developer: all 12 caches measured/cleaned in isolation; settings, sources, IDE backups and installer metadata preserved; locked files/retry, process guard, links, protected/project overrides, npm/Maven configuration, environment paths, unique rows and default opt-in";
+            Check(developer.Count == DeveloperCachePaths.Kinds.Length + 3 + AiToolVersionCleanup.Kinds.Length + 1 && developer.All(i => !i.IsChecked), "NuGet, AI tools, and Electron AI editor caches included; entire developer group opt-in");
+            return $"PASS developer: all {DeveloperCachePaths.Kinds.Length} caches measured/cleaned in isolation; settings, Zen\\Install, HF token, sources, IDE backups and installer metadata preserved; locked files/retry, process guard, links, protected/project overrides, npm/Maven/env paths, unique rows and default opt-in";
         }
         finally { Directory.Delete(root, recursive: true); }
     }

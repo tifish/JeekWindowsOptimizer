@@ -12,9 +12,13 @@ public abstract partial class DiskSpaceCleanupItem : DiskSpaceItem
 {
     public override string GroupNameKey => "DiskSpaceCleanup";
 
-    protected DiskSpaceCleanupItem()
+    protected DiskSpaceCleanupItem() : this(initialChecked: null) { }
+
+    protected DiskSpaceCleanupItem(bool? initialChecked)
     {
-        IsChecked = DefaultChecked;
+        _applyingAutoCheck = true;
+        try { IsChecked = initialChecked ?? DefaultChecked; }
+        finally { _applyingAutoCheck = false; }
         _autoCheckApplied = false;
         PropertyChanged += (_, args) =>
         {

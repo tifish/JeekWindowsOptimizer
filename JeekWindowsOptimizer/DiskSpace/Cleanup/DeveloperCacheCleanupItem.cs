@@ -28,13 +28,22 @@ public sealed class DeveloperCacheCleanupItem : DiskSpaceCleanupItem
         string[] names = kind switch
         {
             "Pip" => ["pip", "python", "pythonw"],
+            "Uv" => ["uv", "uvx"],
             "Npm" or "Npx" or "Yarn" => ["node"],
+            "Bun" => ["bun"],
             "Gradle" or "GradleDistributions" or "Maven" => ["java", "javaw"],
             "Cargo" => ["cargo", "rustc"],
-            "GoBuild" => ["go"],
+            "GoBuild" or "GoMod" => ["go"],
+            "Pub" => ["dart", "flutter"],
+            "Playwright" => ["chrome-headless-shell"],
+            "HuggingFace" => ["python", "pythonw", "huggingface-cli"],
+            "UnrealEngine" => ["UnrealEditor", "UE4Editor", "UnrealEditor-Cmd", "zenserver"],
+            "AzureFunctionsTools" => ["devenv", "func"],
+            "JetBrains" => ["rider64", "idea64", "pycharm64", "webstorm64", "clion64", "goland64", "datagrip64", "phpstorm64", "rubymine64", "rustrover64"],
             "VsComponentModel" => ["devenv"],
             "VsCode" => ["Code", "Code - Insiders"],
             "PackageCache" => ["msiexec", "vs_installer", "vs_installershell", "setup"],
+            "PackageManagers" => ["choco"],
             _ => [],
         };
         foreach (var name in names)
@@ -50,15 +59,29 @@ public sealed class DeveloperCacheCleanupItem : DiskSpaceCleanupItem
         .Where(DiskSpaceItemManager.IsOnSystemDrive).Distinct(StringComparer.OrdinalIgnoreCase)
         .Order(StringComparer.OrdinalIgnoreCase).ToArray();
 
+    private bool AllowsInternalSymlinks => Kind == "HuggingFace";
+
     private void Validate(string path, CancellationToken token)
     {
-        try { _paths.Validate(path, token); }
+        try
+        {
+            if (AllowsInternalSymlinks) _paths.ValidateRoot(path);
+            else _paths.Validate(path, token);
+        }
         catch (IOException) { throw new IOException(Localizer.Get("DeveloperCacheUnsafePath")); }
     }
 
     private long ValidateAndMeasure(string path, CancellationToken token)
     {
-        try { return _paths.ValidateAndMeasure(path, token); }
+        try
+        {
+            if (AllowsInternalSymlinks)
+            {
+                _paths.ValidateRoot(path);
+                return FileSystemCleaner.GetDirectorySize(path, token);
+            }
+            return _paths.ValidateAndMeasure(path, token);
+        }
         catch (IOException) { throw new IOException(Localizer.Get("DeveloperCacheUnsafePath")); }
     }
 
@@ -92,7 +115,10 @@ public sealed class DeveloperCacheCleanupItem : DiskSpaceCleanupItem
             PauseGate.WaitCurrentIfPaused(cancellationToken);
             if (_busy()) throw new IOException(Localizer.Get("DeveloperCacheBusy"));
             ValidateRootOnly(path);
-            FileSystemCleaner.DeleteDirectoryContents(path, cancellationToken);
+            if (AllowsInternalSymlinks)
+                FileSystemCleaner.DeleteDirectoryContentsRemovingLinks(path, cancellationToken);
+            else
+                FileSystemCleaner.DeleteDirectoryContents(path, cancellationToken);
             complete &= !Directory.Exists(path) || !Directory.EnumerateFileSystemEntries(path).Any();
         }
         return Task.FromResult(complete);

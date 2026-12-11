@@ -8,8 +8,9 @@ namespace JeekWindowsOptimizer;
 /// <summary>Fixed cache allowlists, with explicit user environment/configuration overrides.</summary>
 internal sealed class DeveloperCachePaths
 {
-    internal static readonly string[] Kinds = ["Pip", "Npm", "Npx", "Yarn", "Gradle", "GradleDistributions",
-        "Maven", "Cargo", "GoBuild", "VsComponentModel", "VsCode", "PackageCache"];
+    internal static readonly string[] Kinds = ["Pip", "Uv", "Npm", "Npx", "Yarn", "Bun", "Gradle", "GradleDistributions",
+        "Maven", "Cargo", "GoBuild", "GoMod", "Pub", "Playwright", "HuggingFace", "UnrealEngine", "AzureFunctionsTools",
+        "JetBrains", "VsComponentModel", "VsCode", "PackageCache", "PackageManagers"];
     internal string User { get; }
     internal string Local { get; }
     internal string Roaming { get; }
@@ -71,20 +72,63 @@ internal sealed class DeveloperCachePaths
     internal IReadOnlyList<string> Resolve(string kind) => kind switch
     {
         "Pip" => [Override("PIP_CACHE_DIR", Path.Join(Local, "pip", "Cache"))],
+        "Uv" => [Override("UV_CACHE_DIR", Path.Join(Local, "uv", "cache"))],
         "Npm" => NpmRoots().SelectMany(root => new[] { Path.Join(root, "_cacache"), Path.Join(root, "_logs") }).ToArray(),
         "Npx" => NpmRoots().Select(root => Path.Join(root, "_npx")).ToArray(),
         "Yarn" => [Override("YARN_CACHE_FOLDER", Path.Join(Local, "Yarn", "Cache"))],
+        "Bun" => [Override("BUN_INSTALL_CACHE_DIR", Path.Join(User, ".bun", "install", "cache"))],
         "Gradle" => [Path.Join(Override("GRADLE_USER_HOME", Path.Join(User, ".gradle")), "caches")],
         "GradleDistributions" => [Path.Join(Override("GRADLE_USER_HOME", Path.Join(User, ".gradle")), "wrapper", "dists")],
         "Maven" => [MavenRepository()],
         "Cargo" => [Path.Join(Override("CARGO_HOME", Path.Join(User, ".cargo")), "registry", "cache")],
         "GoBuild" => _environment("GOCACHE") == "off" ? [] : [Override("GOCACHE", Path.Join(Local, "go-build"))],
+        "GoMod" => [GoModCache()],
+        "Pub" => [Override("PUB_CACHE", Path.Join(Local, "Pub", "Cache"))],
+        "Playwright" => _environment("PLAYWRIGHT_BROWSERS_PATH") == "0" ? [] : [Override("PLAYWRIGHT_BROWSERS_PATH", Path.Join(Local, "ms-playwright"))],
+        "HuggingFace" => [HuggingFaceCache()],
+        "UnrealEngine" => [Path.Join(Local, "UnrealEngine", "Common", "DerivedDataCache"), Path.Join(Local, "UnrealEngine", "Common", "Zen", "Data")],
+        "AzureFunctionsTools" => [Path.Join(Local, "AzureFunctionsTools", "Releases")],
+        "JetBrains" => JetBrainsCaches(),
         "VsComponentModel" => VisualStudioCaches(),
         "VsCode" => new[] { "Code", "Code - Insiders" }.SelectMany(product =>
             new[] { "Cache", "Code Cache", "CachedData", "GPUCache" }.Select(cache => Path.Join(Roaming, product, cache))).ToArray(),
         "PackageCache" => [Path.Join(Shared, "Package Cache")],
+        "PackageManagers" => [ScoopCache(), Path.Join(Shared, "chocolatey", "cache")],
         _ => throw new ArgumentException("Unknown developer cache", nameof(kind)),
     };
+
+    private string GoModCache()
+    {
+        if (_environment("GOMODCACHE") is { Length: > 0 } modCache) return Absolute(modCache);
+        if (_environment("GOPATH") is { Length: > 0 } goPath)
+        {
+            var first = goPath.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).FirstOrDefault();
+            if (!string.IsNullOrEmpty(first)) return Path.Join(Absolute(first), "pkg", "mod");
+        }
+        return Path.Join(User, "go", "pkg", "mod");
+    }
+
+    private string HuggingFaceCache() =>
+        _environment("HUGGINGFACE_HUB_CACHE") is { Length: > 0 } hub
+            ? Absolute(hub)
+            : Path.Join(Override("HF_HOME", Path.Join(User, ".cache", "huggingface")), "hub");
+
+    private string ScoopCache() =>
+        _environment("SCOOP_CACHE") is { Length: > 0 } cache
+            ? Absolute(cache)
+            : Path.Join(Override("SCOOP", Path.Join(User, "scoop")), "cache");
+
+    private string[] JetBrainsCaches()
+    {
+        var root = Path.Join(Local, "JetBrains");
+        if (!FileSystemCleaner.IsPlainDirectoryPath(root)) throw new IOException("JetBrains cache root contains a link.");
+        if (!Directory.Exists(root)) return [];
+        return Directory.EnumerateDirectories(root)
+            .Where(path => Regex.IsMatch(Path.GetFileName(path),
+                @"^(?:Rider|IntelliJIdea|IdeaIC|PyCharm(?:CE)?|WebStorm|CLion|GoLand|DataGrip|PhpStorm|RubyMine|RustRover|AndroidStudio)\d",
+                RegexOptions.IgnoreCase))
+            .Select(path => Path.Join(path, "caches")).ToArray();
+    }
 
     private string[] VisualStudioCaches()
     {
@@ -120,7 +164,10 @@ internal sealed class DeveloperCachePaths
                 || full.StartsWith(tree + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
                 throw new IOException("Cache path is inside an installation or system directory.");
         }
-        foreach (var root in new[] { User, Local, Roaming, Shared, Path.Join(User, ".m2"), Path.Join(User, ".cargo"), Path.Join(User, ".gradle") })
+        foreach (var root in new[] { User, Local, Roaming, Shared, Path.Join(User, ".m2"), Path.Join(User, ".cargo"),
+            Path.Join(User, ".gradle"), Path.Join(User, ".bun"), Path.Join(User, "go"),
+            Path.Join(User, ".cache", "huggingface"), Path.Join(Local, "UnrealEngine"),
+            Path.Join(Local, "UnrealEngine", "Common", "Zen"), Path.Join(Local, "JetBrains") })
             if (string.Equals(full, root, StringComparison.OrdinalIgnoreCase)
                 || root.StartsWith(full + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
                 throw new IOException("Cache path overlaps a protected directory.");

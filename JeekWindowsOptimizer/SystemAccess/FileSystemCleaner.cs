@@ -16,6 +16,15 @@ public static class FileSystemCleaner
             ReturnSpecialDirectories = false,
         };
 
+    private static readonly EnumerationOptions TopLevelAllOptions =
+        new()
+        {
+            RecurseSubdirectories = false,
+            IgnoreInaccessible = true,
+            AttributesToSkip = FileAttributes.None,
+            ReturnSpecialDirectories = false,
+        };
+
     private static readonly EnumerationOptions TopLevelOptions =
         new()
         {
@@ -162,6 +171,87 @@ public static class FileSystemCleaner
         {
             return 0;
         }
+    }
+
+    /// <summary>
+    ///     Deletes everything inside <paramref name="directoryPath" /> (including symlink/junction
+    ///     entries themselves, never following them into targets) and keeps the directory itself.
+    ///     Used for caches like Hugging Face Hub whose internal layout uses symlinks.
+    /// </summary>
+    public static long DeleteDirectoryContentsRemovingLinks(
+        string directoryPath,
+        CancellationToken cancellationToken = default
+    )
+    {
+        if (!Directory.Exists(directoryPath) || !IsPlainDirectoryPath(directoryPath))
+            return 0;
+
+        return DeleteDirectoryContentsRemovingLinksValidated(new DirectoryInfo(directoryPath), cancellationToken);
+    }
+
+    private static long DeleteDirectoryContentsRemovingLinksValidated(
+        DirectoryInfo directory,
+        CancellationToken cancellationToken
+    )
+    {
+        long freed = 0;
+        try
+        {
+            foreach (var entry in directory.EnumerateFileSystemInfos("*", TopLevelAllOptions))
+            {
+                PauseGate.WaitCurrentIfPaused(cancellationToken);
+                if ((entry.Attributes & FileAttributes.ReparsePoint) != 0)
+                {
+                    try
+                    {
+                        if (entry is DirectoryInfo linkDir)
+                            linkDir.Delete(false);
+                        else
+                            entry.Delete();
+                    }
+                    catch
+                    {
+                        // Leave locked or inaccessible link.
+                    }
+                    continue;
+                }
+
+                freed += entry switch
+                {
+                    DirectoryInfo dir => DeleteDirectoryRemovingLinksValidated(dir, cancellationToken),
+                    FileInfo file => DeleteFile(file),
+                    _ => 0,
+                };
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch
+        {
+            // Root became inaccessible.
+        }
+
+        return freed;
+    }
+
+    private static long DeleteDirectoryRemovingLinksValidated(
+        DirectoryInfo directory,
+        CancellationToken cancellationToken
+    )
+    {
+        var freed = DeleteDirectoryContentsRemovingLinksValidated(directory, cancellationToken);
+        try
+        {
+            directory.Delete(false);
+        }
+        catch
+        {
+            // Not empty (locked files) or in use; leave it.
+        }
+
+        return freed;
     }
 
     /// <summary>
