@@ -374,7 +374,11 @@ public partial class MainViewModel
             cleanupItem.SetCheckedExplicitly(saved);
         var group = AllDiskSpaceGroups.FirstOrDefault(g => g.NameKey == item.GroupNameKey);
         if (group is null)
-            AllDiskSpaceGroups.Add(new DiskSpaceGroup(item.GroupNameKey, [item]));
+        {
+            group = new DiskSpaceGroup(item.GroupNameKey, [item]);
+            group.SetTargetDriveSelectedHandler(OnDiskSpaceGroupTargetDriveSelected);
+            AllDiskSpaceGroups.Add(group);
+        }
         else
             group.Items.Add(item);
 
@@ -385,6 +389,9 @@ public partial class MainViewModel
             if (item is DiskSpaceCleanupItem cleanup && args.PropertyName == nameof(DiskSpaceCleanupItem.IsChecked)
                 && cleanup.HasExplicitCheckedChoice)
                 _pendingCleanupSelections[item.NameKey] = cleanup.IsChecked;
+            if (item is DiskSpaceRelocationItem && args.PropertyName == nameof(DiskSpaceItem.State)
+                && item.State == DiskSpaceItemState.Done)
+                RefreshDiskSpaceGroupTargetDrives();
             if (args.PropertyName is nameof(DiskSpaceCleanupItem.IsChecked)
                 or nameof(DiskSpaceItem.State) or nameof(DiskSpaceItem.SizeBytes)
                 or nameof(DiskSpaceItem.QueuePosition) or nameof(DiskSpaceRelocationItem.SelectedTargetDrive))
@@ -449,7 +456,14 @@ public partial class MainViewModel
 
             var drives = await Task.Run(DiskSpaceItemManager.GetTargetDrives);
             foreach (var item in DiskSpaceRelocationItems)
-                item.SetTargetDrives(drives);
+            {
+                item.SetTargetDrives(
+                    drives,
+                    AppSettingsStore.GetDiskSpaceGroupTargetDrive(item.GroupNameKey),
+                    PreferSsdForGroup(item.GroupNameKey)
+                );
+            }
+            RefreshDiskSpaceGroupTargetDrives();
 
             // One sequential NTFS $MFT pass indexes every directory on the system drive (and lazily
             // any relocation drive) so all Disk Space items read sizes in microseconds.
@@ -487,6 +501,7 @@ public partial class MainViewModel
             _diskSpaceScanTotal = 0;
             _diskSpaceScanStartedTick = 0;
             IsDiskSpaceScanning = false;
+            RefreshDiskSpaceGroupTargetDrives();
             NotifyDiskSpaceProgressChanged();
             UpdateDiskSpaceSummary();
             if (!IsDiskSpaceBusy)
@@ -1127,7 +1142,13 @@ public partial class MainViewModel
                             MatchesSearch(terms, group.Name, item.Name, item.Description)
                         )
                         .ToArray();
-                    return new DiskSpaceGroup(group.NameKey, items);
+                    var filtered = new DiskSpaceGroup(group.NameKey, items);
+                    filtered.SetTargetDriveSelectedHandler(OnDiskSpaceGroupTargetDriveSelected);
+                    filtered.RefreshGroupTargetDrives(
+                        group.SelectedGroupTargetDrive?.Root ?? AppSettingsStore.GetDiskSpaceGroupTargetDrive(group.NameKey),
+                        PreferSsdForGroup(group.NameKey)
+                    );
+                    return filtered;
                 })
                 .Where(group => group.Items.Count > 0);
         }
@@ -1146,6 +1167,35 @@ public partial class MainViewModel
         _suppressGroupNavSelection = false;
 
         OnPropertyChanged(nameof(IsNoSearchResultsVisible));
+    }
+
+    private static bool PreferSsdForGroup(string groupNameKey) =>
+        groupNameKey == DeveloperCacheRelocationItem.DeveloperRelocationGroup;
+
+    private void OnDiskSpaceGroupTargetDriveSelected(DiskSpaceGroup sourceGroup, DriveOption drive)
+    {
+        AppSettingsStore.SetDiskSpaceGroupTargetDrive(sourceGroup.NameKey, drive.Root);
+        var master = AllDiskSpaceGroups.FirstOrDefault(g => g.NameKey == sourceGroup.NameKey);
+        if (master is not null && !ReferenceEquals(master, sourceGroup))
+            master.RefreshGroupTargetDrives(drive.Root, PreferSsdForGroup(master.NameKey));
+    }
+
+    private void RefreshDiskSpaceGroupTargetDrives()
+    {
+        foreach (var group in AllDiskSpaceGroups)
+            group.RefreshGroupTargetDrives(
+                AppSettingsStore.GetDiskSpaceGroupTargetDrive(group.NameKey),
+                PreferSsdForGroup(group.NameKey)
+            );
+        foreach (var group in DiskSpaceGroups)
+        {
+            if (AllDiskSpaceGroups.Contains(group))
+                continue;
+            group.RefreshGroupTargetDrives(
+                AppSettingsStore.GetDiskSpaceGroupTargetDrive(group.NameKey),
+                PreferSsdForGroup(group.NameKey)
+            );
+        }
     }
 
     [RelayCommand]
@@ -1189,6 +1239,11 @@ public partial class MainViewModel
             group.NotifyLanguageChanged();
             foreach (var item in group.Items)
                 item.NotifyLanguageChanged();
+        }
+        foreach (var group in DiskSpaceGroups)
+        {
+            if (!AllDiskSpaceGroups.Contains(group))
+                group.NotifyLanguageChanged();
         }
 
         RefreshSystemDriveUsage();

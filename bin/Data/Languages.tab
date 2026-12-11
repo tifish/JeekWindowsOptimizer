@@ -1039,6 +1039,8 @@ StartupServiceRunStopping	Stopping	正在停止
 StartupServiceRunPausing	Pausing	正在暂停
 StartupServiceRunResuming	Resuming	正在恢复
 DiskSpaceDeveloperRelocation	Move developer caches	开发缓存迁移
+DiskSpaceGroupTargetDrive	Target drive:	目标盘：
+DiskSpaceGroupTargetDriveTooltip	Applies this target drive to all visible idle items in this group.	将本组所有可见且空闲的迁移项统一切换到此目标盘。
 DeveloperRelocationEnvNotice	Close related IDEs, compilers, and terminals first. After moving, newly opened terminals and IDEs use the new location automatically; restart already-open ones to pick up the updated environment variable.	请先关闭相关 IDE、编译工具与终端。迁移完成后，新打开的终端和 IDE 会自动使用新路径；已打开的窗口需重启才能生效。
 DeveloperRelocationMavenNotice	Close Maven and Java IDEs first. This updates only <localRepository> in .m2\settings.xml while keeping your mirrors, servers, and credentials intact.	请先关闭 Maven 与 Java IDE。本操作仅更新 .m2\settings.xml 中的 <localRepository>，保留原有镜像、服务器与凭据配置。
 DeveloperRelocationSsdRecommended	Tip: build and dependency caches perform best on an SSD.	提示：依赖与编译缓存建议迁移到 SSD 以保持构建速度。

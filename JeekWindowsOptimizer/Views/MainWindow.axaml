@@ -1617,6 +1617,32 @@
                                                     </Border>
                                                 </StackPanel>
                                                 <StackPanel Grid.Column="1" Margin="0,0,12,0" Orientation="Horizontal" Spacing="2">
+                                                    <StackPanel
+                                                        Orientation="Horizontal"
+                                                        Spacing="6"
+                                                        Margin="0,0,8,0"
+                                                        VerticalAlignment="Center"
+                                                        IsVisible="{Binding ShowGroupTargetDrive}">
+                                                        <TextBlock
+                                                            VerticalAlignment="Center"
+                                                            FontSize="12"
+                                                            Foreground="{DynamicResource SecondaryTextBrush}"
+                                                            Text="{l:Localize DiskSpaceGroupTargetDrive}" />
+                                                        <ComboBox
+                                                            MinWidth="165"
+                                                            Padding="8,3"
+                                                            VerticalAlignment="Center"
+                                                            FontSize="12"
+                                                            ToolTip.Tip="{l:Localize DiskSpaceGroupTargetDriveTooltip}"
+                                                            ItemsSource="{Binding GroupTargetDrives}"
+                                                            SelectedItem="{Binding SelectedGroupTargetDrive}">
+                                                            <ComboBox.ItemTemplate>
+                                                                <DataTemplate x:DataType="local:DriveOption">
+                                                                    <TextBlock Text="{Binding Label}" />
+                                                                </DataTemplate>
+                                                            </ComboBox.ItemTemplate>
+                                                        </ComboBox>
+                                                    </StackPanel>
                                                     <Button
                                                         Classes="ghost-toolbar"
                                                         Padding="8,3"

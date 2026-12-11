@@ -43,6 +43,8 @@ public sealed class DriveOption(string root, long freeBytes, bool? isSsd)
 public abstract partial class DiskSpaceRelocationItem : DiskSpaceItem
 {
     private IReadOnlyList<DriveOption> _allDrives = [];
+    private string? _preferredDriveRoot;
+    private bool _preferSsdTarget;
 
     public override string GroupNameKey => "DiskSpaceRelocation";
 
@@ -163,10 +165,30 @@ public abstract partial class DiskSpaceRelocationItem : DiskSpaceItem
     ///     User folders return to the system drive via "restore default". Virtual
     ///     disks also allow a normal move to the system drive.
     /// </summary>
-    public void SetTargetDrives(IReadOnlyList<DriveOption> drives)
+    public void SetTargetDrives(
+        IReadOnlyList<DriveOption> drives,
+        string? preferredDriveRoot = null,
+        bool preferSsd = false
+    )
     {
         _allDrives = drives;
+        _preferredDriveRoot = preferredDriveRoot;
+        _preferSsdTarget = preferSsd;
         RefreshTargetDrives();
+    }
+
+    /// <summary>Switches <see cref="SelectedTargetDrive" /> to <paramref name="driveRoot" /> when offered and idle.</summary>
+    public bool TrySelectTargetDrive(string driveRoot)
+    {
+        if (IsBusy)
+            return false;
+        var match = TargetDrives.FirstOrDefault(d =>
+            string.Equals(d.Root, driveRoot, StringComparison.OrdinalIgnoreCase)
+        );
+        if (match is null)
+            return false;
+        SelectedTargetDrive = match;
+        return true;
     }
 
     private void RefreshTargetDrives()
@@ -184,6 +206,12 @@ public abstract partial class DiskSpaceRelocationItem : DiskSpaceItem
             TargetDrives.FirstOrDefault(d =>
                 string.Equals(d.Root, previous, StringComparison.OrdinalIgnoreCase)
             )
+            ?? TargetDrives.FirstOrDefault(d =>
+                string.Equals(d.Root, _preferredDriveRoot, StringComparison.OrdinalIgnoreCase)
+            )
+            ?? (_preferSsdTarget
+                ? TargetDrives.Where(d => d.IsSsd == true).OrderByDescending(d => d.FreeBytes).FirstOrDefault()
+                : null)
             ?? TargetDrives.OrderByDescending(d => d.FreeBytes).FirstOrDefault();
 
         if (!HasTargetDrives)

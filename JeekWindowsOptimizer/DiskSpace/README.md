@@ -75,7 +75,7 @@ AI CLI / 开发工具历史版本与更新残留：`AiToolVersionCleanup` / `AiT
 
 应用、着色器与通用更新器缓存：`ElectronUpdaterCleanupItem` 自动扫描 `%LOCALAPPDATA%\*-updater` 的 `installer.exe` 与 `pending\`（保留 `current.blockmap` 并跳过已有独立 AI 工具项管理的目录以避免重复计入）；`AppCacheCleanupItem` / `AppCachePaths` 提供 DirectX/NVIDIA/AMD/Intel 着色器缓存、RDP 位图缓存、Steam/Epic Games 网页缓存、Discord/Spotify 缓存、微信更新与日志（不碰聊天记录）以及 Cursor/Windsurf/Trae/T3 Code 运行缓存，全部不跟随重解析点且遇到占用文件直接跳过不失败。`DeveloperCachePaths` 同步扩展 uv、Bun、Go 模块缓存、Dart/Flutter Pub、Playwright、Hugging Face Hub（保留 `token`）、Unreal Engine（`DerivedDataCache` + `Zen\Data`，保留 `Zen\Install` 并守卫 `UnrealEditor`/`zenserver` 进程）、Azure Functions Core Tools、JetBrains IDE 缓存与 Scoop/Chocolatey 下载缓存。Debug MCP 的 `app_caches` 与 `developer` 场景提供隔离验证。
 
-选择与持久化：每个分组有“全选 / 全不选”，作用于当前显示的行（搜索过滤后同样只作用于可见行），跳过忙碌行，迁移项还要有可用目标盘。全选不区分风险等级，确认框会逐条列出待清理项。清理项的勾选状态按 `NameKey` 存进 `RoamingSettings.DiskSpaceCleanupSelections`，在窗口失焦和关闭时写盘。
+选择与持久化：每个分组有“全选 / 全不选”，作用于当前显示的行（搜索过滤后同样只作用于可见行），跳过忙碌行，迁移项还要有可用目标盘。全选不区分风险等级，确认框会逐条列出待清理项。迁移分组标题栏另提供统一的“目标盘”下拉框，切换后同步应用到本组所有可见且空闲的迁移行（跳过已在该盘上的项），并按分组名保存在本机 `MachineSettings.DiskSpaceGroupTargetDrives`（不随漫游同步）；开发缓存迁移组无历史记录时优先推荐 SSD。清理项的勾选状态按 `NameKey` 存进 `RoamingSettings.DiskSpaceCleanupSelections`，在窗口失焦和关闭时写盘。
 
 WSL / Docker 迁移：WSL 2 发行版用 WSL 自己的 `--manage --move`（先 `--terminate`，迁移后不自动启动，避免拉起用户的服务），目标是 `<盘>:\WSL\<名称>-<id 前 8 位>`；旧版 Docker 数据以 `docker-desktop-data` 发行版的形式出现，`docker-desktop` 不显示。Docker 托管磁盘（`DockerDiskStorage`）离线复制 `docker_data.vhdx`：全程要求 Docker 已退出，复制后按 SHA256 校验，再用目录联接把原路径指向新位置，Docker 自己的配置不动；切换前后有备份目录和领占目录，切换成功后不再回滚，只在清理残留失败时提示人工处理。恢复默认位置把数据搬回联接前的原路径。
 

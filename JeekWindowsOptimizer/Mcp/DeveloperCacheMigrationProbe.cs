@@ -262,7 +262,75 @@ internal static class DeveloperCacheMigrationProbe
             Check(cachePaths.Resolve("UnrealEngine").Contains(ueTarget, StringComparer.OrdinalIgnoreCase),
                 "DeveloperCachePaths respects UE-LocalDataCachePath override");
 
-            // 8. Registration & localization verification for all 14 kinds.
+            // 8. Group target drive selector: SSD preference for developer group, saved drive precedence,
+            //    bulk sync across rows (skipping items already on target drive), and MachineSettings roundtrip.
+            var cleanupGroup = new DiskSpaceGroup("DiskSpaceCleanup", [new TempFilesCleanupItem()]);
+            cleanupGroup.RefreshGroupTargetDrives(null, preferSsd: false);
+            Check(!cleanupGroup.ShowGroupTargetDrive, "cleanup group hides target drive selector");
+
+            var driveC = new DriveOption(DiskSpaceItemManager.SystemDriveRoot, 500_000_000_000, true);
+            var hddD = new DriveOption(@"D:\", 4_000_000_000_000, false);
+            var ssdE = new DriveOption(@"E:\", 1_000_000_000_000, true);
+            var ssdF = new DriveOption(@"F:\", 500_000_000_000, true);
+            DriveOption[] mockDrives = [driveC, hddD, ssdE, ssdF];
+
+            var devRow1 = new DeveloperCacheRelocationItem("NuGet", storage);
+            var devRow2 = new DeveloperCacheRelocationItem("Gradle", storage);
+            await devRow1.RefreshAsync();
+            await devRow2.RefreshAsync();
+            devRow1.SetTargetDrives(mockDrives, preferredDriveRoot: null, preferSsd: true);
+            devRow2.SetTargetDrives(mockDrives, preferredDriveRoot: null, preferSsd: true);
+            Check(devRow1.SelectedTargetDrive?.Root == @"E:\" && devRow2.SelectedTargetDrive?.Root == @"E:\",
+                "developer relocation defaults to largest SSD over larger HDD");
+
+            var devGroup = new DiskSpaceGroup(DeveloperCacheRelocationItem.DeveloperRelocationGroup, [devRow1, devRow2]);
+            string? savedDriveRoot = null;
+            devGroup.SetTargetDriveSelectedHandler((_, d) => savedDriveRoot = d.Root);
+            devGroup.RefreshGroupTargetDrives(preferredDriveRoot: null, preferSsd: true);
+            Check(devGroup.ShowGroupTargetDrive && devGroup.SelectedGroupTargetDrive?.Root == @"E:\" && savedDriveRoot is null,
+                "group selector initializes to preferred SSD without triggering spurious save");
+
+            // User picks D: (HDD) -> both rows sync immediately and persistence callback fires.
+            devGroup.SelectedGroupTargetDrive = devGroup.GroupTargetDrives.Single(d => d.Root == @"D:\");
+            Check(devRow1.SelectedTargetDrive?.Root == @"D:\" && devRow2.SelectedTargetDrive?.Root == @"D:\"
+                && savedDriveRoot == @"D:\",
+                "selecting group target drive syncs all rows and notifies persistence");
+
+            // Saved drive takes precedence over SSD default on next load.
+            var devRow3 = new DeveloperCacheRelocationItem("Pip", storage);
+            await devRow3.RefreshAsync();
+            devRow3.SetTargetDrives(mockDrives, preferredDriveRoot: @"F:\", preferSsd: true);
+            Check(devRow3.SelectedTargetDrive?.Root == @"F:\", "saved drive root takes precedence over SSD default");
+
+            // Standard relocation group without preferSsd defaults to largest free drive (D:).
+            var stdGroup = new DiskSpaceGroup("DiskSpaceRelocation", [devRow3]);
+            stdGroup.RefreshGroupTargetDrives(preferredDriveRoot: null, preferSsd: false);
+            Check(stdGroup.SelectedGroupTargetDrive?.Root == @"D:\", "standard relocation group defaults to largest free drive");
+
+            // MachineSettings serialization roundtrip for DiskSpaceGroupTargetDrives.
+            var machineSettings = new MachineSettings
+            {
+                DiskSpaceGroupTargetDrives = new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    [DeveloperCacheRelocationItem.DeveloperRelocationGroup] = @"E:\",
+                    ["DiskSpaceRelocation"] = @"D:\",
+                },
+            };
+            var roundtrippedMachine = System.Text.Json.JsonSerializer.Deserialize(
+                System.Text.Json.JsonSerializer.Serialize(machineSettings, OptimizerJsonContext.Default.MachineSettings),
+                OptimizerJsonContext.Default.MachineSettings
+            )!;
+            Check(roundtrippedMachine.DiskSpaceGroupTargetDrives?[DeveloperCacheRelocationItem.DeveloperRelocationGroup] == @"E:\"
+                && roundtrippedMachine.DiskSpaceGroupTargetDrives?["DiskSpaceRelocation"] == @"D:\",
+                "MachineSettings.DiskSpaceGroupTargetDrives JSON roundtrip");
+
+            // 9. Registration & localization verification for all 14 kinds.
+            Check(!string.IsNullOrWhiteSpace(Localizer.Get("DiskSpaceGroupTargetDrive"))
+                && Localizer.Get("DiskSpaceGroupTargetDrive") != "DiskSpaceGroupTargetDrive",
+                "group target drive label localized");
+            Check(!string.IsNullOrWhiteSpace(Localizer.Get("DiskSpaceGroupTargetDriveTooltip"))
+                && Localizer.Get("DiskSpaceGroupTargetDriveTooltip") != "DiskSpaceGroupTargetDriveTooltip",
+                "group target drive tooltip localized");
             Check(!string.IsNullOrWhiteSpace(Localizer.Get(DeveloperCacheRelocationItem.DeveloperRelocationGroup))
                 && Localizer.Get(DeveloperCacheRelocationItem.DeveloperRelocationGroup) != DeveloperCacheRelocationItem.DeveloperRelocationGroup,
                 "developer relocation group localized");
@@ -279,7 +347,7 @@ internal static class DeveloperCacheMigrationProbe
             Check(created.Select(i => i.NameKey).Distinct(StringComparer.Ordinal).Count() == created.Count,
                 "no duplicate NameKey across all DiskSpace items");
 
-            return $"PASS developer_migration: all {DeveloperCacheRelocationStorage.Kinds.Length} relocation specs verified (dynamic discovery, disabled-env skip, NuGet move/re-move/restore, GoMod read-only files, HuggingFace internal symlink preservation & external symlink rejection, Maven XML namespace/credentials preservation, busy-process & occupied-target guards, pre-switch rollback, UE-LocalDataCachePath sync, localization & registration)";
+            return $"PASS developer_migration: all {DeveloperCacheRelocationStorage.Kinds.Length} relocation specs verified (dynamic discovery, disabled-env skip, NuGet move/re-move/restore, GoMod read-only files, HuggingFace internal symlink preservation & external symlink rejection, Maven XML namespace/credentials preservation, busy-process & occupied-target guards, pre-switch rollback, UE-LocalDataCachePath sync, group target drive selector/SSD default/MachineSettings persistence, localization & registration)";
         }
         finally
         {

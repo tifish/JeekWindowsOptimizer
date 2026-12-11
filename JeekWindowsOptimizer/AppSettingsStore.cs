@@ -23,6 +23,8 @@ internal sealed class MachineSettings
     public StorageLocation StorageLocation { get; set; } = StorageLocation.UserDirectory;
 
     public string? CustomStoragePath { get; set; }
+
+    public Dictionary<string, string>? DiskSpaceGroupTargetDrives { get; set; }
 }
 
 /// <summary>Machine-independent user preferences. Stored according to the active <see cref="StorageLocation" />.</summary>
@@ -234,6 +236,24 @@ internal static class AppSettingsStore
             Machine = merged;
             _baseMachine = JsonSettingsFile.Clone(merged, OptimizerJsonContext.Default.MachineSettings);
         }
+    }
+
+    public static string? GetDiskSpaceGroupTargetDrive(string groupNameKey) =>
+        Machine.DiskSpaceGroupTargetDrives?.TryGetValue(groupNameKey, out var driveRoot) == true
+        && !string.IsNullOrWhiteSpace(driveRoot)
+            ? driveRoot
+            : null;
+
+    public static void SetDiskSpaceGroupTargetDrive(string groupNameKey, string driveRoot)
+    {
+        if (string.IsNullOrWhiteSpace(groupNameKey) || string.IsNullOrWhiteSpace(driveRoot))
+            return;
+        Machine.DiskSpaceGroupTargetDrives ??= new(StringComparer.Ordinal);
+        if (Machine.DiskSpaceGroupTargetDrives.TryGetValue(groupNameKey, out var existing)
+            && string.Equals(existing, driveRoot, StringComparison.OrdinalIgnoreCase))
+            return;
+        Machine.DiskSpaceGroupTargetDrives[groupNameKey] = driveRoot;
+        SaveMachine();
     }
 
     public static void SaveRoaming(bool forceAllLocal = false)

@@ -6,6 +6,9 @@ namespace JeekWindowsOptimizer;
 
 public partial class DiskSpaceGroup : ObservableObject
 {
+    private bool _suppressTargetDriveSync;
+    private Action<DiskSpaceGroup, DriveOption>? _onTargetDriveUserSelected;
+
     public DiskSpaceGroup(string nameKey, IEnumerable<DiskSpaceItem> items)
     {
         NameKey = nameKey;
@@ -18,6 +21,15 @@ public partial class DiskSpaceGroup : ObservableObject
 
     public ObservableCollection<DiskSpaceItem> Items { get; }
 
+    public ObservableCollection<DriveOption> GroupTargetDrives { get; } = [];
+
+    [ObservableProperty]
+    public partial DriveOption? SelectedGroupTargetDrive { get; set; }
+
+    public bool HasRelocationItems => Items.OfType<DiskSpaceRelocationItem>().Any();
+
+    public bool ShowGroupTargetDrive => HasRelocationItems && GroupTargetDrives.Count > 0;
+
     [ObservableProperty]
     public partial bool IsExpanded { get; set; }
 
@@ -25,9 +37,91 @@ public partial class DiskSpaceGroup : ObservableObject
 
     public string NavDisplayName => $"{Name} ({Items.Count})";
 
+    public void SetTargetDriveSelectedHandler(Action<DiskSpaceGroup, DriveOption>? handler) =>
+        _onTargetDriveUserSelected = handler;
+
+    /// <summary>
+    ///     Rebuilds the group-level target drive selector from available non-system drives
+    ///     offered by relocation rows in this group. Never triggers row synchronization on its own.
+    /// </summary>
+    public void RefreshGroupTargetDrives(string? preferredDriveRoot, bool preferSsd)
+    {
+        var previous = SelectedGroupTargetDrive?.Root;
+        var offered = Items
+            .OfType<DiskSpaceRelocationItem>()
+            .SelectMany(item => item.TargetDrives)
+            .Where(d => !d.IsSameDrive(DiskSpaceItemManager.SystemDriveRoot))
+            .GroupBy(d => d.Root, StringComparer.OrdinalIgnoreCase)
+            .Select(g => g.First())
+            .OrderByDescending(d => d.FreeBytes)
+            .ToList();
+
+        _suppressTargetDriveSync = true;
+        try
+        {
+            GroupTargetDrives.Clear();
+            foreach (var drive in offered)
+                GroupTargetDrives.Add(drive);
+
+            SelectedGroupTargetDrive =
+                GroupTargetDrives.FirstOrDefault(d =>
+                    string.Equals(d.Root, previous, StringComparison.OrdinalIgnoreCase)
+                )
+                ?? GroupTargetDrives.FirstOrDefault(d =>
+                    string.Equals(d.Root, preferredDriveRoot, StringComparison.OrdinalIgnoreCase)
+                )
+                ?? (preferSsd
+                    ? GroupTargetDrives.Where(d => d.IsSsd == true).OrderByDescending(d => d.FreeBytes).FirstOrDefault()
+                    : null)
+                ?? GroupTargetDrives.FirstOrDefault();
+        }
+        finally
+        {
+            _suppressTargetDriveSync = false;
+        }
+
+        OnPropertyChanged(nameof(HasRelocationItems));
+        OnPropertyChanged(nameof(ShowGroupTargetDrive));
+    }
+
+    partial void OnSelectedGroupTargetDriveChanged(DriveOption? value)
+    {
+        if (_suppressTargetDriveSync || value is null)
+            return;
+
+        ApplyTargetDriveToItems(value.Root);
+        _onTargetDriveUserSelected?.Invoke(this, value);
+    }
+
+    public void ApplyTargetDriveToItems(string driveRoot)
+    {
+        foreach (var relocation in Items.OfType<DiskSpaceRelocationItem>())
+            relocation.TrySelectTargetDrive(driveRoot);
+    }
+
     public void NotifyLanguageChanged()
     {
         OnPropertyChanged(nameof(Name));
         OnPropertyChanged(nameof(NavDisplayName));
+        if (GroupTargetDrives.Count > 0)
+        {
+            // DriveOption.Label reads the localizer on access; re-inserting makes the ComboBox refresh its text.
+            var selectedRoot = SelectedGroupTargetDrive?.Root;
+            var snapshot = GroupTargetDrives.ToList();
+            _suppressTargetDriveSync = true;
+            try
+            {
+                GroupTargetDrives.Clear();
+                foreach (var drive in snapshot)
+                    GroupTargetDrives.Add(drive);
+                SelectedGroupTargetDrive = GroupTargetDrives.FirstOrDefault(d =>
+                    string.Equals(d.Root, selectedRoot, StringComparison.OrdinalIgnoreCase)
+                );
+            }
+            finally
+            {
+                _suppressTargetDriveSync = false;
+            }
+        }
     }
 }
