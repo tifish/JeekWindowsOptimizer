@@ -984,8 +984,8 @@ public partial class MainViewModel
                 return new(false);
             }
         }
-        var targetRoot = drive?.Root ?? (item is UserFolderRelocationItem folder
-            ? Path.GetPathRoot(folder.DefaultLocation) : null);
+        var targetRoot = drive?.Root ?? (Path.IsPathFullyQualified(item.DefaultLocationText)
+            ? Path.GetPathRoot(item.DefaultLocationText) : null);
         if (targetRoot is not null)
         {
             // Read at execution time; preceding moves may have consumed the free space.

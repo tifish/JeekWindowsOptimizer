@@ -111,6 +111,7 @@ public static class DebugMcpContract
             new()),
         Tool("virtual_disk_migration_probe", "Test WSL orchestration and real Docker disk copy/junction/restore against isolated temporary fixtures. Does not move installed distributions or Docker data.", new()),
         Tool("wsl_native_migration_probe", "Create a random temporary WSL 2 distribution, migrate it across two NTFS drives and back, verify its exported filesystem, then unregister only that fixture. Does not move user distributions.", new()),
+        Tool("developer_cache_migration_probe", "Test dynamic discovery, native env-var/Maven relocation, internal symlink preservation, read-only files, safety guards, and rollback for developer cache relocation against isolated temporary fixtures. Does not modify real user caches or environment variables.", new()),
         Tool("disk_space_cleanup_probe",
             "Run isolated cleanup regression checks in the app. Does not clean user data.",
             new() { ["scenario"] = Prop("string", "Scenario: accuracy | browser | nuget | user_dumps | queue | pause | progress | exit_guard | shadows | hibernation | drivers | graphics | installer_baseline | lcu | developer | ai_tools | app_caches | pnpm | selection | services | disk_cleanup | previous_installation | mft | large_size.") }),

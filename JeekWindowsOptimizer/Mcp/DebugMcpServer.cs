@@ -152,6 +152,11 @@ internal static class DebugMcpServer
             var task = await OnUiAsync(VirtualDiskMigrationProbe.RunNativeWslAsync);
             return ToolText(await task);
         });
+        host.AddTool("developer_cache_migration_probe", async _ =>
+        {
+            var task = await OnUiAsync(DeveloperCacheMigrationProbe.RunAsync);
+            return ToolText(await task);
+        });
         host.AddTool("disk_space_cleanup_probe", async args =>
         {
             var scenario = args["scenario"]?.GetValue<string>() ?? "accuracy";

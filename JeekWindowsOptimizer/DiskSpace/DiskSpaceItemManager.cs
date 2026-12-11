@@ -136,6 +136,9 @@ public static class DiskSpaceItemManager
                 "VideosRelocationName",
                 "VideosRelocationDescription"
             ),
+
+            // Dynamically discovered developer caches suitable for native relocation to <Drive>:\DevCache\<Tool>.
+            .. DeveloperCacheRelocationStorage.Discover(),
         ];
     }
 

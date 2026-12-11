@@ -1,0 +1,307 @@
+using System.Xml.Linq;
+using Jeek.Avalonia.Localization;
+
+namespace JeekWindowsOptimizer.Mcp;
+
+/// <summary>
+///     Isolated end-to-end verification for developer cache relocation:
+///     dynamic discovery, native env-var move/re-move/restore, read-only Go module cache files,
+///     Hugging Face internal symlink preservation & external symlink rejection, Maven settings.xml
+///     namespace/credential preservation, busy-process guard, target-exists guard, cancellation
+///     rollback, and registration/localization checks. Runs strictly in a temporary directory with
+///     an in-memory environment store.
+/// </summary>
+internal static class DeveloperCacheMigrationProbe
+{
+    private sealed class FakeEnvironmentStore : IEnvironmentStore
+    {
+        public Dictionary<string, string> User { get; } = new(StringComparer.OrdinalIgnoreCase);
+        public Dictionary<string, string> Machine { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+        public string? GetUser(string name) => User.GetValueOrDefault(name);
+
+        public string? GetEffective(string name) =>
+            User.GetValueOrDefault(name) ?? Machine.GetValueOrDefault(name);
+
+        public void SetUser(string name, string? value)
+        {
+            if (value is null)
+                User.Remove(name);
+            else
+                User[name] = value;
+        }
+    }
+
+    internal static async Task<string> RunAsync()
+    {
+        var root = Path.Join(Path.GetTempPath(), "JeekDevRelocProbe-" + Guid.NewGuid().ToString("N"));
+        var user = Path.Join(root, "user");
+        var local = Path.Join(root, "local");
+        var roaming = Path.Join(root, "roaming");
+        var shared = Path.Join(root, "shared");
+        var outside = Path.Join(root, "outside");
+        var driveD = Path.Join(root, "driveD");
+        var driveE = Path.Join(root, "driveE");
+        foreach (var dir in new[] { user, local, roaming, shared, outside, driveD, driveE })
+            Directory.CreateDirectory(dir);
+
+        var env = new FakeEnvironmentStore();
+        var busyKind = (string?)null;
+        var storage = new DeveloperCacheRelocationStorage(
+            user,
+            local,
+            roaming,
+            shared,
+            env,
+            kind => string.Equals(kind, busyKind, StringComparison.Ordinal)
+        );
+
+        static void Check(bool condition, string name) => DiskSpaceCleanupProbe.Require(condition, name);
+
+        static string Write(string path, int bytes = 128, bool readOnly = false)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            var data = new byte[bytes];
+            for (var i = 0; i < data.Length; i++)
+                data[i] = (byte)((i * 31 + 7) & 0xFF);
+            File.WriteAllBytes(path, data);
+            if (readOnly)
+                File.SetAttributes(path, FileAttributes.ReadOnly);
+            return path;
+        }
+
+        try
+        {
+            // 1. Dynamic discovery: empty machine discovers 0 items.
+            Check(storage.DiscoverItems().Count == 0, "empty machine discovers no developer relocation items");
+
+            // Disabled overrides (GOCACHE=off, PLAYWRIGHT_BROWSERS_PATH=0) stay hidden even if default dirs exist.
+            Write(Path.Join(local, "go-build", "00", "entry"), 64);
+            Write(Path.Join(local, "ms-playwright", "chromium", "chrome.exe"), 64);
+            env.User["GOCACHE"] = "off";
+            env.User["PLAYWRIGHT_BROWSERS_PATH"] = "0";
+            Check(!storage.ShouldDiscover("GoBuild"), "GOCACHE=off is skipped by discovery");
+            Check(!storage.ShouldDiscover("Playwright"), "PLAYWRIGHT_BROWSERS_PATH=0 is skipped by discovery");
+            env.User.Remove("GOCACHE");
+            env.User.Remove("PLAYWRIGHT_BROWSERS_PATH");
+            Check(storage.ShouldDiscover("GoBuild") && storage.ShouldDiscover("Playwright"),
+                "clearing disabled flags restores discovery");
+
+            // Explicit env var discovers the item even before its directory exists.
+            env.User["PUB_CACHE"] = Path.Join(driveD, "DevCache", "Pub");
+            Check(storage.ShouldDiscover("Pub"), "configured env var discovered even before dir creation");
+            var pubItem = new DeveloperCacheRelocationItem("Pub", storage);
+            await pubItem.RefreshAsync();
+            Check(!pubItem.IsAtDefaultLocation && pubItem.SizeBytes == 0, "configured non-default item reports not at default");
+            env.User.Remove("PUB_CACHE");
+
+            // 2. NuGet roundtrip: move -> re-move to second drive -> restore default.
+            var nugetDefault = storage.GetDefaultLocation("NuGet");
+            var nugetPkg = Write(Path.Join(nugetDefault, "demo.pkg", "1.0.0", "demo.nupkg"), 4096);
+            var nugetItem = new DeveloperCacheRelocationItem("NuGet", storage);
+            await nugetItem.RefreshAsync();
+            Check(nugetItem.IsAtDefaultLocation && nugetItem.SizeBytes == 4096 && !nugetItem.IsChecked,
+                "NuGet initial scan, default state, and unchecked default");
+            Check(nugetItem.GroupNameKey == DeveloperCacheRelocationItem.DeveloperRelocationGroup,
+                "NuGet uses dedicated developer relocation group");
+            Check(nugetItem.GetTargetPath(new DriveOption(@"D:\", 1_000_000_000, true))
+                .Equals(@"D:\DevCache\NuGet", StringComparison.OrdinalIgnoreCase),
+                "NuGet target path uses unified DevCache root");
+
+            var nugetTargetD = Path.Join(driveD, "DevCache", "NuGet");
+            var nugetTargetE = Path.Join(driveE, "DevCache", "NuGet");
+            var progressUpdates = 0;
+            var progress = new Progress<DeveloperCacheRelocationStorage.ProgressUpdate>(_ => Interlocked.Increment(ref progressUpdates));
+
+            // Busy process guard blocks move without touching disk or env.
+            busyKind = "NuGet";
+            var busyThrew = false;
+            try { await storage.MoveAsync("NuGet", nugetDefault, nugetTargetD, isRestore: false, progress, CancellationToken.None); }
+            catch (IOException) { busyThrew = true; }
+            Check(busyThrew && File.Exists(nugetPkg) && env.GetUser("NUGET_PACKAGES") is null && !Directory.Exists(nugetTargetD),
+                "busy process guard aborts move cleanly");
+            busyKind = null;
+
+            // Real move to driveD.
+            await storage.MoveAsync("NuGet", nugetDefault, nugetTargetD, isRestore: false, progress, CancellationToken.None);
+            Check(env.GetUser("NUGET_PACKAGES") == nugetTargetD, "NUGET_PACKAGES set to driveD target");
+            Check(File.Exists(Path.Join(nugetTargetD, "demo.pkg", "1.0.0", "demo.nupkg")) && !Directory.Exists(nugetDefault),
+                "NuGet files moved and old default directory removed");
+            await nugetItem.RefreshAsync();
+            Check(!nugetItem.IsAtDefaultLocation && nugetItem.CurrentLocation == nugetTargetD && nugetItem.SizeBytes == 4096,
+                "NuGet refresh reflects moved location");
+
+            // Re-move from driveD to driveE.
+            await storage.MoveAsync("NuGet", nugetTargetD, nugetTargetE, isRestore: false, progress, CancellationToken.None);
+            Check(env.GetUser("NUGET_PACKAGES") == nugetTargetE && !Directory.Exists(nugetTargetD)
+                && File.Exists(Path.Join(nugetTargetE, "demo.pkg", "1.0.0", "demo.nupkg")),
+                "NuGet re-move between data locations succeeds");
+
+            // Non-empty target protection: refuse to overwrite existing target.
+            var occupiedTarget = Path.Join(driveD, "DevCache", "NuGetOccupied");
+            var occupiedFile = Write(Path.Join(occupiedTarget, "existing.txt"), 50);
+            var targetExistsThrew = false;
+            try { await storage.MoveAsync("NuGet", nugetTargetE, occupiedTarget, isRestore: false, null, CancellationToken.None); }
+            catch (IOException) { targetExistsThrew = true; }
+            Check(targetExistsThrew && File.Exists(occupiedFile) && env.GetUser("NUGET_PACKAGES") == nugetTargetE,
+                "non-empty target is rejected without overwriting");
+
+            // Restore NuGet back to default (allow pre-existing empty default dir).
+            Directory.CreateDirectory(nugetDefault);
+            await storage.MoveAsync("NuGet", nugetTargetE, nugetDefault, isRestore: true, null, CancellationToken.None);
+            Check(env.GetUser("NUGET_PACKAGES") is null && File.Exists(nugetPkg) && !Directory.Exists(nugetTargetE),
+                "NuGet restore moves files back and clears NUGET_PACKAGES");
+            await nugetItem.RefreshAsync();
+            Check(nugetItem.IsAtDefaultLocation && nugetItem.SizeBytes == 4096, "NuGet back at default location");
+
+            // 3. GoMod read-only files copy & delete cleanly.
+            var goModDefault = storage.GetDefaultLocation("GoMod");
+            var roFile = Write(Path.Join(goModDefault, "github.com", "demo@v1.0.0", "go.mod"), 300, readOnly: true);
+            var goModTarget = Path.Join(driveD, "DevCache", "GoMod");
+            await storage.MoveAsync("GoMod", goModDefault, goModTarget, isRestore: false, null, CancellationToken.None);
+            var movedRo = Path.Join(goModTarget, "github.com", "demo@v1.0.0", "go.mod");
+            Check(env.GetUser("GOMODCACHE") == goModTarget && File.Exists(movedRo) && !Directory.Exists(goModDefault),
+                "GoMod read-only files move and source cleans up");
+            await storage.MoveAsync("GoMod", goModTarget, goModDefault, isRestore: true, null, CancellationToken.None);
+            Check(env.GetUser("GOMODCACHE") is null && File.Exists(roFile) && !Directory.Exists(goModTarget),
+                "GoMod read-only restore succeeds");
+
+            // 4. HuggingFace internal relative symlink preservation + external symlink rejection.
+            var hfDefault = storage.GetDefaultLocation("HuggingFace");
+            var hfToken = Write(Path.Join(hfDefault, "token"), 32);
+            var hfBlob = Write(Path.Join(hfDefault, "hub", "models--demo", "blobs", "sha256abc"), 512);
+            var hfSnapDir = Path.Join(hfDefault, "hub", "models--demo", "snapshots", "rev1");
+            Directory.CreateDirectory(hfSnapDir);
+            var hfLink = Path.Join(hfSnapDir, "model.bin");
+            File.CreateSymbolicLink(hfLink, Path.Join("..", "..", "blobs", "sha256abc"));
+
+            var hfTarget = Path.Join(driveD, "DevCache", "HuggingFace");
+            await storage.MoveAsync("HuggingFace", hfDefault, hfTarget, isRestore: false, null, CancellationToken.None);
+            var movedToken = Path.Join(hfTarget, "token");
+            var movedBlob = Path.Join(hfTarget, "hub", "models--demo", "blobs", "sha256abc");
+            var movedLink = Path.Join(hfTarget, "hub", "models--demo", "snapshots", "rev1", "model.bin");
+            var movedLinkInfo = new FileInfo(movedLink);
+            Check(env.GetUser("HF_HOME") == hfTarget && File.Exists(movedToken) && File.Exists(movedBlob)
+                && movedLinkInfo.Exists && (movedLinkInfo.Attributes & FileAttributes.ReparsePoint) != 0
+                && !Directory.Exists(hfDefault),
+                "HuggingFace preserves token and internal relative symlink without dereferencing");
+            var resolvedMovedLink = movedLinkInfo.ResolveLinkTarget(returnFinalTarget: true)?.FullName;
+            Check(resolvedMovedLink is not null && DeveloperCacheRelocationStorage.PathsEqual(resolvedMovedLink, movedBlob),
+                "HuggingFace moved symlink resolves to relocated blob");
+
+            // External symlink pointing outside cache root must be rejected.
+            var outsideKeep = Write(Path.Join(outside, "secret.txt"), 100);
+            var badLink = Path.Join(hfTarget, "escape.txt");
+            File.CreateSymbolicLink(badLink, outsideKeep);
+            var badLinkThrew = false;
+            try { await storage.MoveAsync("HuggingFace", hfTarget, hfDefault, isRestore: true, null, CancellationToken.None); }
+            catch (IOException) { badLinkThrew = true; }
+            Check(badLinkThrew && File.Exists(outsideKeep) && env.GetUser("HF_HOME") == hfTarget && !Directory.Exists(hfDefault),
+                "external symlink rejected without touching outside target or committing switch");
+            File.Delete(badLink);
+
+            // Clean restore of HuggingFace.
+            await storage.MoveAsync("HuggingFace", hfTarget, hfDefault, isRestore: true, null, CancellationToken.None);
+            Check(env.GetUser("HF_HOME") is null && File.Exists(hfToken) && File.Exists(hfBlob) && File.Exists(hfLink)
+                && !Directory.Exists(hfTarget),
+                "HuggingFace restore preserves internal symlinks and clears HF_HOME");
+
+            // 5. Maven settings.xml: preserve namespace, mirrors, and server credentials on move & restore.
+            var mavenDefault = storage.GetDefaultLocation("Maven");
+            var mavenJar = Write(Path.Join(mavenDefault, "com", "example", "demo.jar"), 256);
+            var mavenSettings = Path.Join(user, ".m2", "settings.xml");
+            Directory.CreateDirectory(Path.GetDirectoryName(mavenSettings)!);
+            File.WriteAllText(mavenSettings, """
+                <?xml version="1.0" encoding="utf-8"?>
+                <settings xmlns="http://maven.apache.org/SETTINGS/1.0.0">
+                  <servers>
+                    <server><id>private</id><username>user</username></server>
+                  </servers>
+                  <mirrors>
+                    <mirror><id>m1</id><url>https://mirror.example</url></mirror>
+                  </mirrors>
+                </settings>
+                """);
+            var mavenTarget = Path.Join(driveD, "DevCache", "Maven");
+            await storage.MoveAsync("Maven", mavenDefault, mavenTarget, isRestore: false, null, CancellationToken.None);
+            Check(storage.ReadMavenLocalRepository() == mavenTarget
+                && File.Exists(Path.Join(mavenTarget, "com", "example", "demo.jar"))
+                && !Directory.Exists(mavenDefault),
+                "Maven moves repository and writes localRepository");
+            var movedXml = XDocument.Load(mavenSettings);
+            Check(movedXml.Root!.Name.NamespaceName == "http://maven.apache.org/SETTINGS/1.0.0"
+                && movedXml.Descendants().Any(e => e.Name.LocalName == "server")
+                && movedXml.Descendants().Any(e => e.Name.LocalName == "mirror"),
+                "Maven preserves namespace, servers, and mirrors on move");
+
+            await storage.MoveAsync("Maven", mavenTarget, mavenDefault, isRestore: true, null, CancellationToken.None);
+            Check(storage.ReadMavenLocalRepository() is null && File.Exists(mavenJar) && !Directory.Exists(mavenTarget),
+                "Maven restore removes localRepository and moves jar back");
+            var restoredXml = XDocument.Load(mavenSettings);
+            Check(restoredXml.Descendants().Any(e => e.Name.LocalName == "server")
+                && restoredXml.Descendants().Any(e => e.Name.LocalName == "mirror"),
+                "Maven preserves servers and mirrors on restore");
+
+            // 6. Cancellation / pre-switch failure rollback leaves source & env untouched.
+            var uvDefault = storage.GetDefaultLocation("Uv");
+            var uvFile = Write(Path.Join(uvDefault, "wheel.whl"), 1024);
+            var uvTarget = Path.Join(driveD, "DevCache", "Uv");
+            var rollbackThrew = false;
+            try
+            {
+                await storage.MoveAsync("Uv", uvDefault, uvTarget, isRestore: false, null, CancellationToken.None,
+                    beforeConfigSwitch: () => throw new IOException("Simulated switch failure"));
+            }
+            catch (IOException) { rollbackThrew = true; }
+            Check(rollbackThrew && env.GetUser("UV_CACHE_DIR") is null && File.Exists(uvFile) && !Directory.Exists(uvTarget),
+                "failure before config switch rolls back newly created target and preserves source");
+
+            // 7. UE-LocalDataCachePath sync with DeveloperCachePaths cleanup resolver.
+            var ueTarget = Path.Join(driveD, "DevCache", "UnrealEngineDDC");
+            var cachePaths = new DeveloperCachePaths(user, local, roaming, shared, name => name == "UE-LocalDataCachePath" ? ueTarget : null);
+            Check(cachePaths.Resolve("UnrealEngine").Contains(ueTarget, StringComparer.OrdinalIgnoreCase),
+                "DeveloperCachePaths respects UE-LocalDataCachePath override");
+
+            // 8. Registration & localization verification for all 14 kinds.
+            Check(!string.IsNullOrWhiteSpace(Localizer.Get(DeveloperCacheRelocationItem.DeveloperRelocationGroup))
+                && Localizer.Get(DeveloperCacheRelocationItem.DeveloperRelocationGroup) != DeveloperCacheRelocationItem.DeveloperRelocationGroup,
+                "developer relocation group localized");
+            foreach (var kind in DeveloperCacheRelocationStorage.Kinds)
+            {
+                var item = new DeveloperCacheRelocationItem(kind, storage);
+                Check(!string.IsNullOrWhiteSpace(Localizer.Get(item.NameKey)) && Localizer.Get(item.NameKey) != item.NameKey,
+                    kind + " localized name");
+                Check(!string.IsNullOrWhiteSpace(Localizer.Get(item.DescriptionKey)) && Localizer.Get(item.DescriptionKey) != item.DescriptionKey,
+                    kind + " localized description");
+                Check(!string.IsNullOrWhiteSpace(item.MoveNotice), kind + " localized move notice");
+            }
+            var created = DiskSpaceItemManager.CreateItems();
+            Check(created.Select(i => i.NameKey).Distinct(StringComparer.Ordinal).Count() == created.Count,
+                "no duplicate NameKey across all DiskSpace items");
+
+            return $"PASS developer_migration: all {DeveloperCacheRelocationStorage.Kinds.Length} relocation specs verified (dynamic discovery, disabled-env skip, NuGet move/re-move/restore, GoMod read-only files, HuggingFace internal symlink preservation & external symlink rejection, Maven XML namespace/credentials preservation, busy-process & occupied-target guards, pre-switch rollback, UE-LocalDataCachePath sync, localization & registration)";
+        }
+        finally
+        {
+            // Clear read-only attributes before cleanup so GoMod fixture deletes cleanly.
+            try
+            {
+                if (Directory.Exists(root))
+                {
+                    foreach (var file in Directory.EnumerateFiles(root, "*", new EnumerationOptions
+                    {
+                        RecurseSubdirectories = true,
+                        AttributesToSkip = FileAttributes.ReparsePoint,
+                        IgnoreInaccessible = true,
+                    }))
+                    {
+                        try { File.SetAttributes(file, FileAttributes.Normal); }
+                        catch { }
+                    }
+                    Directory.Delete(root, recursive: true);
+                }
+            }
+            catch { }
+        }
+    }
+}

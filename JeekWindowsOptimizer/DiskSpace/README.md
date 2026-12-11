@@ -79,4 +79,6 @@ AI CLI / 开发工具历史版本与更新残留：`AiToolVersionCleanup` / `AiT
 
 WSL / Docker 迁移：WSL 2 发行版用 WSL 自己的 `--manage --move`（先 `--terminate`，迁移后不自动启动，避免拉起用户的服务），目标是 `<盘>:\WSL\<名称>-<id 前 8 位>`；旧版 Docker 数据以 `docker-desktop-data` 发行版的形式出现，`docker-desktop` 不显示。Docker 托管磁盘（`DockerDiskStorage`）离线复制 `docker_data.vhdx`：全程要求 Docker 已退出，复制后按 SHA256 校验，再用目录联接把原路径指向新位置，Docker 自己的配置不动；切换前后有备份目录和领占目录，切换成功后不再回滚，只在清理残留失败时提示人工处理。恢复默认位置把数据搬回联接前的原路径。
 
+开发缓存迁移：`DeveloperCacheRelocationStorage` / `DeveloperCacheRelocationItem` 单独成组（`DiskSpaceDeveloperRelocation`，动态发现本机已存在目录或已配置环境变量/Maven 路径的项），覆盖 Hugging Face、NuGet、Gradle、Maven、Go 模块与构建缓存、Playwright、Dart/Flutter Pub、Unreal Engine DDC、uv、pip、npm、Yarn、Bun 共 14 项；统一迁往目标盘 `<盘>:\DevCache\<工具名>`，优先使用各工具官方用户环境变量（并同步写入当前进程以便立即重扫生效，Maven 安全修改 `.m2\settings.xml` 的 `<localRepository>`），复制时保留内部相对符号链接（如 Hugging Face `snapshots -> blobs`）并拒绝指向目录外的链接，失败或取消时回滚目标新建条目，切换成功后尽力清理旧目录且支持“恢复默认位置”。Debug MCP 提供 `developer_cache_migration_probe` 在隔离临时目录与内存环境变量存储中验证发现、搬迁、二次迁移、恢复、符号链接、只读文件、Maven XML、进程守卫与取消回滚。
+
 分组导航：左侧导航点击（包括再次点击当前项）和回车 / 空格都会重新定位，把该分组标题对齐到视口顶部；折叠的分组先展开。为最后一个很短的分组补的尾部空白按本次目标实际需要计算，不需要就清零，避免留下一屏滚不到内容的空白。

@@ -86,7 +86,7 @@ internal sealed class DeveloperCachePaths
         "Pub" => [Override("PUB_CACHE", Path.Join(Local, "Pub", "Cache"))],
         "Playwright" => _environment("PLAYWRIGHT_BROWSERS_PATH") == "0" ? [] : [Override("PLAYWRIGHT_BROWSERS_PATH", Path.Join(Local, "ms-playwright"))],
         "HuggingFace" => [HuggingFaceCache()],
-        "UnrealEngine" => [Path.Join(Local, "UnrealEngine", "Common", "DerivedDataCache"), Path.Join(Local, "UnrealEngine", "Common", "Zen", "Data")],
+        "UnrealEngine" => [Override("UE-LocalDataCachePath", Path.Join(Local, "UnrealEngine", "Common", "DerivedDataCache")), Path.Join(Local, "UnrealEngine", "Common", "Zen", "Data")],
         "AzureFunctionsTools" => [Path.Join(Local, "AzureFunctionsTools", "Releases")],
         "JetBrains" => JetBrainsCaches(),
         "VsComponentModel" => VisualStudioCaches(),
