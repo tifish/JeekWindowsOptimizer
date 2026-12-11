@@ -24,7 +24,7 @@
 
 `FixedDirectoryCleanupItem` 只清单个固定目录：拒绝盘根，也拒绝 Windows / Program Files / ProgramData / 用户目录这些根本身（厂商缓存是它们的子目录，仍然允许）。显卡残留另外要求 msiexec / setup 没有在跑。
 
-迁移（`Relocation/`）：页面文件（WMI `Win32_PageFileSetting`，重启生效）、WSL 2 发行版、Docker Desktop 磁盘数据、桌面 / 文档 / 下载 / 图片 / 音乐 / 视频（`IKnownFolderManager::Redirect`，与资源管理器“位置”页签相同的调用）。用户目录的目标固定为目标盘根目录下的英文规范名（如 `D:\Documents`）：用户容易找到、重装系统后仍在、与用户名无关；不考虑多用户机器。目标已存在且非空时确认框会提示合并。批量移动按各行自己选的目标盘执行，用户目录在前、页面文件最后（重启提示只弹一次），开始前按目标盘汇总校验剩余空间。“恢复默认位置”只做单项，不进批量；恢复用户目录后会顺手删掉 Windows 11 给 `Local*` 双胞胎留下的显式覆盖项（`KnownFolders.ClearLocalTwinOverride`）。
+迁移（`Relocation/`）：页面文件（WMI `Win32_PageFileSetting`，重启生效）、WSL 2 发行版、Docker Desktop 磁盘数据、桌面 / 文档 / 下载 / 图片 / 音乐 / 视频（`IKnownFolderManager::Redirect`，与资源管理器“位置”页签相同的调用）以及开发缓存迁移。除页面文件固定在盘根 `pagefile.sys` 外，所有迁移项统一通过 `DiskSpaceRelocationItem.MapPathToDrive` 映射目标路径：把 `%USERPROFILE%\<相对路径>`（或已迁移的 `<盘>:\UserProfile\<相对路径>`）映射到 `<目标盘>:\UserProfile\<相对路径>`（如 `D:\UserProfile\Documents`、`D:\UserProfile\.gradle`、`D:\UserProfile\AppData\Local\Docker\wsl\disk`），既与原路径 1:1 镜像、又不依赖 Windows 用户名（重装换用户名与中文/空格用户名均不受影响），也不污染目标盘根目录；位于 `%USERPROFILE%` 之外的自定义路径则直接保留原相对路径仅替换盘符。目标已存在且非空时确认框会提示合并（用户目录）或拒绝覆盖（虚拟磁盘/开发缓存）。批量移动按各行自己选的目标盘执行，用户目录在前、页面文件最后（重启提示只弹一次），开始前按目标盘汇总校验剩余空间。“恢复默认位置”只做单项，不进批量；恢复用户目录后会顺手删掉 Windows 11 给 `Local*` 双胞胎留下的显式覆盖项（`KnownFolders.ClearLocalTwinOverride`）。
 
 ## 系统访问层
 
@@ -77,8 +77,8 @@ AI CLI / 开发工具历史版本与更新残留：`AiToolVersionCleanup` / `AiT
 
 选择与持久化：每个分组有“全选 / 全不选”，作用于当前显示的行（搜索过滤后同样只作用于可见行），跳过忙碌行，迁移项还要有可用目标盘。全选不区分风险等级，确认框会逐条列出待清理项。迁移分组标题栏另提供统一的“目标盘”下拉框，切换后同步应用到本组所有可见且空闲的迁移行（跳过已在该盘上的项），并按分组名保存在本机 `MachineSettings.DiskSpaceGroupTargetDrives`（不随漫游同步）；开发缓存迁移组无历史记录时优先推荐 SSD。清理项的勾选状态按 `NameKey` 存进 `RoamingSettings.DiskSpaceCleanupSelections`，在窗口失焦和关闭时写盘。
 
-WSL / Docker 迁移：WSL 2 发行版用 WSL 自己的 `--manage --move`（先 `--terminate`，迁移后不自动启动，避免拉起用户的服务），目标是 `<盘>:\WSL\<名称>-<id 前 8 位>`；旧版 Docker 数据以 `docker-desktop-data` 发行版的形式出现，`docker-desktop` 不显示。Docker 托管磁盘（`DockerDiskStorage`）离线复制 `docker_data.vhdx`：全程要求 Docker 已退出，复制后按 SHA256 校验，再用目录联接把原路径指向新位置，Docker 自己的配置不动；切换前后有备份目录和领占目录，切换成功后不再回滚，只在清理残留失败时提示人工处理。恢复默认位置把数据搬回联接前的原路径。
+WSL / Docker 迁移：WSL 2 发行版用 WSL 自己的 `--manage --move`（先 `--terminate`，迁移后不自动启动，避免拉起用户的服务），目标路径通过 `MapPathToDrive` 映射到 `<盘>:\UserProfile\<原相对路径>`；旧版 Docker 数据以 `docker-desktop-data` 发行版的形式出现，`docker-desktop` 不显示。Docker 托管磁盘（`DockerDiskStorage`）离线复制 `docker_data.vhdx`：全程要求 Docker 已退出，复制后按 SHA256 校验，再用目录联接把原路径指向新位置，Docker 自己的配置不动；切换前后有备份目录和领占目录，切换成功后不再回滚，只在清理残留失败时提示人工处理。恢复默认位置把数据搬回联接前的原路径。
 
-开发缓存迁移：`DeveloperCacheRelocationStorage` / `DeveloperCacheRelocationItem` 单独成组（`DiskSpaceDeveloperRelocation`，动态发现本机已存在目录或已配置环境变量/Maven 路径的项），覆盖 Hugging Face、NuGet、Gradle、Maven、Go 模块与构建缓存、Playwright、Dart/Flutter Pub、Unreal Engine DDC、uv、pip、npm、Yarn、Bun 共 14 项；统一迁往目标盘 `<盘>:\DevCache\<工具名>`，优先使用各工具官方用户环境变量（并同步写入当前进程以便立即重扫生效，Maven 安全修改 `.m2\settings.xml` 的 `<localRepository>`），复制时保留内部相对符号链接（如 Hugging Face `snapshots -> blobs`）并拒绝指向目录外的链接，失败或取消时回滚目标新建条目，切换成功后尽力清理旧目录且支持“恢复默认位置”。Debug MCP 提供 `developer_cache_migration_probe` 在隔离临时目录与内存环境变量存储中验证发现、搬迁、二次迁移、恢复、符号链接、只读文件、Maven XML、进程守卫与取消回滚。
+开发缓存迁移：`DeveloperCacheRelocationStorage` / `DeveloperCacheRelocationItem` 单独成组（`DiskSpaceDeveloperRelocation`，动态发现本机已存在目录或已配置环境变量/Maven 路径的项），覆盖 Hugging Face、NuGet、Gradle、Maven、Go 模块与构建缓存、Playwright、Dart/Flutter Pub、Unreal Engine DDC、uv、pip、npm、Yarn、Bun 共 14 项；统一通过 `MapPathToDrive` 迁往 `<盘>:\UserProfile\<原相对路径>`，优先使用各工具官方用户环境变量（并同步写入当前进程以便立即重扫生效，Maven 安全修改 `.m2\settings.xml` 的 `<localRepository>`），复制时保留内部相对符号链接（如 Hugging Face `snapshots -> blobs`）并拒绝指向目录外的链接，失败或取消时回滚目标新建条目，切换成功后尽力清理旧目录且支持“恢复默认位置”。Debug MCP 提供 `developer_cache_migration_probe` 在隔离临时目录与内存环境变量存储中验证发现、搬迁、二次迁移、恢复、符号链接、只读文件、Maven XML、进程守卫与取消回滚。
 
 分组导航：左侧导航点击（包括再次点击当前项）和回车 / 空格都会重新定位，把该分组标题对齐到视口顶部；折叠的分组先展开。为最后一个很短的分组补的尾部空白按本次目标实际需要计算，不需要就清零，避免留下一屏滚不到内容的空白。

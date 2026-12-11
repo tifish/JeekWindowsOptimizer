@@ -46,13 +46,10 @@ internal sealed class DeveloperCacheRelocationStorage
 {
     private static readonly ILogger Log = LogManager.CreateLogger(nameof(DeveloperCacheRelocationStorage));
 
-    internal const string TargetRootFolder = "DevCache";
-
     internal readonly record struct ProgressUpdate(string Text, double? Percent, long? TransferredBytes = null);
 
     internal sealed record KindSpec(
         string Kind,
-        string TargetSubfolder,
         string? EnvVarName,
         bool IsHeavyBuildCache,
         string[] BusyProcesses
@@ -60,20 +57,20 @@ internal sealed class DeveloperCacheRelocationStorage
 
     internal static readonly KindSpec[] Specs =
     [
-        new("HuggingFace", "HuggingFace", "HF_HOME", IsHeavyBuildCache: false, ["python", "pythonw", "huggingface-cli"]),
-        new("NuGet", "NuGet", "NUGET_PACKAGES", IsHeavyBuildCache: true, ["devenv", "dotnet", "msbuild", "rider64"]),
-        new("Gradle", "Gradle", "GRADLE_USER_HOME", IsHeavyBuildCache: true, ["java", "javaw"]),
-        new("Maven", "Maven", null, IsHeavyBuildCache: true, ["java", "javaw"]),
-        new("GoMod", "GoMod", "GOMODCACHE", IsHeavyBuildCache: true, ["go"]),
-        new("GoBuild", "GoBuild", "GOCACHE", IsHeavyBuildCache: true, ["go"]),
-        new("Playwright", "Playwright", "PLAYWRIGHT_BROWSERS_PATH", IsHeavyBuildCache: false, ["chrome-headless-shell", "playwright"]),
-        new("Pub", "Pub", "PUB_CACHE", IsHeavyBuildCache: true, ["dart", "flutter"]),
-        new("UnrealEngineDdc", "UnrealEngineDDC", "UE-LocalDataCachePath", IsHeavyBuildCache: true, ["UnrealEditor", "UE4Editor", "UnrealEditor-Cmd", "zenserver"]),
-        new("Uv", "Uv", "UV_CACHE_DIR", IsHeavyBuildCache: true, ["uv", "uvx"]),
-        new("Pip", "Pip", "PIP_CACHE_DIR", IsHeavyBuildCache: false, ["pip", "python", "pythonw"]),
-        new("Npm", "Npm", "npm_config_cache", IsHeavyBuildCache: false, ["node"]),
-        new("Yarn", "Yarn", "YARN_CACHE_FOLDER", IsHeavyBuildCache: false, ["node"]),
-        new("Bun", "Bun", "BUN_INSTALL_CACHE_DIR", IsHeavyBuildCache: true, ["bun"]),
+        new("HuggingFace", "HF_HOME", IsHeavyBuildCache: false, ["python", "pythonw", "huggingface-cli"]),
+        new("NuGet", "NUGET_PACKAGES", IsHeavyBuildCache: true, ["devenv", "dotnet", "msbuild", "rider64"]),
+        new("Gradle", "GRADLE_USER_HOME", IsHeavyBuildCache: true, ["java", "javaw"]),
+        new("Maven", null, IsHeavyBuildCache: true, ["java", "javaw"]),
+        new("GoMod", "GOMODCACHE", IsHeavyBuildCache: true, ["go"]),
+        new("GoBuild", "GOCACHE", IsHeavyBuildCache: true, ["go"]),
+        new("Playwright", "PLAYWRIGHT_BROWSERS_PATH", IsHeavyBuildCache: false, ["chrome-headless-shell", "playwright"]),
+        new("Pub", "PUB_CACHE", IsHeavyBuildCache: true, ["dart", "flutter"]),
+        new("UnrealEngineDdc", "UE-LocalDataCachePath", IsHeavyBuildCache: true, ["UnrealEditor", "UE4Editor", "UnrealEditor-Cmd", "zenserver"]),
+        new("Uv", "UV_CACHE_DIR", IsHeavyBuildCache: true, ["uv", "uvx"]),
+        new("Pip", "PIP_CACHE_DIR", IsHeavyBuildCache: false, ["pip", "python", "pythonw"]),
+        new("Npm", "npm_config_cache", IsHeavyBuildCache: false, ["node"]),
+        new("Yarn", "YARN_CACHE_FOLDER", IsHeavyBuildCache: false, ["node"]),
+        new("Bun", "BUN_INSTALL_CACHE_DIR", IsHeavyBuildCache: true, ["bun"]),
     ];
 
     internal static readonly string[] Kinds = Specs.Select(s => s.Kind).ToArray();
@@ -195,11 +192,9 @@ internal sealed class DeveloperCacheRelocationStorage
 
     internal string GetTargetPath(string kind, string driveRoot)
     {
-        var spec = GetSpec(kind);
-        var path = Path.Join(driveRoot, TargetRootFolder, spec.TargetSubfolder);
-        if (kind == "HuggingFace" && HasHuggingFaceHubOverride())
-            path = Path.Join(path, "hub");
-        return Normalize(path);
+        var (current, _) = ResolveCurrent(kind);
+        var source = string.IsNullOrEmpty(current) ? GetDefaultLocation(kind) : current;
+        return DiskSpaceRelocationItem.MapPathToDrive(source, driveRoot, User);
     }
 
     internal (string Path, bool IsConfigured) ResolveCurrent(string kind)

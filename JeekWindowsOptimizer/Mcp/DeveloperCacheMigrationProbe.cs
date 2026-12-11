@@ -88,7 +88,7 @@ internal static class DeveloperCacheMigrationProbe
                 "clearing disabled flags restores discovery");
 
             // Explicit env var discovers the item even before its directory exists.
-            env.User["PUB_CACHE"] = Path.Join(driveD, "DevCache", "Pub");
+            env.User["PUB_CACHE"] = Path.Join(driveD, "UserProfile", "AppData", "Local", "Pub", "Cache");
             Check(storage.ShouldDiscover("Pub"), "configured env var discovered even before dir creation");
             var pubItem = new DeveloperCacheRelocationItem("Pub", storage);
             await pubItem.RefreshAsync();
@@ -104,12 +104,40 @@ internal static class DeveloperCacheMigrationProbe
                 "NuGet initial scan, default state, and unchecked default");
             Check(nugetItem.GroupNameKey == DeveloperCacheRelocationItem.DeveloperRelocationGroup,
                 "NuGet uses dedicated developer relocation group");
-            Check(nugetItem.GetTargetPath(new DriveOption(@"D:\", 1_000_000_000, true))
-                .Equals(@"D:\DevCache\NuGet", StringComparison.OrdinalIgnoreCase),
-                "NuGet target path uses unified DevCache root");
+            var driveOptionD = new DriveOption(@"D:\", 1_000_000_000, true);
+            Check(nugetItem.GetTargetPath(driveOptionD)
+                .Equals(@"D:\UserProfile\.nuget\packages", StringComparison.OrdinalIgnoreCase),
+                "NuGet target path maps %USERPROFILE% to D:\\UserProfile\\.nuget\\packages");
 
-            var nugetTargetD = Path.Join(driveD, "DevCache", "NuGet");
-            var nugetTargetE = Path.Join(driveE, "DevCache", "NuGet");
+            // Verify unified MapPathToDrive across all relocation types and edge cases.
+            Check(DiskSpaceRelocationItem.MapPathToDrive(@"D:\UserProfile\.nuget\packages", @"E:\", user)
+                .Equals(@"E:\UserProfile\.nuget\packages", StringComparison.OrdinalIgnoreCase),
+                "re-relocating UserProfile path replaces drive without doubling UserProfile");
+            Check(DiskSpaceRelocationItem.MapPathToDrive(@"C:\CustomCache\NuGet", @"D:\", user)
+                .Equals(@"D:\CustomCache\NuGet", StringComparison.OrdinalIgnoreCase),
+                "path outside UserProfile preserves relative path with only drive replaced");
+            var docsItem = new UserFolderRelocationItem(KnownFolders.Documents, "Documents", "DocumentsRelocationName", "DocumentsRelocationDescription");
+            Check(docsItem.GetTargetPath(driveOptionD)
+                .Equals(@"D:\UserProfile\Documents", StringComparison.OrdinalIgnoreCase),
+                "UserFolderRelocationItem maps to D:\\UserProfile\\Documents");
+            var dockerItem = new DockerRelocationItem();
+            Check(dockerItem.GetTargetPath(driveOptionD)
+                .Equals(@"D:\UserProfile\AppData\Local\Docker\wsl\disk", StringComparison.OrdinalIgnoreCase),
+                "DockerRelocationItem maps to D:\\UserProfile\\AppData\\Local\\Docker\\wsl\\disk");
+            var realProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            var sampleWsl = new WslRelocationItem(new WslDistribution(
+                "{11111111-1111-1111-1111-111111111111}",
+                "Ubuntu",
+                Path.Join(realProfile, "AppData", "Local", "Packages", "Ubuntu", "LocalState"),
+                2,
+                "ext4.vhdx"
+            ));
+            Check(sampleWsl.GetTargetPath(driveOptionD)
+                .Equals(@"D:\UserProfile\AppData\Local\Packages\Ubuntu\LocalState", StringComparison.OrdinalIgnoreCase),
+                "WslRelocationItem maps to D:\\UserProfile\\AppData\\Local\\Packages\\Ubuntu\\LocalState");
+
+            var nugetTargetD = Path.Join(driveD, "UserProfile", ".nuget", "packages");
+            var nugetTargetE = Path.Join(driveE, "UserProfile", ".nuget", "packages");
             var progressUpdates = 0;
             var progress = new Progress<DeveloperCacheRelocationStorage.ProgressUpdate>(_ => Interlocked.Increment(ref progressUpdates));
 
@@ -138,7 +166,7 @@ internal static class DeveloperCacheMigrationProbe
                 "NuGet re-move between data locations succeeds");
 
             // Non-empty target protection: refuse to overwrite existing target.
-            var occupiedTarget = Path.Join(driveD, "DevCache", "NuGetOccupied");
+            var occupiedTarget = Path.Join(driveD, "UserProfile", "NuGetOccupied");
             var occupiedFile = Write(Path.Join(occupiedTarget, "existing.txt"), 50);
             var targetExistsThrew = false;
             try { await storage.MoveAsync("NuGet", nugetTargetE, occupiedTarget, isRestore: false, null, CancellationToken.None); }
@@ -157,7 +185,7 @@ internal static class DeveloperCacheMigrationProbe
             // 3. GoMod read-only files copy & delete cleanly.
             var goModDefault = storage.GetDefaultLocation("GoMod");
             var roFile = Write(Path.Join(goModDefault, "github.com", "demo@v1.0.0", "go.mod"), 300, readOnly: true);
-            var goModTarget = Path.Join(driveD, "DevCache", "GoMod");
+            var goModTarget = Path.Join(driveD, "UserProfile", "go", "pkg", "mod");
             await storage.MoveAsync("GoMod", goModDefault, goModTarget, isRestore: false, null, CancellationToken.None);
             var movedRo = Path.Join(goModTarget, "github.com", "demo@v1.0.0", "go.mod");
             Check(env.GetUser("GOMODCACHE") == goModTarget && File.Exists(movedRo) && !Directory.Exists(goModDefault),
@@ -175,7 +203,7 @@ internal static class DeveloperCacheMigrationProbe
             var hfLink = Path.Join(hfSnapDir, "model.bin");
             File.CreateSymbolicLink(hfLink, Path.Join("..", "..", "blobs", "sha256abc"));
 
-            var hfTarget = Path.Join(driveD, "DevCache", "HuggingFace");
+            var hfTarget = Path.Join(driveD, "UserProfile", ".cache", "huggingface");
             await storage.MoveAsync("HuggingFace", hfDefault, hfTarget, isRestore: false, null, CancellationToken.None);
             var movedToken = Path.Join(hfTarget, "token");
             var movedBlob = Path.Join(hfTarget, "hub", "models--demo", "blobs", "sha256abc");
@@ -222,7 +250,7 @@ internal static class DeveloperCacheMigrationProbe
                   </mirrors>
                 </settings>
                 """);
-            var mavenTarget = Path.Join(driveD, "DevCache", "Maven");
+            var mavenTarget = Path.Join(driveD, "UserProfile", ".m2", "repository");
             await storage.MoveAsync("Maven", mavenDefault, mavenTarget, isRestore: false, null, CancellationToken.None);
             Check(storage.ReadMavenLocalRepository() == mavenTarget
                 && File.Exists(Path.Join(mavenTarget, "com", "example", "demo.jar"))
@@ -245,7 +273,7 @@ internal static class DeveloperCacheMigrationProbe
             // 6. Cancellation / pre-switch failure rollback leaves source & env untouched.
             var uvDefault = storage.GetDefaultLocation("Uv");
             var uvFile = Write(Path.Join(uvDefault, "wheel.whl"), 1024);
-            var uvTarget = Path.Join(driveD, "DevCache", "Uv");
+            var uvTarget = Path.Join(driveD, "UserProfile", "AppData", "Local", "uv", "cache");
             var rollbackThrew = false;
             try
             {
@@ -257,7 +285,7 @@ internal static class DeveloperCacheMigrationProbe
                 "failure before config switch rolls back newly created target and preserves source");
 
             // 7. UE-LocalDataCachePath sync with DeveloperCachePaths cleanup resolver.
-            var ueTarget = Path.Join(driveD, "DevCache", "UnrealEngineDDC");
+            var ueTarget = Path.Join(driveD, "UserProfile", "AppData", "Local", "UnrealEngine", "Common", "DerivedDataCache");
             var cachePaths = new DeveloperCachePaths(user, local, roaming, shared, name => name == "UE-LocalDataCachePath" ? ueTarget : null);
             Check(cachePaths.Resolve("UnrealEngine").Contains(ueTarget, StringComparer.OrdinalIgnoreCase),
                 "DeveloperCachePaths respects UE-LocalDataCachePath override");

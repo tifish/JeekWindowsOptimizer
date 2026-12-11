@@ -11,7 +11,11 @@ public sealed class DockerRelocationItem : DiskSpaceRelocationItem
     protected override bool AllowSystemDriveTarget => true;
     public override string DefaultLocationText => _anchor ?? "";
     public override bool IsAtDefaultLocation => _anchor is null || CurrentLocation.Equals(_anchor, StringComparison.OrdinalIgnoreCase);
-    public override string GetTargetPath(DriveOption drive) => Path.Combine(drive.Root, "DockerData", "disk");
+    private static string DefaultAnchorFallback =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Docker", "wsl", "disk");
+
+    public override string GetTargetPath(DriveOption drive) =>
+        MapPathToDrive(_anchor ?? DefaultAnchorFallback, drive.Root);
 
     protected override async Task RefreshCoreAsync(CancellationToken cancellationToken)
     {

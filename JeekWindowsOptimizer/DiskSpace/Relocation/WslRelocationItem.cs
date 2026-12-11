@@ -6,6 +6,7 @@ public sealed class WslRelocationItem : DiskSpaceRelocationItem
 {
     private readonly string _id;
     private readonly string _name;
+    private readonly string _initialLocation;
     private readonly bool _docker;
     private readonly Func<WslDistribution> _read;
     private readonly Func<string[], CancellationToken, Task<(int ExitCode, string Output)>> _run;
@@ -16,6 +17,7 @@ public sealed class WslRelocationItem : DiskSpaceRelocationItem
     {
         _id = distro.Id;
         _name = distro.Name;
+        _initialLocation = distro.Location;
         _docker = _name.Equals("docker-desktop-data", StringComparison.OrdinalIgnoreCase);
         _read = read ?? (() => WslStorage.Discover().SingleOrDefault(d => d.Id == _id)
             ?? throw new IOException(Localizer.Get("WslMigrationMissing")));
@@ -30,11 +32,8 @@ public sealed class WslRelocationItem : DiskSpaceRelocationItem
     protected override bool AllowSystemDriveTarget => true;
     public override string DefaultLocationText => "";
     public override bool IsAtDefaultLocation => true;
-    public override string GetTargetPath(DriveOption drive)
-    {
-        var readable = new string(_name.Where(c => !Path.GetInvalidFileNameChars().Contains(c)).Take(40).ToArray()).TrimEnd('.', ' ');
-        return Path.Combine(drive.Root, "WSL", readable + "-" + _id.Trim('{', '}')[..8]);
-    }
+    public override string GetTargetPath(DriveOption drive) =>
+        MapPathToDrive(_initialLocation, drive.Root);
 
     private WslDistribution Read() => _read();
 

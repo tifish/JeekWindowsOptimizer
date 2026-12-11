@@ -42,6 +42,48 @@ public sealed class DriveOption(string root, long freeBytes, bool? isSsd)
 /// </summary>
 public abstract partial class DiskSpaceRelocationItem : DiskSpaceItem
 {
+    public const string TargetUserProfileFolder = "UserProfile";
+
+    /// <summary>
+    ///     Maps <paramref name="sourcePath" /> onto <paramref name="driveRoot" /> preserving its
+    ///     relative layout while replacing the user-profile prefix (<c>C:\Users\&lt;name&gt;\...</c>)
+    ///     or an existing <c>&lt;Drive&gt;:\UserProfile\...</c> prefix with
+    ///     <c>&lt;driveRoot&gt;\UserProfile\...</c> so relocated paths stay username-independent.
+    ///     Paths outside the user profile keep their exact path with only the drive replaced.
+    /// </summary>
+    public static string MapPathToDrive(string sourcePath, string driveRoot, string? userProfile = null)
+    {
+        var full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(sourcePath));
+        var profile = Path.TrimEndingDirectorySeparator(
+            Path.GetFullPath(userProfile ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile))
+        );
+
+        if (full.StartsWith(profile + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+        {
+            var relative = full[(profile.Length + 1)..];
+            return Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.Join(driveRoot, TargetUserProfileFolder, relative)));
+        }
+
+        var sourceRoot = Path.GetPathRoot(full);
+        if (!string.IsNullOrEmpty(sourceRoot))
+        {
+            var mappedPrefix = Path.Join(sourceRoot, TargetUserProfileFolder) + Path.DirectorySeparatorChar;
+            if (full.StartsWith(mappedPrefix, StringComparison.OrdinalIgnoreCase))
+            {
+                var relative = full[mappedPrefix.Length..];
+                return Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.Join(driveRoot, TargetUserProfileFolder, relative)));
+            }
+
+            var relativeToRoot = full.Length > sourceRoot.Length
+                ? full[sourceRoot.Length..].TrimStart(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+                : "";
+            if (relativeToRoot.Length > 0)
+                return Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.Join(driveRoot, relativeToRoot)));
+        }
+
+        return Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.Join(driveRoot, TargetUserProfileFolder, Path.GetFileName(full))));
+    }
+
     private IReadOnlyList<DriveOption> _allDrives = [];
     private string? _preferredDriveRoot;
     private bool _preferSsdTarget;

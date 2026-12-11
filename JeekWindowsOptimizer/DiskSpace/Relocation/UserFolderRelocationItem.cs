@@ -7,12 +7,10 @@ using ZLogger;
 namespace JeekWindowsOptimizer;
 
 /// <summary>
-///     A shell known folder (Desktop, Documents, ...) moved to the root of another
-///     drive (<c>D:\Documents</c>) through the shell's own redirect call, so
-///     libraries, pins, and desktop.ini stay consistent. The root is chosen over a
-///     per-user subtree because it is where users look for it, survives a Windows
-///     reinstall, and does not depend on the account name; multi-user machines are
-///     not a design target. Restoring puts it back under the user profile.
+///     A shell known folder (Desktop, Documents, ...) moved onto another drive under
+///     <c>&lt;Drive&gt;:\UserProfile\&lt;Folder&gt;</c> through the shell's own redirect call,
+///     so libraries, pins, and desktop.ini stay consistent while remaining username-independent
+///     across Windows reinstalls. Restoring puts it back under the user profile.
 /// </summary>
 public class UserFolderRelocationItem(
     Guid folderId,
@@ -58,14 +56,12 @@ public class UserFolderRelocationItem(
     }
 
     /// <summary>
-    ///     Always the canonical English name (Documents, Downloads, ...): Explorer shows
-    ///     the localized display name through desktop.ini, and a reinstalled Windows
-    ///     recognizes the English name as the same kind of folder.
+    ///     Mirrors the user-profile layout under <c>&lt;Drive&gt;:\UserProfile\&lt;Folder&gt;</c>
+    ///     using the canonical English folder name so Explorer displays the localized name via
+    ///     desktop.ini and relocated paths stay username-independent across Windows reinstalls.
     /// </summary>
-    public override string GetTargetPath(DriveOption drive)
-    {
-        return Path.Join(drive.Root, defaultFolderName);
-    }
+    public override string GetTargetPath(DriveOption drive) =>
+        MapPathToDrive(DefaultLocation, drive.Root);
 
     /// <summary>True when the target already exists with content, which the shell merges into.</summary>
     public override bool TargetHasContent(DriveOption drive)

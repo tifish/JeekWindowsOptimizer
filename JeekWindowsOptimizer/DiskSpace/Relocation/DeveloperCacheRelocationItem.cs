@@ -3,7 +3,7 @@ using Jeek.Avalonia.Localization;
 namespace JeekWindowsOptimizer;
 
 /// <summary>
-///     Relocates a developer cache/store to another NTFS drive (<c>&lt;Drive&gt;:\DevCache\&lt;Tool&gt;</c>)
+///     Relocates a developer cache/store to another NTFS drive (<c>&lt;Drive&gt;:\UserProfile\&lt;RelativePath&gt;</c>)
 ///     using the tool's official environment variable or configuration file, and supports
 ///     restoring it back to the default user-profile location.
 /// </summary>

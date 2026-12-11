@@ -618,17 +618,17 @@ PreviousInstallationCleanupDescription	Removes Windows.old and upgrade leftovers
 PagingFileRelocationName	Paging file (virtual memory)	页面文件（虚拟内存）
 PagingFileRelocationDescription	Moves pagefile.sys (often 8–32+ GB) to another drive as a single system-managed file. Takes effect after reboot. Trade-off: without a system-drive pagefile, Windows cannot write a full kernel dump on a blue screen (normal system operation is unaffected).	将 pagefile.sys（常占 8~32 GB 以上）迁移至其他磁盘并保持系统自动管理，重启生效。代价仅是蓝屏时无法写入完整内核转储，日常使用完全无影响。
 DesktopRelocationName	Desktop folder	桌面文件夹
-DesktopRelocationDescription	Relocates your Desktop folder to the chosen drive (e.g. D:\Desktop) using Windows' native folder redirection so desktop icons and apps keep working seamlessly.	采用 Windows 原生“位置”重定向将“桌面”迁移到所选盘根目录（如 D:\Desktop），桌面图标与所有软件照常使用，以后往桌面放大文件不再占 C 盘。
+DesktopRelocationDescription	Relocates your Desktop folder to the chosen drive (e.g. D:\UserProfile\Desktop) using Windows' native folder redirection so desktop icons and apps keep working seamlessly.	采用 Windows 原生“位置”重定向将“桌面”迁移到所选盘（如 D:\UserProfile\Desktop），桌面图标与所有软件照常使用，以后往桌面放大文件不再占 C 盘。
 DocumentsRelocationName	Documents folder	文档文件夹
-DocumentsRelocationDescription	Relocates your Documents folder to the chosen drive (e.g. D:\Documents) using Windows' native redirection. Apps storing data here (WeChat, games, Office) keep working seamlessly.	采用 Windows 原生重定向将“文档”迁移到所选盘（如 D:\Documents）。存放在此的微信、游戏存档和 Office 文件都会无缝继续工作。
+DocumentsRelocationDescription	Relocates your Documents folder to the chosen drive (e.g. D:\UserProfile\Documents) using Windows' native redirection. Apps storing data here (WeChat, games, Office) keep working seamlessly.	采用 Windows 原生重定向将“文档”迁移到所选盘（如 D:\UserProfile\Documents）。存放在此的微信、游戏存档和 Office 文件都会无缝继续工作。
 DownloadsRelocationName	Downloads folder	下载文件夹
-DownloadsRelocationDescription	Relocates your Downloads folder to the chosen drive (e.g. D:\Downloads)—usually the single biggest user folder—so browser downloads stop filling up the system drive.	将通常占用最大的“下载”文件夹迁移到所选盘（如 D:\Downloads），此后浏览器和下载工具默认保存的文件不再塞满系统盘。
+DownloadsRelocationDescription	Relocates your Downloads folder to the chosen drive (e.g. D:\UserProfile\Downloads)—usually the single biggest user folder—so browser downloads stop filling up the system drive.	将通常占用最大的“下载”文件夹迁移到所选盘（如 D:\UserProfile\Downloads），此后浏览器和下载工具默认保存的文件不再塞满系统盘。
 PicturesRelocationName	Pictures folder	图片文件夹
-PicturesRelocationDescription	Relocates your Pictures folder and screenshots to the chosen drive (e.g. D:\Pictures) using Windows' native redirection.	采用 Windows 原生重定向将“图片”及截图文件夹迁移到所选盘（如 D:\Pictures），应用无缝衔接。
+PicturesRelocationDescription	Relocates your Pictures folder and screenshots to the chosen drive (e.g. D:\UserProfile\Pictures) using Windows' native redirection.	采用 Windows 原生重定向将“图片”及截图文件夹迁移到所选盘（如 D:\UserProfile\Pictures），应用无缝衔接。
 MusicRelocationName	Music folder	音乐文件夹
-MusicRelocationDescription	Relocates your Music folder to the chosen drive (e.g. D:\Music) using Windows' native redirection.	采用 Windows 原生重定向将“音乐”文件夹迁移到所选盘（如 D:\Music），应用无缝衔接。
+MusicRelocationDescription	Relocates your Music folder to the chosen drive (e.g. D:\UserProfile\Music) using Windows' native redirection.	采用 Windows 原生重定向将“音乐”文件夹迁移到所选盘（如 D:\UserProfile\Music），应用无缝衔接。
 VideosRelocationName	Videos folder	视频文件夹
-VideosRelocationDescription	Relocates your Videos folder and screen recordings to the chosen drive (e.g. D:\Videos) using Windows' native redirection.	采用 Windows 原生重定向将“视频”及录屏文件夹迁移到所选盘（如 D:\Videos），应用无缝衔接。
+VideosRelocationDescription	Relocates your Videos folder and screen recordings to the chosen drive (e.g. D:\UserProfile\Videos) using Windows' native redirection.	采用 Windows 原生重定向将“视频”及录屏文件夹迁移到所选盘（如 D:\UserProfile\Videos），应用无缝衔接。
 PagingFileAutomatic	automatically managed	自动管理
 PagingFileSystemManaged	system-managed size	系统自动管理大小
 PagingFileNone	Disabled	未启用
@@ -1046,30 +1046,30 @@ DeveloperRelocationMavenNotice	Close Maven and Java IDEs first. This updates onl
 DeveloperRelocationSsdRecommended	Tip: build and dependency caches perform best on an SSD.	提示：依赖与编译缓存建议迁移到 SSD 以保持构建速度。
 DeveloperRelocationHddAcceptable	Tip: an SSD is faster, though an HDD is usually acceptable for large models or downloaded packages.	提示：优先选 SSD，但模型或下载包放在大容量 HDD 上也完全可用。
 DeveloperRelocationHuggingFaceName	Hugging Face model cache	Hugging Face 模型缓存
-DeveloperRelocationHuggingFaceDescription	Moves Hugging Face cache to <Drive>:\DevCache\HuggingFace using HF_HOME (or HUGGINGFACE_HUB_CACHE if set), preserving auth tokens and internal snapshots -> blobs symlinks without duplicating blobs.	通过 HF_HOME（或已设置的 HUGGINGFACE_HUB_CACHE）将 Hugging Face 模型缓存迁移到 <盘>:\DevCache\HuggingFace，保留登录凭据（token）及内部 snapshots -> blobs 符号链接，不会重复占用空间。
+DeveloperRelocationHuggingFaceDescription	Moves Hugging Face cache to <Drive>:\UserProfile\.cache\huggingface using HF_HOME (or HUGGINGFACE_HUB_CACHE if set), preserving auth tokens and internal snapshots -> blobs symlinks without duplicating blobs.	通过 HF_HOME（或已设置的 HUGGINGFACE_HUB_CACHE）将 Hugging Face 模型缓存迁移到 <盘>:\UserProfile\.cache\huggingface，保留登录凭据（token）及内部 snapshots -> blobs 符号链接，不会重复占用空间。
 DeveloperRelocationNuGetName	NuGet global packages	NuGet 全局包缓存
-DeveloperRelocationNuGetDescription	Moves NuGet's extracted global packages folder to <Drive>:\DevCache\NuGet using the official NUGET_PACKAGES environment variable so Visual Studio, Rider, and dotnet use it directly.	通过官方环境变量 NUGET_PACKAGES 将 NuGet 全局已解压包迁移到 <盘>:\DevCache\NuGet，Visual Studio、Rider 与 dotnet 均直接识别，免去重新还原依赖。
+DeveloperRelocationNuGetDescription	Moves NuGet's extracted global packages folder to <Drive>:\UserProfile\.nuget\packages using the official NUGET_PACKAGES environment variable so Visual Studio, Rider, and dotnet use it directly.	通过官方环境变量 NUGET_PACKAGES 将 NuGet 全局已解压包迁移到 <盘>:\UserProfile\.nuget\packages，Visual Studio、Rider 与 dotnet 均直接识别，免去重新还原依赖。
 DeveloperRelocationGradleName	Gradle user home (caches & wrapper)	Gradle 主目录（依赖与发行包）
-DeveloperRelocationGradleDescription	Moves the full .gradle directory (caches, wrapper distributions, JDKs, and properties) to <Drive>:\DevCache\Gradle using GRADLE_USER_HOME.	通过 GRADLE_USER_HOME 将整个 .gradle 目录（依赖缓存、Wrapper 发行包、JDK 与配置）迁移到 <盘>:\DevCache\Gradle。
+DeveloperRelocationGradleDescription	Moves the full .gradle directory (caches, wrapper distributions, JDKs, and properties) to <Drive>:\UserProfile\.gradle using GRADLE_USER_HOME.	通过 GRADLE_USER_HOME 将整个 .gradle 目录（依赖缓存、Wrapper 发行包、JDK 与配置）迁移到 <盘>:\UserProfile\.gradle。
 DeveloperRelocationMavenName	Maven local repository (.m2)	Maven 本地仓库（.m2）
-DeveloperRelocationMavenDescription	Moves .m2\repository (including private/local artifacts) to <Drive>:\DevCache\Maven and updates <localRepository> in .m2\settings.xml without touching mirrors or credentials.	将 .m2\repository（含本地私有构件）迁移到 <盘>:\DevCache\Maven，并安全更新 .m2\settings.xml 的 <localRepository>，不改动镜像和凭据。
+DeveloperRelocationMavenDescription	Moves .m2\repository (including private/local artifacts) to <Drive>:\UserProfile\.m2\repository and updates <localRepository> in .m2\settings.xml without touching mirrors or credentials.	将 .m2\repository（含本地私有构件）迁移到 <盘>:\UserProfile\.m2\repository，并安全更新 .m2\settings.xml 的 <localRepository>，不改动镜像和凭据。
 DeveloperRelocationGoModName	Go module cache	Go 模块缓存（GOMODCACHE）
-DeveloperRelocationGoModDescription	Moves Go's module cache to <Drive>:\DevCache\GoMod using GOMODCACHE so existing Go projects stay buildable offline without re-downloading modules.	通过 GOMODCACHE 将 Go 模块缓存迁移到 <盘>:\DevCache\GoMod，不影响离线编译与 IDE 解析。
+DeveloperRelocationGoModDescription	Moves Go's module cache to <Drive>:\UserProfile\go\pkg\mod using GOMODCACHE so existing Go projects stay buildable offline without re-downloading modules.	通过 GOMODCACHE 将 Go 模块缓存迁移到 <盘>:\UserProfile\go\pkg\mod，不影响离线编译与 IDE 解析。
 DeveloperRelocationGoBuildName	Go build cache	Go 编译构建缓存（GOCACHE）
-DeveloperRelocationGoBuildDescription	Moves Go's incremental build cache to <Drive>:\DevCache\GoBuild using GOCACHE so builds stay fast without consuming system drive space.	通过 GOCACHE 将 Go 增量编译缓存迁移到 <盘>:\DevCache\GoBuild，既省系统盘又避免全量重编。
+DeveloperRelocationGoBuildDescription	Moves Go's incremental build cache to <Drive>:\UserProfile\AppData\Local\go-build using GOCACHE so builds stay fast without consuming system drive space.	通过 GOCACHE 将 Go 增量编译缓存迁移到 <盘>:\UserProfile\AppData\Local\go-build，既省系统盘又避免全量重编。
 DeveloperRelocationPlaywrightName	Playwright browser binaries	Playwright 浏览器缓存
-DeveloperRelocationPlaywrightDescription	Moves downloaded Playwright test browsers to <Drive>:\DevCache\Playwright using PLAYWRIGHT_BROWSERS_PATH without needing to re-run "playwright install".	通过 PLAYWRIGHT_BROWSERS_PATH 将 Playwright 自动化测试浏览器迁移到 <盘>:\DevCache\Playwright，无需重新执行 playwright install。
+DeveloperRelocationPlaywrightDescription	Moves downloaded Playwright test browsers to <Drive>:\UserProfile\AppData\Local\ms-playwright using PLAYWRIGHT_BROWSERS_PATH without needing to re-run "playwright install".	通过 PLAYWRIGHT_BROWSERS_PATH 将 Playwright 自动化测试浏览器迁移到 <盘>:\UserProfile\AppData\Local\ms-playwright，无需重新执行 playwright install。
 DeveloperRelocationPubName	Dart / Flutter Pub cache	Dart / Flutter Pub 缓存
-DeveloperRelocationPubDescription	Moves the Pub package cache to <Drive>:\DevCache\Pub using PUB_CACHE so Flutter and Dart projects stay usable without re-running pub get.	通过 PUB_CACHE 将 Dart / Flutter 包缓存迁移到 <盘>:\DevCache\Pub，无需重新拉取依赖。
+DeveloperRelocationPubDescription	Moves the Pub package cache to <Drive>:\UserProfile\AppData\Local\Pub\Cache using PUB_CACHE so Flutter and Dart projects stay usable without re-running pub get.	通过 PUB_CACHE 将 Dart / Flutter 包缓存迁移到 <盘>:\UserProfile\AppData\Local\Pub\Cache，无需重新拉取依赖。
 DeveloperRelocationUnrealEngineDdcName	Unreal Engine DerivedDataCache (DDC)	Unreal Engine 派生数据缓存（DDC）
-DeveloperRelocationUnrealEngineDdcDescription	Moves Unreal Engine's local DerivedDataCache to <Drive>:\DevCache\UnrealEngineDDC using UE-LocalDataCachePath so projects do not need to recompile shaders from scratch.	通过 UE-LocalDataCachePath 将 Unreal Engine 本地 DerivedDataCache 迁移到 <盘>:\DevCache\UnrealEngineDDC，避免重编耗时数小时的着色器与派生数据。
+DeveloperRelocationUnrealEngineDdcDescription	Moves Unreal Engine's local DerivedDataCache to <Drive>:\UserProfile\AppData\Local\UnrealEngine\Common\DerivedDataCache using UE-LocalDataCachePath so projects do not need to recompile shaders from scratch.	通过 UE-LocalDataCachePath 将 Unreal Engine 本地 DerivedDataCache 迁移到 <盘>:\UserProfile\AppData\Local\UnrealEngine\Common\DerivedDataCache，避免重编耗时数小时的着色器与派生数据。
 DeveloperRelocationUvName	uv Python package cache	uv Python 包缓存
-DeveloperRelocationUvDescription	Moves uv's cache to <Drive>:\DevCache\Uv using UV_CACHE_DIR. Moving it onto the same drive as your Python projects also enables fast NTFS hardlinks.	通过 UV_CACHE_DIR 将 uv 包缓存迁移到 <盘>:\DevCache\Uv；迁至与项目相同的磁盘还可启用 NTFS 硬链接加速装包。
+DeveloperRelocationUvDescription	Moves uv's cache to <Drive>:\UserProfile\AppData\Local\uv\cache using UV_CACHE_DIR. Moving it onto the same drive as your Python projects also enables fast NTFS hardlinks.	通过 UV_CACHE_DIR 将 uv 包缓存迁移到 <盘>:\UserProfile\AppData\Local\uv\cache；迁至与项目相同的磁盘还可启用 NTFS 硬链接加速装包。
 DeveloperRelocationPipName	pip download & wheel cache	pip 下载与 wheel 缓存
-DeveloperRelocationPipDescription	Moves pip's download and built-wheel cache to <Drive>:\DevCache\Pip using PIP_CACHE_DIR.	通过 PIP_CACHE_DIR 将 pip 下载与已编译 wheel 缓存迁移到 <盘>:\DevCache\Pip。
+DeveloperRelocationPipDescription	Moves pip's download and built-wheel cache to <Drive>:\UserProfile\AppData\Local\pip\Cache using PIP_CACHE_DIR.	通过 PIP_CACHE_DIR 将 pip 下载与已编译 wheel 缓存迁移到 <盘>:\UserProfile\AppData\Local\pip\Cache。
 DeveloperRelocationNpmName	npm package cache	npm 包缓存
-DeveloperRelocationNpmDescription	Moves npm's cache directory to <Drive>:\DevCache\Npm using npm_config_cache while preserving your .npmrc settings and credentials.	通过 npm_config_cache 将 npm 包缓存迁移到 <盘>:\DevCache\Npm，保留原有 .npmrc 配置与凭据。
+DeveloperRelocationNpmDescription	Moves npm's cache directory to <Drive>:\UserProfile\AppData\Local\npm-cache using npm_config_cache while preserving your .npmrc settings and credentials.	通过 npm_config_cache 将 npm 包缓存迁移到 <盘>:\UserProfile\AppData\Local\npm-cache，保留原有 .npmrc 配置与凭据。
 DeveloperRelocationYarnName	Yarn Classic cache	Yarn Classic 包缓存
-DeveloperRelocationYarnDescription	Moves Yarn Classic's package cache to <Drive>:\DevCache\Yarn using YARN_CACHE_FOLDER.	通过 YARN_CACHE_FOLDER 将 Yarn Classic 包缓存迁移到 <盘>:\DevCache\Yarn。
+DeveloperRelocationYarnDescription	Moves Yarn Classic's package cache to <Drive>:\UserProfile\AppData\Local\Yarn\Cache using YARN_CACHE_FOLDER.	通过 YARN_CACHE_FOLDER 将 Yarn Classic 包缓存迁移到 <盘>:\UserProfile\AppData\Local\Yarn\Cache。
 DeveloperRelocationBunName	Bun install cache	Bun 安装包缓存
-DeveloperRelocationBunDescription	Moves Bun's install cache to <Drive>:\DevCache\Bun using BUN_INSTALL_CACHE_DIR.	通过 BUN_INSTALL_CACHE_DIR 将 Bun 安装包缓存迁移到 <盘>:\DevCache\Bun。
+DeveloperRelocationBunDescription	Moves Bun's install cache to <Drive>:\UserProfile\.bun\install\cache using BUN_INSTALL_CACHE_DIR.	通过 BUN_INSTALL_CACHE_DIR 将 Bun 安装包缓存迁移到 <盘>:\UserProfile\.bun\install\cache。
