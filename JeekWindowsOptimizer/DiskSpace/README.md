@@ -71,6 +71,8 @@ LCU：清理 `Windows\servicing\LCU`。待重启、更新维护进行中、目�
 
 开发工具缓存：`DeveloperCachePaths` 是固定白名单加显式的环境变量 / 配置覆盖（npm 只读 `.npmrc` 的 cache 项，Maven 只读 settings.xml 的 localRepository），解析出的路径必须是绝对路径、在系统盘上、不是盘根、不在安装或系统目录里、不覆盖用户目录本身、不含链接、目录里没有项目标志文件。清理前后都重新解析并比对，路径变了就中止。pnpm 走 `pnpm store path` / `store prune`，把元数据缓存钉在临时目录，只影响被测量的 store。
 
+AI CLI / 开发工具历史版本与更新残留：`AiToolVersionCleanup` / `AiToolVersionCleanupItem` 归入开发工具缓存组（默认不勾选），覆盖 Codex CLI 独立版与沙盒运行器、Claude Code、Grok CLI（按前缀保留下载包与按活跃时间/锁保护保留运行时）、Antigravity CLI 旧备份与更新安装器、T3 Code 无头浏览器与更新器缓存（保留 `current.blockmap`）。多版本目录/文件优先保护 `current` 联接目标或与当前二进制一致的版本，否则按语义版本号/修改时间仅保留最新 1 个；不跟随重解析点；扫描与清理共用同一目标规划逻辑，清理遇到被占用的文件或运行时直接跳过且不把整项标为失败。Debug MCP 的 `disk_space_cleanup_probe` `ai_tools` 场景在隔离临时目录验证全部 6 项。
+
 选择与持久化：每个分组有“全选 / 全不选”，作用于当前显示的行（搜索过滤后同样只作用于可见行），跳过忙碌行，迁移项还要有可用目标盘。全选不区分风险等级，确认框会逐条列出待清理项。清理项的勾选状态按 `NameKey` 存进 `RoamingSettings.DiskSpaceCleanupSelections`，在窗口失焦和关闭时写盘。
 
 WSL / Docker 迁移：WSL 2 发行版用 WSL 自己的 `--manage --move`（先 `--terminate`，迁移后不自动启动，避免拉起用户的服务），目标是 `<盘>:\WSL\<名称>-<id 前 8 位>`；旧版 Docker 数据以 `docker-desktop-data` 发行版的形式出现，`docker-desktop` 不显示。Docker 托管磁盘（`DockerDiskStorage`）离线复制 `docker_data.vhdx`：全程要求 Docker 已退出，复制后按 SHA256 校验，再用目录联接把原路径指向新位置，Docker 自己的配置不动；切换前后有备份目录和领占目录，切换成功后不再回滚，只在清理残留失败时提示人工处理。恢复默认位置把数据搬回联接前的原路径。

@@ -17,6 +17,7 @@ internal static class DiskSpaceCleanupProbe
         if (scenario == "selection") return await SelectionAsync();
         if (scenario == "pnpm") return await PnpmStoreProbe.RunAsync();
         if (scenario == "developer") return await DeveloperCacheProbe.RunAsync();
+        if (scenario == "ai_tools") return await AiToolCleanupProbe.RunAsync();
         if (scenario == "lcu") return await LcuAsync();
         if (scenario == "installer_baseline") return await InstallerBaselineAsync();
         if (scenario == "graphics") return await FixedDirectoryAsync();

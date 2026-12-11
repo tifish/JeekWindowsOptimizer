@@ -68,6 +68,14 @@ public static class DiskSpaceItemManager
             new DeveloperCacheCleanupItem("VsCode"),
             new DeveloperCacheCleanupItem("PackageCache"),
 
+            // AI CLI and developer tool historical versions & updater leftovers (keep latest only).
+            new AiToolVersionCleanupItem("CodexStandalone"),
+            new AiToolVersionCleanupItem("CodexSandboxRunner"),
+            new AiToolVersionCleanupItem("ClaudeCodeVersions"),
+            new AiToolVersionCleanupItem("GrokCli"),
+            new AiToolVersionCleanupItem("AntigravityCli"),
+            new AiToolVersionCleanupItem("T3Code"),
+
             new PagingFileRelocationItem(),
             .. WslStorage.Discover()
                 .Where(d => !d.Name.Equals("docker-desktop", StringComparison.OrdinalIgnoreCase))
