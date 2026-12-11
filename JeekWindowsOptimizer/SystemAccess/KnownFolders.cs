@@ -86,6 +86,24 @@ public static partial class KnownFolders
         Guid folderId,
         string targetPath,
         IntPtr ownerWindow = default
+    ) => RedirectWithFlags(folderId, targetPath, ownerWindow, KF_REDIRECT_COPY_CONTENTS | KF_REDIRECT_DEL_SOURCE_CONTENTS);
+
+    /// <summary>
+    ///     Updates the shell's known-folder registration (registry, Explorer pins, libraries, and
+    ///     <c>Local*</c> twins) without asking the shell's single-threaded <c>IFileOperation</c>
+    ///     to copy or delete files. Call after files have already been copied to <paramref name="targetPath" />.
+    /// </summary>
+    public static Task<(bool Succeeded, string? Error)> RedirectMetadataOnly(
+        Guid folderId,
+        string targetPath,
+        IntPtr ownerWindow = default
+    ) => RedirectWithFlags(folderId, targetPath, ownerWindow, flags: 0);
+
+    private static Task<(bool Succeeded, string? Error)> RedirectWithFlags(
+        Guid folderId,
+        string targetPath,
+        IntPtr ownerWindow,
+        uint flags
     )
     {
         var completion = new TaskCompletionSource<(bool, string?)>(
@@ -96,7 +114,7 @@ public static partial class KnownFolders
         {
             try
             {
-                completion.SetResult(RedirectCore(folderId, targetPath, ownerWindow));
+                completion.SetResult(RedirectCore(folderId, targetPath, ownerWindow, flags));
             }
             catch (Exception ex)
             {
@@ -167,11 +185,10 @@ public static partial class KnownFolders
     private static (bool Succeeded, string? Error) RedirectCore(
         Guid folderId,
         string targetPath,
-        IntPtr ownerWindow
+        IntPtr ownerWindow,
+        uint flags
     )
     {
-        var flags = KF_REDIRECT_COPY_CONTENTS | KF_REDIRECT_DEL_SOURCE_CONTENTS;
-
         var manager = CreateManager(out var createHr);
         if (manager is null)
         {

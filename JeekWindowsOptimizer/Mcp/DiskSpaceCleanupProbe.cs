@@ -14,6 +14,7 @@ internal static class DiskSpaceCleanupProbe
 {
     public static async Task<string> RunAsync(string scenario)
     {
+        if (scenario == "fast_file_ops") return await FastFileOpsProbe.RunAsync();
         if (scenario == "selection") return await SelectionAsync();
         if (scenario == "pnpm") return await PnpmStoreProbe.RunAsync();
         if (scenario == "developer") return await DeveloperCacheProbe.RunAsync();

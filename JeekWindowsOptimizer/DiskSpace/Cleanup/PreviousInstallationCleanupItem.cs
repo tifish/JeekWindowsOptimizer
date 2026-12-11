@@ -1,7 +1,5 @@
-using System.Runtime.InteropServices;
 using Jeek.Avalonia.Localization;
 using Microsoft.Win32;
-using Microsoft.Win32.SafeHandles;
 
 namespace JeekWindowsOptimizer;
 
@@ -21,14 +19,6 @@ public class PreviousInstallationCleanupItem : DiskSpaceCleanupItem
 {
     /// <summary>Windows' own default; DISM /Set-OSUninstallWindow writes the override read below.</summary>
     private const int DefaultUninstallWindowDays = 10;
-
-    private static readonly EnumerationOptions TopLevelAllEntriesOptions = new()
-    {
-        RecurseSubdirectories = false,
-        IgnoreInaccessible = false,
-        AttributesToSkip = 0,
-        ReturnSpecialDirectories = false,
-    };
 
     private readonly Func<IReadOnlyList<string>> _pathsProvider;
     private readonly Func<IReadOnlyList<string>, CancellationToken, long> _measurePaths;
@@ -209,9 +199,9 @@ public class PreviousInstallationCleanupItem : DiskSpaceCleanupItem
             }
         }
 
-        if (knownTotal > 0)
+        if (SizeBytes is not null)
         {
-            var remaining = preFreed >= knownTotal ? 1UL : knownTotal - preFreed;
+            var remaining = preFreed >= knownTotal ? 1UL : Math.Max(1UL, knownTotal - preFreed);
             return await _directPurge(remaining, preFreed, cancellationToken);
         }
 
@@ -230,168 +220,17 @@ public class PreviousInstallationCleanupItem : DiskSpaceCleanupItem
         CancellationToken cancellationToken
     )
     {
-        long freed = 0;
-        var allChildrenRemoved = true;
-        try
-        {
-            foreach (var entry in directory.EnumerateFileSystemInfos("*", TopLevelAllEntriesOptions))
-            {
-                PauseGate.WaitCurrentIfPaused(cancellationToken);
-                if (isRoot && entry is DirectoryInfo
-                    && string.Equals(entry.Name, "$WINDOWS.~BT", StringComparison.OrdinalIgnoreCase))
-                {
-                    allChildrenRemoved = false;
-                    continue;
-                }
+        if (!directory.Exists)
+            return (0, true);
 
-                if ((entry.Attributes & FileAttributes.ReparsePoint) != 0)
-                {
-                    allChildrenRemoved = false;
-                    continue;
-                }
-
-                switch (entry)
-                {
-                    case DirectoryInfo dir:
-                        var (childFreed, childEmpty) = PreCleanDirectoryContents(dir, isRoot: false, cancellationToken);
-                        freed += childFreed;
-                        if (childEmpty)
-                        {
-                            PauseGate.WaitCurrentIfPaused(cancellationToken);
-                            if (!TryDeleteEmptyDirectory(dir))
-                                allChildrenRemoved = false;
-                        }
-                        else
-                        {
-                            allChildrenRemoved = false;
-                        }
-                        break;
-                    case FileInfo file:
-                        if (TryDeleteSafeFile(file, out var fileFreed))
-                            freed += fileFreed;
-                        else
-                            allChildrenRemoved = false;
-                        break;
-                }
-            }
-        }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-        catch
-        {
-            // Inaccessible directory (e.g. TrustedInstaller ACL) — left for setupcln.dll.
-            allChildrenRemoved = false;
-        }
-
-        return (freed, allChildrenRemoved);
+        var freed = FastFileOperations.DeleteDirectoryContentsParallel(
+            directory.FullName,
+            removeLinks: false,
+            cancellationToken,
+            previousInstallSafeMode: true
+        );
+        var allRemoved = !Directory.Exists(directory.FullName)
+            || !Directory.EnumerateFileSystemEntries(directory.FullName).Any();
+        return (freed, allRemoved);
     }
-
-    private static bool TryDeleteEmptyDirectory(DirectoryInfo dir)
-    {
-        try
-        {
-            var attrs = dir.Attributes;
-            if ((attrs & FileAttributes.ReparsePoint) != 0)
-                return false;
-            if ((attrs & FileAttributes.ReadOnly) != 0)
-                dir.Attributes = attrs & ~FileAttributes.ReadOnly;
-            dir.Delete(false);
-            return true;
-        }
-        catch
-        {
-            return false;
-        }
-    }
-
-    private static bool TryDeleteSafeFile(FileInfo file, out long freedBytes)
-    {
-        freedBytes = 0;
-        try
-        {
-            var attrs = file.Attributes;
-            if ((attrs & FileAttributes.ReparsePoint) != 0)
-                return false;
-
-            var length = file.Length;
-            if ((attrs & FileAttributes.ReadOnly) != 0)
-            {
-                // Never strip ReadOnly on hardlinked files (e.g. Windows.old\Windows\WinSxS
-                // hardlinked into live C:\Windows\WinSxS); leave them for setupcln.dll.
-                if (!HasSingleHardlink(file.FullName))
-                    return false;
-                file.Attributes = attrs & ~FileAttributes.ReadOnly;
-            }
-
-            file.Delete();
-            CleanupProgress.ReportBytesDelta(length, length, 1);
-            freedBytes = length;
-            return true;
-        }
-        catch
-        {
-            // Protected (TrustedInstaller) or locked — leave for setupcln.dll without counting progress.
-            return false;
-        }
-    }
-
-    private static bool HasSingleHardlink(string path)
-    {
-        try
-        {
-            using var handle = CreateFileW(
-                path,
-                dwDesiredAccess: 0, // FILE_READ_ATTRIBUTES / metadata query only
-                dwShareMode: 7,     // READ | WRITE | DELETE
-                IntPtr.Zero,
-                dwCreationDisposition: 3, // OPEN_EXISTING
-                dwFlagsAndAttributes: 0x02000000, // FILE_FLAG_BACKUP_SEMANTICS
-                IntPtr.Zero
-            );
-            if (handle.IsInvalid)
-                return false;
-            return GetFileInformationByHandle(handle, out var info) && info.NumberOfLinks <= 1;
-        }
-        catch
-        {
-            return false;
-        }
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct ByHandleFileInformation
-    {
-        public uint FileAttributes;
-        public uint CreationTimeLow;
-        public uint CreationTimeHigh;
-        public uint LastAccessTimeLow;
-        public uint LastAccessTimeHigh;
-        public uint LastWriteTimeLow;
-        public uint LastWriteTimeHigh;
-        public uint VolumeSerialNumber;
-        public uint FileSizeHigh;
-        public uint FileSizeLow;
-        public uint NumberOfLinks;
-        public uint FileIndexHigh;
-        public uint FileIndexLow;
-    }
-
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-    private static extern SafeFileHandle CreateFileW(
-        string lpFileName,
-        uint dwDesiredAccess,
-        uint dwShareMode,
-        IntPtr lpSecurityAttributes,
-        uint dwCreationDisposition,
-        uint dwFlagsAndAttributes,
-        IntPtr hTemplateFile
-    );
-
-    [DllImport("kernel32.dll", SetLastError = true)]
-    private static extern bool GetFileInformationByHandle(
-        SafeFileHandle hFile,
-        out ByHandleFileInformation lpFileInformation
-    );
 }

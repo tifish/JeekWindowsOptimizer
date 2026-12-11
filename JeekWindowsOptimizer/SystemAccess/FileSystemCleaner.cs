@@ -7,24 +7,6 @@ namespace JeekWindowsOptimizer;
 /// </summary>
 public static class FileSystemCleaner
 {
-    private static readonly EnumerationOptions RecursiveOptions =
-        new()
-        {
-            RecurseSubdirectories = true,
-            IgnoreInaccessible = true,
-            AttributesToSkip = FileAttributes.ReparsePoint,
-            ReturnSpecialDirectories = false,
-        };
-
-    private static readonly EnumerationOptions TopLevelAllOptions =
-        new()
-        {
-            RecurseSubdirectories = false,
-            IgnoreInaccessible = true,
-            AttributesToSkip = FileAttributes.None,
-            ReturnSpecialDirectories = false,
-        };
-
     private static readonly EnumerationOptions TopLevelOptions =
         new()
         {
@@ -83,25 +65,13 @@ public static class FileSystemCleaner
         if (NtfsMftScanner.TryGetDirectorySizeFromActiveScope(directoryPath, out var mftSize))
             return mftSize;
 
-        long total = 0;
         try
         {
-            foreach (
-                var file in new DirectoryInfo(directoryPath).EnumerateFiles("*", RecursiveOptions)
-            )
-            {
-                PauseGate.WaitCurrentIfPaused(cancellationToken);
-                try
-                {
-                    var length = file.Length;
-                    total += length;
-                    CleanupProgress.ReportMeasuredFile(length);
-                }
-                catch
-                {
-                    // File vanished or is inaccessible; skip it.
-                }
-            }
+            return FastFileOperations.MeasureTreeParallel(
+                directoryPath,
+                cancellationToken,
+                ignoreInaccessible: true
+            );
         }
         catch (OperationCanceledException)
         {
@@ -109,10 +79,8 @@ public static class FileSystemCleaner
         }
         catch
         {
-            // Root became inaccessible; report what was counted.
+            return 0;
         }
-
-        return total;
     }
 
     public static long GetFilesSize(
@@ -186,72 +154,11 @@ public static class FileSystemCleaner
         if (!Directory.Exists(directoryPath) || !IsPlainDirectoryPath(directoryPath))
             return 0;
 
-        return DeleteDirectoryContentsRemovingLinksValidated(new DirectoryInfo(directoryPath), cancellationToken);
-    }
-
-    private static long DeleteDirectoryContentsRemovingLinksValidated(
-        DirectoryInfo directory,
-        CancellationToken cancellationToken
-    )
-    {
-        long freed = 0;
-        try
-        {
-            foreach (var entry in directory.EnumerateFileSystemInfos("*", TopLevelAllOptions))
-            {
-                PauseGate.WaitCurrentIfPaused(cancellationToken);
-                if ((entry.Attributes & FileAttributes.ReparsePoint) != 0)
-                {
-                    try
-                    {
-                        if (entry is DirectoryInfo linkDir)
-                            linkDir.Delete(false);
-                        else
-                            entry.Delete();
-                    }
-                    catch
-                    {
-                        // Leave locked or inaccessible link.
-                    }
-                    continue;
-                }
-
-                freed += entry switch
-                {
-                    DirectoryInfo dir => DeleteDirectoryRemovingLinksValidated(dir, cancellationToken),
-                    FileInfo file => DeleteFile(file),
-                    _ => 0,
-                };
-            }
-        }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-        catch
-        {
-            // Root became inaccessible.
-        }
-
-        return freed;
-    }
-
-    private static long DeleteDirectoryRemovingLinksValidated(
-        DirectoryInfo directory,
-        CancellationToken cancellationToken
-    )
-    {
-        var freed = DeleteDirectoryContentsRemovingLinksValidated(directory, cancellationToken);
-        try
-        {
-            directory.Delete(false);
-        }
-        catch
-        {
-            // Not empty (locked files) or in use; leave it.
-        }
-
-        return freed;
+        return FastFileOperations.DeleteDirectoryContentsParallel(
+            directoryPath,
+            removeLinks: true,
+            cancellationToken
+        );
     }
 
     /// <summary>
@@ -266,75 +173,11 @@ public static class FileSystemCleaner
         if (!Directory.Exists(directoryPath) || !IsPlainDirectoryPath(directoryPath))
             return 0;
 
-        return DeleteDirectoryContentsValidated(new DirectoryInfo(directoryPath), cancellationToken);
-    }
-
-    private static long DeleteDirectoryContentsValidated(
-        DirectoryInfo directory,
-        CancellationToken cancellationToken
-    )
-    {
-        long freed = 0;
-        try
-        {
-            foreach (
-                var entry in directory.EnumerateFileSystemInfos(
-                    "*",
-                    TopLevelOptions
-                )
-            )
-            {
-                PauseGate.WaitCurrentIfPaused(cancellationToken);
-                freed += entry switch
-                {
-                    DirectoryInfo dir => DeleteDirectoryValidated(dir, cancellationToken),
-                    FileInfo file => DeleteFile(file),
-                    _ => 0,
-                };
-            }
-        }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-        catch
-        {
-            // Root became inaccessible.
-        }
-
-        return freed;
-    }
-
-    private static long DeleteDirectoryValidated(
-        DirectoryInfo directory,
-        CancellationToken cancellationToken
-    )
-    {
-        if ((directory.Attributes & FileAttributes.ReparsePoint) != 0)
-        {
-            // Remove the link itself, never its target.
-            try
-            {
-                directory.Delete(false);
-            }
-            catch
-            {
-                // Leave it.
-            }
-            return 0;
-        }
-
-        var freed = DeleteDirectoryContentsValidated(directory, cancellationToken);
-        try
-        {
-            directory.Delete(false);
-        }
-        catch
-        {
-            // Not empty (locked files) or in use; leave it.
-        }
-
-        return freed;
+        return FastFileOperations.DeleteDirectoryContentsParallel(
+            directoryPath,
+            removeLinks: false,
+            cancellationToken
+        );
     }
 
     /// <summary>
@@ -366,15 +209,16 @@ public static class FileSystemCleaner
             return 0;
         }
 
-        var freed = DeleteDirectoryContents(directoryPath, cancellationToken);
-        try
-        {
-            Directory.Delete(directoryPath, false);
-        }
-        catch
-        {
-            // Not empty (locked files) or in use; leave it.
-        }
+        var freed = FastFileOperations.DeleteDirectoryContentsParallel(
+            directoryPath,
+            removeLinks: false,
+            cancellationToken
+        );
+        FastFileOperations.TryDeleteEmptyDirectoryFast(
+            FastFileOperations.ToExtendedPath(directoryPath),
+            0,
+            out _
+        );
 
         return freed;
     }
@@ -388,30 +232,7 @@ public static class FileSystemCleaner
         if (!Directory.Exists(directoryPath) || !IsPlainDirectoryPath(directoryPath))
             return 0;
 
-        long freed = 0;
-        try
-        {
-            foreach (
-                var file in new DirectoryInfo(directoryPath).EnumerateFiles(
-                    searchPattern,
-                    TopLevelOptions
-                )
-            )
-            {
-                PauseGate.WaitCurrentIfPaused(cancellationToken);
-                freed += DeleteFile(file);
-            }
-        }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-        catch
-        {
-            // Inaccessible directory.
-        }
-
-        return freed;
+        return FastFileOperations.DeleteFilesParallel(directoryPath, searchPattern, cancellationToken);
     }
 
     public static long DeleteFile(string filePath)
@@ -434,11 +255,13 @@ public static class FileSystemCleaner
         try
         {
             length = file.Length;
-            if ((file.Attributes & FileAttributes.ReadOnly) != 0)
-                file.Attributes &= ~FileAttributes.ReadOnly;
-            file.Delete();
-            CleanupProgress.ReportBytesDelta(length, length, 1);
-            return length;
+            var ok = FastFileOperations.TryDeleteFileFast(
+                FastFileOperations.ToExtendedPath(file.FullName),
+                (uint)file.Attributes,
+                out _
+            );
+            CleanupProgress.ReportBytesDelta(length, ok ? length : 0, 1);
+            return ok ? length : 0;
         }
         catch
         {

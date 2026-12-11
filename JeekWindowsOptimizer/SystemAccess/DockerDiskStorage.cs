@@ -74,6 +74,8 @@ internal static class DockerDiskStorage
         else WslStorage.ValidateTarget(source, target, bytes);
     }
 
+    private const int StreamBufferSize = 4 * 1024 * 1024;
+
     internal static async Task MoveAsync(string anchor, string expectedSource, string target, bool restore,
         Action ensureStopped, IProgress<ProgressUpdate>? progress, CancellationToken ct, Action? beforeSwitch = null,
         Action? afterAnchorMoved = null)
@@ -99,7 +101,7 @@ internal static class DockerDiskStorage
         try
         {
             // Deny readers/writers while permitting our own rename/delete at commit.
-            await using var input = new FileStream(disk, FileMode.Open, FileAccess.Read, FileShare.Delete, 1024 * 1024, true);
+            await using var input = new FileStream(disk, FileMode.Open, FileAccess.Read, FileShare.Delete, StreamBufferSize, FileOptions.Asynchronous | FileOptions.SequentialScan);
             ensureStopped();
             // Atomically claim a new destination; CreateDirectory alone also succeeds on existing paths.
             Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
@@ -109,17 +111,17 @@ internal static class DockerDiskStorage
             finally { if (Directory.Exists(claim)) Directory.Delete(claim); }
             createdDestination = true;
             new DirectoryInfo(destination).SetAccessControl(directorySecurity);
-            await using (var output = new FileStream(copy, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.Delete, 1024 * 1024, true))
+            await using (var output = new FileStream(copy, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.Delete, StreamBufferSize, FileOptions.Asynchronous | FileOptions.SequentialScan))
             {
                 createdCopy = true;
+                // Pre-allocate contiguous extents on NTFS before streaming data.
+                output.SetLength(input.Length);
                 progress?.Report(new ProgressUpdate(Localizer.Get("DockerMigrationCopying"), 0));
-                await CopyWithProgressAsync(input, output, progress, ct);
+                var originalHash = await CopyAndHashSourceAsync(input, output, progress, ct);
                 output.Flush(true);
                 progress?.Report(new ProgressUpdate(Localizer.Get("DockerMigrationVerifying"), 60));
-                input.Position = 0;
                 output.Position = 0;
-                var originalHash = await ComputeSha256WithProgressAsync(input, 60, 19, progress, ct);
-                var copyHash = await ComputeSha256WithProgressAsync(output, 79, 19, progress, ct);
+                var copyHash = await ComputeSha256PipelinedAsync(output, 60, 38, progress, ct);
                 if (!originalHash.SequenceEqual(copyHash))
                     throw new IOException(Localizer.Get("VirtualDiskMigrationVerificationFailed"));
                 ct.ThrowIfCancellationRequested();
@@ -174,7 +176,12 @@ internal static class DockerDiskStorage
         }
     }
 
-    private static async Task CopyWithProgressAsync(
+    /// <summary>
+    ///     Double-buffered 4 MiB pipelined copy that simultaneously reads the next chunk from
+    ///     <paramref name="input" />, writes the current chunk to <paramref name="output" />, and
+    ///     computes the source SHA-256 hash on the fly—eliminating a second full read of the source disk.
+    /// </summary>
+    private static async Task<byte[]> CopyAndHashSourceAsync(
         FileStream input,
         FileStream output,
         IProgress<ProgressUpdate>? progress,
@@ -182,16 +189,28 @@ internal static class DockerDiskStorage
     )
     {
         var total = input.Length;
-        var buffer = ArrayPool<byte>.Shared.Rent(1024 * 1024);
+        using var hasher = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        var bufA = ArrayPool<byte>.Shared.Rent(StreamBufferSize);
+        var bufB = ArrayPool<byte>.Shared.Rent(StreamBufferSize);
         try
         {
             long copied = 0;
             var lastTick = Environment.TickCount64;
-            int read;
-            while ((read = await input.ReadAsync(buffer.AsMemory(0, 1024 * 1024), ct)) > 0)
+            var currentRead = await input.ReadAsync(bufA.AsMemory(0, StreamBufferSize), ct);
+            var activeBuf = bufA;
+            var nextBuf = bufB;
+
+            while (currentRead > 0)
             {
-                await output.WriteAsync(buffer.AsMemory(0, read), ct);
-                copied += read;
+                var writeTask = output.WriteAsync(activeBuf.AsMemory(0, currentRead), ct).AsTask();
+                var nextReadTask = input.ReadAsync(nextBuf.AsMemory(0, StreamBufferSize), ct).AsTask();
+
+                // Hash current chunk on CPU while both disk write and next disk read are in flight.
+                hasher.AppendData(activeBuf, 0, currentRead);
+
+                await Task.WhenAll(writeTask, nextReadTask);
+                copied += currentRead;
+
                 if (progress is not null && total > 0)
                 {
                     var now = Environment.TickCount64;
@@ -212,15 +231,21 @@ internal static class DockerDiskStorage
                         ));
                     }
                 }
+
+                (activeBuf, nextBuf) = (nextBuf, activeBuf);
+                currentRead = nextReadTask.Result;
             }
+
+            return hasher.GetHashAndReset();
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(buffer);
+            ArrayPool<byte>.Shared.Return(bufA);
+            ArrayPool<byte>.Shared.Return(bufB);
         }
     }
 
-    private static async Task<byte[]> ComputeSha256WithProgressAsync(
+    private static async Task<byte[]> ComputeSha256PipelinedAsync(
         FileStream stream,
         double basePercent,
         double spanPercent,
@@ -230,16 +255,23 @@ internal static class DockerDiskStorage
     {
         var total = stream.Length;
         using var hasher = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        var buffer = ArrayPool<byte>.Shared.Rent(1024 * 1024);
+        var bufA = ArrayPool<byte>.Shared.Rent(StreamBufferSize);
+        var bufB = ArrayPool<byte>.Shared.Rent(StreamBufferSize);
         try
         {
             long verified = 0;
             var lastTick = Environment.TickCount64;
-            int read;
-            while ((read = await stream.ReadAsync(buffer.AsMemory(0, 1024 * 1024), ct)) > 0)
+            var currentRead = await stream.ReadAsync(bufA.AsMemory(0, StreamBufferSize), ct);
+            var activeBuf = bufA;
+            var nextBuf = bufB;
+
+            while (currentRead > 0)
             {
-                hasher.AppendData(buffer, 0, read);
-                verified += read;
+                var nextReadTask = stream.ReadAsync(nextBuf.AsMemory(0, StreamBufferSize), ct).AsTask();
+                hasher.AppendData(activeBuf, 0, currentRead);
+                var nextRead = await nextReadTask;
+                verified += currentRead;
+
                 if (progress is not null && total > 0)
                 {
                     var now = Environment.TickCount64;
@@ -254,13 +286,17 @@ internal static class DockerDiskStorage
                         ));
                     }
                 }
+
+                (activeBuf, nextBuf) = (nextBuf, activeBuf);
+                currentRead = nextRead;
             }
 
             return hasher.GetHashAndReset();
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(buffer);
+            ArrayPool<byte>.Shared.Return(bufA);
+            ArrayPool<byte>.Shared.Return(bufB);
         }
     }
 }

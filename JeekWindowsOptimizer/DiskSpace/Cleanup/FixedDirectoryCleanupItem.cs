@@ -23,17 +23,14 @@ public abstract class FixedDirectoryCleanupItem : DiskSpaceCleanupItem
             catch (FileNotFoundException) { return 0; }
             catch (DirectoryNotFoundException) { return 0; }
         }
-        long size = 0;
-        var options = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = false,
-            AttributesToSkip = FileAttributes.ReparsePoint };
-        foreach (var file in new DirectoryInfo(path).EnumerateFiles("*", options))
-        {
-            PauseGate.WaitCurrentIfPaused(token);
-            var length = file.Length;
-            size = checked(size + length);
-            CleanupProgress.ReportMeasuredFile(length);
-        }
-        return size;
+        if (NtfsMftScanner.TryGetDirectorySizeFromActiveScope(path, out var mftSize))
+            return mftSize;
+
+        return FastFileOperations.MeasureTreeParallel(
+            path,
+            token,
+            ignoreInaccessible: false
+        );
     }
 
     protected override Task<long> ScanCore(CancellationToken cancellationToken) =>

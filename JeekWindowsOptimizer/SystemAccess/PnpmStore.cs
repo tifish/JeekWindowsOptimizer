@@ -99,35 +99,16 @@ internal sealed class PnpmStore : IPnpmStore
         {
             new DeveloperCachePaths().ValidateRoot(path);
             if (!Directory.Exists(path)) return 0;
-            long total = 0;
             var projects = Path.Join(path, "projects");
-            var pending = new Stack<string>();
-            pending.Push(path);
-            while (pending.TryPop(out var directory))
-            {
-                foreach (var entry in new DirectoryInfo(directory).EnumerateFileSystemInfos())
-                {
-                    PauseGate.WaitCurrentIfPaused(token);
-                    if ((entry.Attributes & FileAttributes.ReparsePoint) != 0)
-                    {
-                        // pnpm itself manages project registration junctions. Do not follow or delete their targets.
-                        if (string.Equals(directory, projects, StringComparison.OrdinalIgnoreCase)) continue;
-                        throw new IOException("Unexpected link in pnpm store.");
-                    }
-                    CleanupProgress.ReportPreparingItem("DiskSpacePreparingValidating");
-                    if (entry is DirectoryInfo)
-                    {
-                        pending.Push(entry.FullName);
-                    }
-                    else if (entry is FileInfo file)
-                    {
-                        var length = file.Length;
-                        total = checked(total + length);
-                        CleanupProgress.ReportMeasuredFile(length);
-                    }
-                }
-            }
-            return total;
+            return FastFileOperations.MeasureTreeParallel(
+                path,
+                token,
+                ignoreInaccessible: false,
+                rejectReparsePoints: true,
+                rejectReparseMessage: "Unexpected link in pnpm store.",
+                preparingDetailKey: "DiskSpacePreparingValidating",
+                allowReparsePointInDirectory: dir => string.Equals(dir, projects, StringComparison.OrdinalIgnoreCase)
+            );
         }
         catch (IOException) { throw new IOException(Localizer.Get("DeveloperCacheUnsafePath")); }
     }

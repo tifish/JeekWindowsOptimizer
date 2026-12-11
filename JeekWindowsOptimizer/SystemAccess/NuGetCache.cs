@@ -65,31 +65,15 @@ internal sealed class NuGetCache
             throw new IOException(Localizer.Get("NuGetCacheUnsafePath"));
         if (!Directory.Exists(full))
             return 0;
-        // Walk the tree once to reject links and (when measuring) sum file sizes together.
-        long total = 0;
-        var pending = new Stack<string>();
-        pending.Push(full);
-        while (pending.TryPop(out var directory))
-        {
-            foreach (var entry in new DirectoryInfo(directory).EnumerateFileSystemInfos())
-            {
-                PauseGate.WaitCurrentIfPaused(cancellationToken);
-                if ((entry.Attributes & FileAttributes.ReparsePoint) != 0)
-                    throw new IOException(Localizer.Get("NuGetCacheUnsafePath"));
-                CleanupProgress.ReportPreparingItem("DiskSpacePreparingValidating");
-                if (entry is DirectoryInfo)
-                {
-                    pending.Push(entry.FullName);
-                }
-                else if (entry is FileInfo file)
-                {
-                    var length = file.Length;
-                    total = checked(total + length);
-                    CleanupProgress.ReportMeasuredFile(length);
-                }
-            }
-        }
-        return total;
+        // Walk the tree in parallel once to reject links and (when measuring) sum file sizes together.
+        return FastFileOperations.MeasureTreeParallel(
+            full,
+            cancellationToken,
+            ignoreInaccessible: false,
+            rejectReparsePoints: true,
+            rejectReparseMessage: Localizer.Get("NuGetCacheUnsafePath"),
+            preparingDetailKey: "DiskSpacePreparingValidating"
+        );
     }
 
     internal static void ValidatePath(string path, CancellationToken cancellationToken = default) =>

@@ -69,7 +69,15 @@ internal static class UserFolderRedirectProbe
                     var (ok, error) = await item.RedirectToAsync(target);
                     Require(ok, $"Redirect failed: {error}");
                     RequireMoved(id, source, target);
-                    return "PASS: shell redirect moved the files and switched the path.";
+                    Require(File.GetAttributes(Path.Join(target, "desktop.ini")).HasFlag(FileAttributes.Hidden | FileAttributes.System),
+                        "desktop.ini lost its hidden/system attributes.");
+                    Require(File.GetAttributes(target).HasFlag(FileAttributes.ReadOnly),
+                        "Target folder lost the read-only (customized) attribute.");
+                    Require(File.GetAttributes(Path.Join(target, "readonly.txt")).HasFlag(FileAttributes.ReadOnly),
+                        "Read-only file lost its attribute.");
+                    Require(!Directory.Exists(Path.Join(target, "Link")), "A reparse point was copied.");
+                    Require(File.Exists(Path.Join(linkTarget, "outside.txt")), "The link's target was touched.");
+                    return "PASS: fast parallel copy + metadata-only shell redirect moved files, kept attributes, skipped link, switched path and cleaned source.";
                 }
                 case "fallback":
                 {
@@ -85,7 +93,7 @@ internal static class UserFolderRedirectProbe
                         "Read-only file lost its attribute.");
                     Require(!Directory.Exists(Path.Join(target, "Link")), "A reparse point was copied.");
                     Require(File.Exists(Path.Join(linkTarget, "outside.txt")), "The link's target was touched.");
-                    return "PASS: manual fallback copied, kept attributes, skipped the link, switched the path and cleaned the source.";
+                    return "PASS: fast parallel copy + SHSetKnownFolderPath fallback copied, kept attributes, skipped the link, switched the path and cleaned the source.";
                 }
                 case "locked":
                 {
@@ -97,7 +105,7 @@ internal static class UserFolderRedirectProbe
                     RequireUnmoved(id, source, target);
                     error ??= "";
                     Require(error.Contains("b.txt", StringComparison.OrdinalIgnoreCase), $"Error does not name the locked file: {error}");
-                    Require(error.Contains("0x8007", StringComparison.OrdinalIgnoreCase), $"Error lacks the shell's HRESULT: {error}");
+                    Require(error.Contains("0x8007", StringComparison.OrdinalIgnoreCase), $"Error lacks the Win32 HRESULT: {error}");
                     Require(error.Contains(source, StringComparison.OrdinalIgnoreCase) && error.Contains(target, StringComparison.OrdinalIgnoreCase),
                         $"Error lacks the source/target paths: {error}");
                     var logFile = JeekTools.LogManager.CurrentRollingLogFile;
@@ -106,7 +114,7 @@ internal static class UserFolderRedirectProbe
                     string log;
                     using (var reader = new StreamReader(new FileStream(logFile, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)))
                         log = await reader.ReadToEndAsync();
-                    foreach (var marker in new[] { $"User folder move starting: ProbeName id={id:B}", "IKnownFolderManager::Redirect failed", "Manual move failed at stage=copy", "User folder move failed: ProbeName" })
+                    foreach (var marker in new[] { $"User folder move starting: ProbeName id={id:B}", "Manual move failed at stage=copy", "User folder move failed: ProbeName" })
                         Require(log.Contains(marker, StringComparison.Ordinal), $"Log lacks \"{marker}\".");
                     return $"PASS: failed cleanly, source intact, details in the message and the log. error=\n{error}";
                 }

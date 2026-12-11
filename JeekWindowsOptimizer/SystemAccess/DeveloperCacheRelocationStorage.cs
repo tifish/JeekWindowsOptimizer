@@ -1,4 +1,4 @@
-using System.Buffers;
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Text.RegularExpressions;
 using System.Xml;
@@ -303,10 +303,9 @@ internal sealed class DeveloperCacheRelocationStorage
         }
     }
 
-    private sealed record CopyEntry(string Source, string Target, bool IsDirectory, long Length, FileAttributes Attributes);
     private sealed record SymlinkEntry(string Source, string Target, string LinkTarget, bool IsDirectory);
 
-    internal async Task MoveAsync(
+    internal Task MoveAsync(
         string kind,
         string expectedSource,
         string target,
@@ -319,10 +318,8 @@ internal sealed class DeveloperCacheRelocationStorage
         var source = Normalize(expectedSource);
         target = Normalize(target);
 
-        long estimatedBytes = Directory.Exists(source)
-            ? FileSystemCleaner.GetDirectorySize(source, cancellationToken)
-            : 0;
-        ValidateMove(kind, source, target, isRestore, estimatedBytes);
+        // Validate cheap preconditions first (busy process, paths, target empty, drive NTFS) before walking the tree.
+        ValidateMove(kind, source, target, isRestore, estimatedBytes: 0);
 
         // If already at the exact default folder (just clearing an explicit override pointing to default),
         // only update the config without touching any files.
@@ -333,81 +330,88 @@ internal sealed class DeveloperCacheRelocationStorage
                 beforeConfigSwitch?.Invoke();
                 ClearConfiguration(kind);
             }
-            return;
+            return Task.CompletedTask;
         }
 
-        var entries = new List<CopyEntry>();
+        FastFileOperations.CollectedTree tree;
         var symlinks = new List<SymlinkEntry>();
-        long totalBytes = 0;
 
         if (Directory.Exists(source))
         {
-            totalBytes = CollectTree(source, source, target, entries, symlinks, cancellationToken);
-            // Re-check disk space with exact collected byte count.
+            tree = FastFileOperations.CollectTreeParallel(source, target, cancellationToken);
+
+            // Validate every reparse point stays strictly inside source before creating or copying anything.
+            foreach (var link in tree.Links)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var linkSource = FastFileOperations.StripExtendedPrefix(link.SourceExt);
+                var linkTargetPath = FastFileOperations.StripExtendedPrefix(link.TargetExt);
+                var currentSource = Path.GetDirectoryName(linkSource) ?? source;
+                var currentTarget = Path.GetDirectoryName(linkTargetPath) ?? target;
+                FileSystemInfo linkInfo = link.IsDirectory
+                    ? new DirectoryInfo(linkSource)
+                    : new FileInfo(linkSource);
+                var resolvedTarget = ResolveInternalLinkTarget(source, currentSource, currentTarget, linkInfo);
+                symlinks.Add(new SymlinkEntry(linkSource, linkTargetPath, resolvedTarget, link.IsDirectory));
+            }
+
+            // Check disk space with exact collected byte count (single-pass walk, no redundant pre-scan).
             var drive = new DriveInfo(Path.GetPathRoot(target)!);
-            if (totalBytes > 0 && drive.AvailableFreeSpace < totalBytes)
+            if (tree.TotalBytes > 0 && drive.AvailableFreeSpace < tree.TotalBytes)
                 throw new IOException(Localizer.Get("VirtualDiskMigrationNoSpace"));
         }
+        else
+        {
+            tree = new FastFileOperations.CollectedTree();
+        }
 
-        var created = new List<(string Path, bool IsDirectory)>();
+        var totalBytes = tree.TotalBytes;
+        var createdFiles = new ConcurrentBag<string>();
+        var createdDirs = new ConcurrentBag<(string ExtendedPath, int Depth)>();
+        var createdLinks = new ConcurrentBag<(string ExtendedPath, bool IsDirectory)>();
         var switched = false;
         long copiedBytes = 0;
 
         try
         {
-            var targetExisted = Directory.Exists(target);
-            if (!targetExisted)
+            if (!Directory.Exists(target))
             {
                 Directory.CreateDirectory(target);
-                created.Add((target, true));
+                createdDirs.Add((FastFileOperations.ToExtendedPath(target), 0));
             }
 
-            var lastReportTick = Environment.TickCount64;
-            var buffer = ArrayPool<byte>.Shared.Rent(1024 * 1024);
-            try
-            {
-                foreach (var entry in entries)
+            FastFileOperations.CreateTargetDirectoriesByDepth(tree.Directories, target, createdDirs, cancellationToken);
+
+            FastFileOperations.CopyFilesParallel(
+                tree.Files,
+                source,
+                target,
+                preserveAllAttributes: false,
+                skipIfIdenticalTarget: false,
+                verifyExactLength: true,
+                verificationFailedMessage: Localizer.Get("VirtualDiskMigrationVerificationFailed"),
+                wrapCopyError: null,
+                createdFiles,
+                bytes =>
                 {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    if (entry.IsDirectory)
+                    Volatile.Write(ref copiedBytes, bytes);
+                    if (progress is not null && totalBytes > 0)
                     {
-                        if (!Directory.Exists(entry.Target))
-                        {
-                            Directory.CreateDirectory(entry.Target);
-                            created.Add((entry.Target, true));
-                        }
-                        continue;
+                        var percent = Math.Clamp(bytes * 85.0 / totalBytes, 0, 85);
+                        progress.Report(new ProgressUpdate(
+                            string.Format(
+                                Localizer.Get("DiskSpaceMoveProgressCopying"),
+                                ByteSize.Format(bytes),
+                                ByteSize.Format(totalBytes),
+                                (int)Math.Round(Math.Clamp(bytes * 100.0 / totalBytes, 0, 100))
+                            ),
+                            percent,
+                            bytes
+                        ));
                     }
-
-                    await CopyFileVerifiedAsync(entry, buffer, created, bytesJustCopied =>
-                    {
-                        copiedBytes += bytesJustCopied;
-                        if (progress is not null && totalBytes > 0)
-                        {
-                            var now = Environment.TickCount64;
-                            if (copiedBytes >= totalBytes || now - lastReportTick >= 100)
-                            {
-                                lastReportTick = now;
-                                var percent = Math.Clamp(copiedBytes * 85.0 / totalBytes, 0, 85);
-                                progress.Report(new ProgressUpdate(
-                                    string.Format(
-                                        Localizer.Get("DiskSpaceMoveProgressCopying"),
-                                        ByteSize.Format(copiedBytes),
-                                        ByteSize.Format(totalBytes),
-                                        (int)Math.Round(Math.Clamp(copiedBytes * 100.0 / totalBytes, 0, 100))
-                                    ),
-                                    percent,
-                                    copiedBytes
-                                ));
-                            }
-                        }
-                    }, cancellationToken);
-                }
-            }
-            finally
-            {
-                ArrayPool<byte>.Shared.Return(buffer);
-            }
+                },
+                cancellationToken
+            );
 
             // Recreate internal symlinks after real files exist (e.g. Hugging Face snapshots -> blobs).
             foreach (var link in symlinks)
@@ -417,18 +421,20 @@ internal sealed class DeveloperCacheRelocationStorage
                 if (!string.IsNullOrEmpty(parent) && !Directory.Exists(parent))
                 {
                     Directory.CreateDirectory(parent);
-                    created.Add((parent, true));
+                    var relativeDepth = Path.GetRelativePath(target, parent)
+                        .Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar], StringSplitOptions.RemoveEmptyEntries).Length;
+                    createdDirs.Add((FastFileOperations.ToExtendedPath(parent), relativeDepth));
                 }
 
                 if (link.IsDirectory)
                 {
                     Directory.CreateSymbolicLink(link.Target, link.LinkTarget);
-                    created.Add((link.Target, true));
+                    createdLinks.Add((FastFileOperations.ToExtendedPath(link.Target), true));
                 }
                 else
                 {
                     File.CreateSymbolicLink(link.Target, link.LinkTarget);
-                    created.Add((link.Target, false));
+                    createdLinks.Add((FastFileOperations.ToExtendedPath(link.Target), false));
                 }
             }
 
@@ -453,67 +459,29 @@ internal sealed class DeveloperCacheRelocationStorage
         catch
         {
             if (!switched)
-                RollBack(created);
+                FastFileOperations.RollBackCreatedParallel(target, createdFiles, createdDirs, createdLinks);
             throw;
         }
 
-        // Source is now obsolete; delete it on a best-effort basis without ever rolling back the committed target.
+        // Source is now obsolete; delete it in parallel on a best-effort basis without ever rolling back the committed target.
         if (Directory.Exists(source))
         {
-            progress?.Report(new ProgressUpdate(Localizer.Get("DiskSpaceMoveProgressDeleting"), 90, copiedBytes));
-            var leftovers = DeleteSourceBestEffort(source, entries, symlinks);
+            var finalCopied = Volatile.Read(ref copiedBytes);
+            progress?.Report(new ProgressUpdate(Localizer.Get("DiskSpaceMoveProgressDeleting"), 90, finalCopied));
+            var leftovers = FastFileOperations.DeleteCollectedSourceParallel(
+                source,
+                tree,
+                deleteLinks: true,
+                deleteSourceRoot: true
+            );
             if (leftovers.Count > 0)
             {
                 Log.ZLogWarning($"Developer cache relocation '{kind}' switched to {target}, but left {leftovers.Count} locked item(s) at {source}: {string.Join("; ", leftovers.Take(20))}");
             }
         }
 
-        progress?.Report(new ProgressUpdate("", 100, copiedBytes));
-    }
-
-    private long CollectTree(
-        string rootSource,
-        string currentSource,
-        string currentTarget,
-        List<CopyEntry> entries,
-        List<SymlinkEntry> symlinks,
-        CancellationToken ct
-    )
-    {
-        long total = 0;
-        var options = new EnumerationOptions
-        {
-            AttributesToSkip = 0,
-            IgnoreInaccessible = false,
-            RecurseSubdirectories = false,
-            ReturnSpecialDirectories = false,
-        };
-
-        foreach (var info in new DirectoryInfo(currentSource).EnumerateFileSystemInfos("*", options))
-        {
-            ct.ThrowIfCancellationRequested();
-            var targetPath = Path.Join(currentTarget, info.Name);
-
-            if ((info.Attributes & FileAttributes.ReparsePoint) != 0)
-            {
-                var linkTarget = ResolveInternalLinkTarget(rootSource, currentSource, currentTarget, info);
-                symlinks.Add(new SymlinkEntry(info.FullName, targetPath, linkTarget, info is DirectoryInfo));
-                continue;
-            }
-
-            if (info is DirectoryInfo)
-            {
-                entries.Add(new CopyEntry(info.FullName, targetPath, IsDirectory: true, 0, info.Attributes));
-                total = checked(total + CollectTree(rootSource, info.FullName, targetPath, entries, symlinks, ct));
-            }
-            else if (info is FileInfo file)
-            {
-                entries.Add(new CopyEntry(file.FullName, targetPath, IsDirectory: false, file.Length, file.Attributes));
-                total = checked(total + file.Length);
-            }
-        }
-
-        return total;
+        progress?.Report(new ProgressUpdate("", 100, Volatile.Read(ref copiedBytes)));
+        return Task.CompletedTask;
     }
 
     /// <summary>
@@ -558,164 +526,6 @@ internal sealed class DeveloperCacheRelocationStorage
         for (var i = 0; i < depth; i++)
             root = Path.GetDirectoryName(root) ?? root;
         return root;
-    }
-
-    private static async Task CopyFileVerifiedAsync(
-        CopyEntry entry,
-        byte[] buffer,
-        List<(string Path, bool IsDirectory)> created,
-        Action<long> onBytesCopied,
-        CancellationToken ct
-    )
-    {
-        var sourceWriteUtc = File.GetLastWriteTimeUtc(entry.Source);
-        await using (var input = new FileStream(entry.Source, FileMode.Open, FileAccess.Read, FileShare.Read, buffer.Length, useAsync: true))
-        await using (var output = new FileStream(entry.Target, FileMode.CreateNew, FileAccess.Write, FileShare.None, buffer.Length, useAsync: true))
-        {
-            created.Add((entry.Target, false));
-            long written = 0;
-            int read;
-            while ((read = await input.ReadAsync(buffer.AsMemory(0, buffer.Length), ct)) > 0)
-            {
-                await output.WriteAsync(buffer.AsMemory(0, read), ct);
-                written += read;
-                onBytesCopied(read);
-            }
-            await output.FlushAsync(ct);
-
-            if (written != entry.Length)
-                throw new IOException(Localizer.Get("VirtualDiskMigrationVerificationFailed"));
-        }
-
-        try
-        {
-            File.SetLastWriteTimeUtc(entry.Target, sourceWriteUtc);
-            // Preserve read-only flag when present (e.g. Go module cache), without hidden/system surprises.
-            if ((entry.Attributes & FileAttributes.ReadOnly) != 0)
-                File.SetAttributes(entry.Target, FileAttributes.ReadOnly);
-        }
-        catch
-        {
-            // Non-fatal metadata copy.
-        }
-    }
-
-    private static void RollBack(List<(string Path, bool IsDirectory)> created)
-    {
-        for (var i = created.Count - 1; i >= 0; i--)
-        {
-            var (path, isDirectory) = created[i];
-            try
-            {
-                if (isDirectory)
-                {
-                    if (Directory.Exists(path))
-                    {
-                        var attrs = File.GetAttributes(path);
-                        if ((attrs & FileAttributes.ReparsePoint) != 0)
-                        {
-                            Directory.Delete(path, recursive: false);
-                        }
-                        else if (!Directory.EnumerateFileSystemEntries(path).Any())
-                        {
-                            File.SetAttributes(path, FileAttributes.Directory);
-                            Directory.Delete(path, recursive: false);
-                        }
-                    }
-                }
-                else if (File.Exists(path))
-                {
-                    File.SetAttributes(path, FileAttributes.Normal);
-                    File.Delete(path);
-                }
-            }
-            catch
-            {
-                // Best effort rollback; source is untouched.
-            }
-        }
-    }
-
-    private static List<string> DeleteSourceBestEffort(
-        string sourceRoot,
-        List<CopyEntry> entries,
-        List<SymlinkEntry> symlinks
-    )
-    {
-        var leftovers = new List<string>();
-
-        foreach (var link in symlinks)
-        {
-            try
-            {
-                if (link.IsDirectory)
-                {
-                    if (Directory.Exists(link.Source))
-                        Directory.Delete(link.Source, recursive: false);
-                }
-                else if (File.Exists(link.Source))
-                {
-                    File.SetAttributes(link.Source, FileAttributes.Normal);
-                    File.Delete(link.Source);
-                }
-            }
-            catch (Exception ex)
-            {
-                leftovers.Add($"{link.Source} ({ex.Message})");
-            }
-        }
-
-        foreach (var entry in entries)
-        {
-            if (entry.IsDirectory)
-                continue;
-            try
-            {
-                if (File.Exists(entry.Source))
-                {
-                    File.SetAttributes(entry.Source, FileAttributes.Normal);
-                    File.Delete(entry.Source);
-                }
-            }
-            catch (Exception ex)
-            {
-                leftovers.Add($"{entry.Source} ({ex.Message})");
-            }
-        }
-
-        for (var i = entries.Count - 1; i >= 0; i--)
-        {
-            if (!entries[i].IsDirectory)
-                continue;
-            var dir = entries[i].Source;
-            try
-            {
-                if (Directory.Exists(dir) && !Directory.EnumerateFileSystemEntries(dir).Any())
-                {
-                    File.SetAttributes(dir, FileAttributes.Directory);
-                    Directory.Delete(dir, recursive: false);
-                }
-            }
-            catch (Exception ex)
-            {
-                leftovers.Add($"{dir} ({ex.Message})");
-            }
-        }
-
-        try
-        {
-            if (Directory.Exists(sourceRoot) && !Directory.EnumerateFileSystemEntries(sourceRoot).Any())
-            {
-                File.SetAttributes(sourceRoot, FileAttributes.Directory);
-                Directory.Delete(sourceRoot, recursive: false);
-            }
-        }
-        catch (Exception ex)
-        {
-            leftovers.Add($"{sourceRoot} ({ex.Message})");
-        }
-
-        return leftovers;
     }
 
     private void ApplyConfiguration(string kind, string target)

@@ -150,6 +150,18 @@ public sealed class CleanupProgressTracker : IDisposable
         Emit(force: false);
     }
 
+    public void ReportMeasuredFiles(long totalLength, int fileCount)
+    {
+        if (_disposed || _phase != (int)CleanupPhase.Measuring || (totalLength <= 0 && fileCount <= 0))
+            return;
+
+        if (totalLength > 0)
+            Interlocked.Add(ref _processedBytes, totalLength);
+        if (fileCount > 0)
+            Interlocked.Add(ref _filesProcessed, fileCount);
+        Emit(force: false);
+    }
+
     public void SetMeasuredBytes(long totalBytes)
     {
         if (_disposed || _phase != (int)CleanupPhase.Measuring)
@@ -171,9 +183,12 @@ public sealed class CleanupProgressTracker : IDisposable
         Emit(force: true);
     }
 
-    public void ReportPreparingItem(string? detailKey = null)
+    public void ReportPreparingItem(string? detailKey = null) =>
+        ReportPreparingItems(1, detailKey);
+
+    public void ReportPreparingItems(int count, string? detailKey = null)
     {
-        if (_disposed || _phase is not ((int)CleanupPhase.Cleaning or (int)CleanupPhase.Preparing))
+        if (_disposed || count <= 0 || _phase is not ((int)CleanupPhase.Cleaning or (int)CleanupPhase.Preparing))
             return;
 
         var enteredPreparing = _phase != (int)CleanupPhase.Preparing;
@@ -185,7 +200,7 @@ public sealed class CleanupProgressTracker : IDisposable
         }
         if (detailKey is not null)
             _detailKey = detailKey;
-        Interlocked.Increment(ref _preparingItems);
+        Interlocked.Add(ref _preparingItems, count);
         Emit(force: enteredPreparing);
     }
 
