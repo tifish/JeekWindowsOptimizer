@@ -7,7 +7,7 @@ public sealed class PnpmStoreCleanupItem : DiskSpaceCleanupItem
     public override string GroupNameKey => DeveloperCacheCleanupItem.DeveloperGroup;
     public override string NameKey => "PnpmStoreCleanupName";
     public override string DescriptionKey => "PnpmStoreCleanupDescription";
-    protected override bool DefaultChecked => false;
+    protected override bool DefaultChecked => true;
 
     // Whole store size; prune keeps everything a project still references.
     public override bool IsReclaimableUpperBound => true;

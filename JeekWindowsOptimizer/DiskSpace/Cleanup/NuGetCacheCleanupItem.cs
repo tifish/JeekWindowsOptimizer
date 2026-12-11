@@ -9,14 +9,14 @@ public sealed class NuGetCacheCleanupItem : DiskSpaceCleanupItem
     public NuGetCacheCleanupItem(bool packages) : this(packages, new NuGetCache()) { }
 
     internal NuGetCacheCleanupItem(bool packages, NuGetCache cache)
+        : base(initialChecked: !packages)
     {
         _packages = packages;
         _cache = cache;
-        IsChecked = false;
     }
 
     public override string GroupNameKey => DeveloperCacheCleanupItem.DeveloperGroup;
-    protected override bool DefaultChecked => false;
+    protected override bool DefaultChecked => !_packages;
     public override string NameKey => _packages ? "NuGetPackagesCleanupName" : "NuGetHttpCacheCleanupName";
     public override string DescriptionKey => _packages ? "NuGetPackagesCleanupDescription" : "NuGetHttpCacheCleanupDescription";
     private string Kind => _packages ? "global-packages" : "http-cache";

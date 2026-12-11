@@ -249,7 +249,8 @@ internal static class DiskSpaceCleanupProbe
             }, root);
             var httpItem = new NuGetCacheCleanupItem(false, cache);
             var packagesItem = new NuGetCacheCleanupItem(true, cache);
-            Require(!httpItem.IsChecked && !packagesItem.IsChecked, "developer caches opt-in");
+            Require(httpItem.IsChecked && !httpItem.HasExplicitCheckedChoice && !packagesItem.IsChecked && !packagesItem.HasExplicitCheckedChoice,
+                "NuGet HTTP cache default checked; global packages opt-in");
             await httpItem.RefreshAsync();
             await packagesItem.RefreshAsync();
             Require(httpItem.SizeBytes == 100 && packagesItem.SizeBytes == 200, "CLI resolves overridden paths with spaces");
@@ -528,9 +529,24 @@ internal static class DiskSpaceCleanupProbe
         Require(System.Text.Json.JsonSerializer.Deserialize("{}", OptimizerJsonContext.Default.RoamingSettings)!
             .DiskSpaceCleanupSelections is null, "old settings retain defaults");
         var created = DiskSpaceItemManager.CreateItems();
+        var expectedDeveloperDefaults = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "NuGetHttpCacheCleanupName",
+            "DeveloperCargoCleanupName",
+            "DeveloperPackageManagersCleanupName",
+            "PnpmStoreCleanupName",
+            "AppElectronAiEditorsCleanupName",
+            "AiToolCodexStandaloneCleanupName",
+            "AiToolCodexSandboxRunnerCleanupName",
+            "AiToolClaudeCodeVersionsCleanupName",
+            "AiToolGrokCliCleanupName",
+            "AiToolAntigravityCliCleanupName",
+            "AiToolT3CodeCleanupName",
+        };
         Require(created.OfType<DiskSpaceCleanupItem>()
-            .Where(item => item.GroupNameKey == DeveloperCacheCleanupItem.DeveloperGroup).All(item => !item.IsChecked),
-            "new developer items remain opt-in");
+            .Where(item => item.GroupNameKey == DeveloperCacheCleanupItem.DeveloperGroup)
+            .All(item => !item.HasExplicitCheckedChoice && item.IsChecked == expectedDeveloperDefaults.Contains(item.NameKey)),
+            "developer items match expected default selections");
         Require(DeveloperCachePaths.Kinds.All(kind =>
             created.OfType<DeveloperCacheCleanupItem>().Count(item => item.Kind == kind) == 1),
             "every developer cache kind has exactly one row");

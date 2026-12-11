@@ -9,7 +9,7 @@ public sealed class AiToolVersionCleanupItem : DiskSpaceCleanupItem
     public override string GroupNameKey => DeveloperCacheCleanupItem.DeveloperGroup;
     public override string NameKey => "AiTool" + Kind + "CleanupName";
     public override string DescriptionKey => "AiTool" + Kind + "CleanupDescription";
-    protected override bool DefaultChecked => false;
+    protected override bool DefaultChecked => true;
     protected override bool TracksFreedBytesDuringClean => true;
 
     public string Kind { get; }

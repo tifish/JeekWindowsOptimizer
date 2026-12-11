@@ -57,7 +57,7 @@ public static class DiskSpaceItemManager
             new ShadowCopiesCleanupItem(),
             new HibernationDiskSpaceItem(),
 
-            // Developer caches are opt-in and separate from routine system cleanup.
+            // Developer caches are separate from routine system cleanup; low-risk leftovers and download caches default checked.
             new NuGetCacheCleanupItem(packages: false),
             new NuGetCacheCleanupItem(packages: true),
             // Listed one by one: the order is a display decision, not the order of the

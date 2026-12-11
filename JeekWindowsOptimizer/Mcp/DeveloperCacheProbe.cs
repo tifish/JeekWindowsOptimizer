@@ -49,7 +49,9 @@ internal static class DeveloperCacheProbe
                 Check(targets.Count > 0, kind + " has targets");
                 foreach (var path in targets) Write(Path.Join(path, "entry"));
                 var item = new DeveloperCacheCleanupItem(kind, paths, () => false);
-                Check(!item.IsChecked && item.GroupNameKey == DeveloperCacheCleanupItem.DeveloperGroup, kind + " opt-in group");
+                Check(item.IsChecked == DeveloperCacheCleanupItem.IsDefaultChecked(kind)
+                    && !item.HasExplicitCheckedChoice
+                    && item.GroupNameKey == DeveloperCacheCleanupItem.DeveloperGroup, kind + " default checked state and group");
                 await item.RefreshAsync();
                 Check(item.SizeBytes == targets.Count * 100, kind + " exact scan");
                 await item.CleanAsync();
@@ -131,8 +133,20 @@ internal static class DeveloperCacheProbe
             var items = DiskSpaceItemManager.CreateItems();
             Check(items.Select(i => i.NameKey).Distinct().Count() == items.Count, "no duplicate rows");
             var developer = items.Where(i => i.GroupNameKey == DeveloperCacheCleanupItem.DeveloperGroup).Cast<DiskSpaceCleanupItem>().ToList();
-            Check(developer.Count == DeveloperCachePaths.Kinds.Length + 3 + AiToolVersionCleanup.Kinds.Length + 1 && developer.All(i => !i.IsChecked), "NuGet, AI tools, and Electron AI editor caches included; entire developer group opt-in");
-            return $"PASS developer: all {DeveloperCachePaths.Kinds.Length} caches measured/cleaned in isolation; settings, Zen\\Install, HF token, sources, IDE backups and installer metadata preserved; locked files/retry, process guard, links, protected/project overrides, npm/Maven/env paths, unique rows and default opt-in";
+            var expectedDefaultChecked = new HashSet<string>(StringComparer.Ordinal)
+            {
+                "NuGetHttpCacheCleanupName",
+                "DeveloperCargoCleanupName",
+                "DeveloperPackageManagersCleanupName",
+                "PnpmStoreCleanupName",
+                "AppElectronAiEditorsCleanupName",
+            };
+            foreach (var kind in AiToolVersionCleanup.Kinds)
+                expectedDefaultChecked.Add("AiTool" + kind + "CleanupName");
+            Check(developer.Count == DeveloperCachePaths.Kinds.Length + 3 + AiToolVersionCleanup.Kinds.Length + 1
+                && developer.All(i => !i.HasExplicitCheckedChoice && i.IsChecked == expectedDefaultChecked.Contains(i.NameKey)),
+                "NuGet, AI tools, and Electron AI editor caches included with expected default checked states");
+            return $"PASS developer: all {DeveloperCachePaths.Kinds.Length} caches measured/cleaned in isolation; settings, Zen\\Install, HF token, sources, IDE backups and installer metadata preserved; locked files/retry, process guard, links, protected/project overrides, npm/Maven/env paths, unique rows and expected default selections";
         }
         finally { Directory.Delete(root, recursive: true); }
     }

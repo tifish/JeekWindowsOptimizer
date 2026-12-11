@@ -67,8 +67,8 @@ internal static class AiToolCleanupProbe
             CreateJunction(Path.Join(releases, "0.100.0-link"), outside);
 
             var codexStandalone = new AiToolVersionCleanupItem("CodexStandalone", cleanup);
-            Check(!codexStandalone.IsChecked && codexStandalone.GroupNameKey == DeveloperCacheCleanupItem.DeveloperGroup,
-                "CodexStandalone opt-in developer group");
+            Check(codexStandalone.IsChecked && !codexStandalone.HasExplicitCheckedChoice && codexStandalone.GroupNameKey == DeveloperCacheCleanupItem.DeveloperGroup,
+                "CodexStandalone default checked in developer group");
             await codexStandalone.RefreshAsync();
             // Active (200) and link to outside (500) excluded; old (100) + alpha (150) + newer (250) = 500.
             Check(codexStandalone.SizeBytes == 500, "CodexStandalone scan excludes junction target and reparse entries");
@@ -263,8 +263,8 @@ internal static class AiToolCleanupProbe
             Check(registered.Count == AiToolVersionCleanup.Kinds.Length, "all 6 AI tool cleanup items registered");
             foreach (var item in registered)
             {
-                Check(!item.IsChecked && item.GroupNameKey == DeveloperCacheCleanupItem.DeveloperGroup,
-                    item.Kind + " is opt-in in developer group");
+                Check(item.IsChecked && !item.HasExplicitCheckedChoice && item.GroupNameKey == DeveloperCacheCleanupItem.DeveloperGroup,
+                    item.Kind + " is default checked in developer group");
                 Check(!string.IsNullOrWhiteSpace(Localizer.Get(item.NameKey)) && Localizer.Get(item.NameKey) != item.NameKey,
                     item.Kind + " has localized name");
                 Check(!string.IsNullOrWhiteSpace(Localizer.Get(item.DescriptionKey)) && Localizer.Get(item.DescriptionKey) != item.DescriptionKey,

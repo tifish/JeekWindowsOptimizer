@@ -9,15 +9,19 @@ public sealed class DeveloperCacheCleanupItem : DiskSpaceCleanupItem
     public override string GroupNameKey => DeveloperGroup;
     public override string NameKey => "Developer" + Kind + "CleanupName";
     public override string DescriptionKey => "Developer" + Kind + "CleanupDescription";
-    protected override bool DefaultChecked => false;
+    protected override bool DefaultChecked => IsDefaultChecked(Kind);
     protected override bool TracksFreedBytesDuringClean => true;
     public string Kind { get; }
     public IReadOnlyList<string> CachePaths { get; private set; } = [];
     private readonly DeveloperCachePaths _paths;
     private readonly Func<bool> _busy;
 
+    internal static bool IsDefaultChecked(string kind) =>
+        kind is "Cargo" or "PackageManagers";
+
     public DeveloperCacheCleanupItem(string kind) : this(kind, new DeveloperCachePaths(), () => IsToolRunning(kind)) { }
     internal DeveloperCacheCleanupItem(string kind, DeveloperCachePaths paths, Func<bool> busy)
+        : base(IsDefaultChecked(kind))
     {
         if (!DeveloperCachePaths.Kinds.Contains(kind)) throw new ArgumentException("Unknown developer cache", nameof(kind));
         Kind = kind; _paths = paths; _busy = busy;

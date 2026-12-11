@@ -22,7 +22,7 @@ internal static class PnpmStoreProbe
             var backend = new FakeStore(version, unused);
             var item = new PnpmStoreCleanupItem(backend);
             await item.RefreshAsync();
-            DiskSpaceCleanupProbe.Require(item.SizeBytes == 300 && !item.IsChecked, "store upper bound and opt-in");
+            DiskSpaceCleanupProbe.Require(item.SizeBytes == 300 && item.IsChecked && !item.HasExplicitCheckedChoice, "store upper bound and default checked");
             await item.CleanAsync();
             DiskSpaceCleanupProbe.Require(item.State == DiskSpaceItemState.Done && item.FreedBytes == 100
                 && item.SizeBytes == 200 && File.Exists(keep) && File.Exists(projectFile), "prune retains referenced content and succeeds with remaining bytes");
@@ -47,7 +47,7 @@ internal static class PnpmStoreProbe
                 DiskSpaceCleanupProbe.Require(File.Exists(keep), "native prune stays in pinned store");
                 cli = "PASS real CLI path/prune in temporary store";
             }
-            return "PASS pnpm: opt-in, upper-bound scan, unused-only prune, referenced data retained, native failure, missing tool; " + cli;
+            return "PASS pnpm: default checked, upper-bound scan, unused-only prune, referenced data retained, native failure, missing tool; " + cli;
         }
         finally { Directory.Delete(root, recursive: true); }
     }
