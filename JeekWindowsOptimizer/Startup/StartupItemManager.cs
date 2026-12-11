@@ -6,10 +6,15 @@ using ZLogger;
 namespace JeekWindowsOptimizer.Startup;
 
 /// <summary>Everything one sweep produced.</summary>
+/// <param name="Issues">
+///     Places the scanners could not read, each with the path and the error. Non-empty means the
+///     list may be incomplete or show a wrong state, and the tab says so.
+/// </param>
 public sealed record StartupScanResult(
     List<StartupItem> Items,
     bool BaselinePending,
-    TimeSpan Duration
+    TimeSpan Duration,
+    List<string> Issues
 );
 
 /// <summary>
@@ -36,6 +41,7 @@ public static class StartupItemManager
     public static async Task<StartupScanResult> ScanAsync(CancellationToken cancellationToken = default)
     {
         var stopwatch = Stopwatch.StartNew();
+        using var issues = StartupScanIssues.Collect();
 
         var scans = await Task.WhenAll(
             Task.Run(StartupRegistryScanner.Scan, cancellationToken),
@@ -52,7 +58,11 @@ public static class StartupItemManager
             $"Startup scan produced {items.Count} items in {stopwatch.ElapsedMilliseconds} ms"
         );
 
-        return new StartupScanResult(items, !StartupLocalState.HasBaseline, stopwatch.Elapsed);
+        var problems = issues.Issues;
+        foreach (var problem in problems)
+            Log.ZLogWarning($"Startup scan issue: {problem}");
+
+        return new StartupScanResult(items, !StartupLocalState.HasBaseline, stopwatch.Elapsed, problems);
     }
 
     private static List<StartupItem> Enrich(List<RawStartupEntry> raw, CancellationToken cancellationToken)

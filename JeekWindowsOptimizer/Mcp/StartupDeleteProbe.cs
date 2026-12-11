@@ -469,7 +469,9 @@ internal static class StartupDeleteProbe
                 && !orphan.IsDeleting
                 && orphan.CanDeleteNow
                 && orphan.ErrorMessage == "Simulated delete failure"
-                && orphan.StatusText == string.Format(Localizer.Get("StartupDeleteFailed"), "Simulated delete failure")
+                && orphan.StatusText == Localizer.Get("StartupDeleteFailedShort")
+                && orphan.ErrorText.StartsWith(string.Format(Localizer.Get("StartupDeleteFailed"), "Simulated delete failure"))
+                && orphan.ErrorText.Contains(orphan.Key)
                 && vm.StartupItems.Contains(orphan));
 
             // Success path removes item and updates group & summary counts.

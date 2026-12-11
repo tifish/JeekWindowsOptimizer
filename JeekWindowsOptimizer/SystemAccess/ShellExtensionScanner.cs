@@ -338,6 +338,7 @@ public static class ShellExtensionScanner
         catch (Exception ex)
         {
             Log.ZLogWarning(ex, $"Failed to read protocol handlers");
+            StartupScanIssues.Report(@"HKCR\Protocols\Handler", ex);
         }
     }
 
@@ -368,6 +369,7 @@ public static class ShellExtensionScanner
         catch (Exception ex)
         {
             Log.ZLogWarning(ex, $"Failed to read shell extension list {path}");
+            StartupScanIssues.Report($@"{hive}\{path}", ex);
         }
     }
 
@@ -394,6 +396,7 @@ public static class ShellExtensionScanner
         catch (Exception ex)
         {
             Log.ZLogWarning(ex, $"Failed to read shell extension list {path}");
+            StartupScanIssues.Report($@"{hive}\{path}", ex);
         }
     }
 
@@ -420,6 +423,7 @@ public static class ShellExtensionScanner
         catch (Exception ex)
         {
             Log.ZLogWarning(ex, $"Failed to read shell extension list {path}");
+            StartupScanIssues.Report($@"{hive}\{path}", ex);
         }
     }
 
@@ -450,6 +454,7 @@ public static class ShellExtensionScanner
         catch (Exception ex)
         {
             Log.ZLogWarning(ex, $"Failed to read shell extension handlers under {path}");
+            StartupScanIssues.Report($@"{hive}\{path}", ex);
         }
     }
 
@@ -506,6 +511,7 @@ public static class ShellExtensionScanner
             catch (Exception ex)
             {
                 Log.ZLogWarning(ex, $"Failed to read the blocked shell extension list");
+                StartupScanIssues.Report($@"{hive.Name}\Shell Extensions\Blocked", ex);
             }
         }
 
@@ -551,7 +557,7 @@ public static class ShellExtensionScanner
         catch (Exception ex)
         {
             Log.ZLogWarning(ex, $"Failed to change the blocked shell extension list");
-            error = ex.Message;
+            error = $@"HKLM\{BlockedPath}: {ErrorInfo.Describe(ex)}";
             return false;
         }
     }
@@ -643,7 +649,7 @@ public static class ShellExtensionScanner
         catch (Exception ex)
         {
             Log.ZLogWarning(ex, $"Failed to delete shell extension registration {hive}\\{subKeyPath}");
-            firstError ??= ex.Message;
+            firstError ??= $@"{hive}\{subKeyPath}: {ErrorInfo.Describe(ex)}";
         }
     }
 

@@ -352,6 +352,8 @@ public partial class StartupItem : ObservableObject
 
     /// <summary>Set when the last apply or delete attempt failed, so the row can show why.</summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ErrorText))]
+    [NotifyPropertyChangedFor(nameof(HasErrorText))]
     [NotifyPropertyChangedFor(nameof(StatusText))]
     [NotifyPropertyChangedFor(nameof(IsStatusSuccess))]
     [NotifyPropertyChangedFor(nameof(IsStatusWarning))]
@@ -370,6 +372,39 @@ public partial class StartupItem : ObservableObject
     [NotifyPropertyChangedFor(nameof(IsStatusDanger))]
     [NotifyPropertyChangedFor(nameof(IsStatusNeutral))]
     public partial string? WarningMessage { get; set; }
+
+    /// <summary>
+    ///     Technical context for <see cref="ErrorMessage" />: the entry's key and switch, the account,
+    ///     version and log file. Shown under the message so a screenshot is enough to diagnose it.
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ErrorText))]
+    public partial string? ErrorDetails { get; set; }
+
+    /// <summary>The full, selectable failure text shown under the row.</summary>
+    public string ErrorText =>
+        string.IsNullOrEmpty(ErrorMessage)
+            ? ""
+            : string.Format(Localizer.Get(ErrorFormatKey ?? "StartupApplyFailed"), ErrorMessage)
+                + (string.IsNullOrEmpty(ErrorDetails) ? "" : "\n" + ErrorDetails);
+
+    public bool HasErrorText => !string.IsNullOrEmpty(ErrorMessage);
+
+    /// <summary>Sets a failure and its technical context in one step.</summary>
+    public void SetError(string formatKey, string? message, string? details)
+    {
+        ErrorFormatKey = formatKey;
+        ErrorDetails = details;
+        ErrorMessage = message;
+        OnPropertyChanged(nameof(ErrorText));
+    }
+
+    public void ClearError()
+    {
+        ErrorFormatKey = null;
+        ErrorDetails = null;
+        ErrorMessage = null;
+    }
 
     public bool IsStatusDanger => !string.IsNullOrEmpty(ErrorMessage) || NeedsEnforcement;
 
@@ -456,11 +491,10 @@ public partial class StartupItem : ObservableObject
     {
         get
         {
+            // The pill stays short; the full message with its technical details is the
+            // selectable block under the row (ErrorText).
             if (!string.IsNullOrEmpty(ErrorMessage))
-                return string.Format(
-                    Localizer.Get(ErrorFormatKey ?? "StartupApplyFailed"),
-                    ErrorMessage
-                );
+                return Localizer.Get((ErrorFormatKey ?? "StartupApplyFailed") + "Short");
             if (!string.IsNullOrEmpty(WarningMessage))
                 return string.Format(
                     Localizer.Get("StartupStatusWithWarning"),
@@ -508,6 +542,7 @@ public partial class StartupItem : ObservableObject
     {
         OnPropertyChanged(nameof(PublisherText));
         OnPropertyChanged(nameof(StatusText));
+        OnPropertyChanged(nameof(ErrorText));
         OnPropertyChanged(nameof(DecidedOnText));
         OnPropertyChanged(nameof(TaskEnabledText));
         OnPropertyChanged(nameof(TaskTriggersText));

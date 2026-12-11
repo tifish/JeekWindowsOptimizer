@@ -28,13 +28,17 @@ public static class ScheduledTaskScanner
             var service = WindowsScheduledTask.CreateConnectedService();
             var rootHr = service.GetFolder("\\", out var root);
             if (rootHr < 0 || root is null)
+            {
+                StartupScanIssues.Report(@"Task Scheduler \", $"GetFolder 0x{rootHr:X8}");
                 return entries;
+            }
 
             WalkFolder(root, entries, depth: 0);
         }
         catch (Exception ex)
         {
             Log.ZLogWarning(ex, $"Failed to enumerate scheduled tasks");
+            StartupScanIssues.Report("Task Scheduler", ex);
         }
 
         return entries;
@@ -69,6 +73,7 @@ public static class ScheduledTaskScanner
         catch (Exception ex)
         {
             Log.ZLogWarning(ex, $"Failed to read tasks in a scheduled task folder");
+            StartupScanIssues.Report($"Task Scheduler {FolderPath(folder)}", ex);
         }
 
         try
@@ -87,6 +92,7 @@ public static class ScheduledTaskScanner
         catch (Exception ex)
         {
             Log.ZLogWarning(ex, $"Failed to enumerate scheduled task subfolders");
+            StartupScanIssues.Report($"Task Scheduler {FolderPath(folder)}", ex);
         }
     }
 
@@ -134,7 +140,20 @@ public static class ScheduledTaskScanner
         catch (Exception ex)
         {
             Log.ZLogWarning(ex, $"Failed to read scheduled task {path}");
+            StartupScanIssues.Report($"Task Scheduler {path}", ex);
             return null;
+        }
+    }
+
+    private static string FolderPath(WindowsScheduledTask.ITaskFolder folder)
+    {
+        try
+        {
+            return folder.get_Path(out var path) >= 0 && !string.IsNullOrEmpty(path) ? path : "?";
+        }
+        catch
+        {
+            return "?";
         }
     }
 

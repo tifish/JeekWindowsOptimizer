@@ -2058,6 +2058,12 @@
                                     Foreground="{DynamicResource SecondaryTextBrush}"
                                     Text="{Binding SelectedTabDescription}"
                                     TextWrapping="Wrap" />
+                                <!-- Where decisions live and who the app runs as, so a screenshot shows it. -->
+                                <SelectableTextBlock
+                                    FontSize="11"
+                                    Foreground="{DynamicResource TertiaryTextBrush}"
+                                    Text="{Binding StartupDiagnosticsText}"
+                                    TextWrapping="Wrap" />
                             </StackPanel>
 
                             <Button
@@ -2084,7 +2090,8 @@
                                 FontSize="15"
                                 Foreground="{DynamicResource WarningForegroundBrush}"
                                 Text="&#xE7BA;" />
-                            <TextBlock
+                            <!-- Selectable: carries paths, error codes, the account and the log file for a report. -->
+                            <SelectableTextBlock
                                 Grid.Column="1"
                                 FontSize="12.5"
                                 LineHeight="18"
@@ -2342,6 +2349,21 @@
                                                                     IsVisible="{Binding DecidedOnText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
                                                                     Text="{Binding DecidedOnText}"
                                                                     TextWrapping="Wrap" />
+
+                                                                <!-- Failure with its technical details; selectable for a report. -->
+                                                                <Border
+                                                                    Margin="0,4,0,0"
+                                                                    Padding="8,6"
+                                                                    HorizontalAlignment="Stretch"
+                                                                    Classes="status-pill status-danger"
+                                                                    CornerRadius="6"
+                                                                    IsVisible="{Binding HasErrorText}">
+                                                                    <SelectableTextBlock
+                                                                        FontSize="11.5"
+                                                                        Foreground="{DynamicResource DangerForegroundBrush}"
+                                                                        Text="{Binding ErrorText}"
+                                                                        TextWrapping="Wrap" />
+                                                                </Border>
                                                             </StackPanel>
 
                                                             <StackPanel

@@ -85,11 +85,11 @@ public static class StartupToggle
                     {
                         WindowsScheduledTask.SetEnabledResult.Success => StartupToggleResult.Ok(),
                         WindowsScheduledTask.SetEnabledResult.NotFound => StartupToggleResult.Fail(
-                            "The scheduled task no longer exists."
+                            $"The scheduled task no longer exists: {path}"
                         ),
                         WindowsScheduledTask.SetEnabledResult.AccessDenied =>
-                            StartupToggleResult.Fail("Access to the scheduled task was denied."),
-                        _ => StartupToggleResult.Fail("The scheduled task could not be changed."),
+                            StartupToggleResult.Fail($"Access to the scheduled task was denied: {path}"),
+                        _ => StartupToggleResult.Fail($"The scheduled task could not be changed ({result}): {path}"),
                     };
                 }
 
@@ -113,9 +113,92 @@ public static class StartupToggle
         catch (Exception ex)
         {
             Log.ZLogWarning(ex, $"Failed to apply startup decision for {item.Name}");
-            return StartupToggleResult.Fail(ex.Message);
+            return StartupToggleResult.Fail(ErrorInfo.Describe(ex));
         }
     }
+
+    /// <summary>
+    ///     Re-reads the system with the same scanner the next launch will use and checks that the
+    ///     entry is still found under the same key and now reports the wanted state. Returns null when
+    ///     it does, otherwise what was found, with enough detail to diagnose it from a screenshot.
+    ///     <para>
+    ///         A switch that Windows accepted can still not stick: a policy or a program puts it back,
+    ///         another hive overrides it, or the entry's identity shifts so the decision no longer
+    ///         matches it. Without this check the row would claim success until the next scan.
+    ///     </para>
+    /// </summary>
+    public static string? VerifyApplied(StartupItem item, bool enabled)
+    {
+        using var issues = StartupScanIssues.Collect();
+        List<RawStartupEntry> entries;
+        try
+        {
+            entries = item.Kind switch
+            {
+                StartupItemKind.LogonRegistry or StartupItemKind.RunOnce => StartupRegistryScanner.Scan(),
+                StartupItemKind.StartupFolder => StartupFolderScanner.Scan(),
+                StartupItemKind.ScheduledTask => ScheduledTaskScanner.Scan(),
+                StartupItemKind.Service or StartupItemKind.Driver => ServiceRegistryScanner.Scan(),
+                StartupItemKind.ExplorerExtension or StartupItemKind.InternetExplorerExtension =>
+                    ShellExtensionScanner.Scan(),
+                _ => [],
+            };
+        }
+        catch (Exception ex)
+        {
+            Log.ZLogWarning(ex, $"Failed to re-read {item.Name} after applying");
+            return string.Format(Localizer.Get("StartupVerifyReadFailed"), ErrorInfo.Describe(ex));
+        }
+
+        var sameKind = entries.Where(entry => entry.Kind == item.Kind).ToList();
+        var match = sameKind.FirstOrDefault(entry => KeyOf(entry) == item.Key);
+        var readProblems = issues.Issues;
+
+        if (match is null)
+        {
+            var candidates = sameKind
+                .Where(entry => string.Equals(entry.Name, item.Name, StringComparison.OrdinalIgnoreCase))
+                .Select(KeyOf)
+                .ToList();
+            Log.ZLogWarning(
+                $"Startup entry {item.Name} not found under its key after applying: key={item.Key} candidates={string.Join(" | ", candidates)}"
+            );
+            return string.Format(
+                Localizer.Get("StartupVerifyNotFound"),
+                item.Key,
+                candidates.Count == 0 ? "-" : string.Join("\n", candidates)
+            ) + FormatReadProblems(readProblems);
+        }
+
+        if (match.IsEnabled == enabled)
+            return null;
+
+        var evidence = Evidence(item);
+        Log.ZLogWarning(
+            $"Startup entry {item.Name} still reports enabled={match.IsEnabled} after setting enabled={enabled}: {evidence}"
+        );
+        return string.Format(
+            Localizer.Get(enabled ? "StartupVerifyStillOff" : "StartupVerifyStillOn"),
+            evidence
+        ) + FormatReadProblems(readProblems);
+
+        static string KeyOf(RawStartupEntry entry) =>
+            StartupIdentity.ComputeKey(entry.Kind, entry.Location, entry.Name, entry.ImagePath);
+    }
+
+    private static string FormatReadProblems(List<string> problems) =>
+        problems.Count == 0 ? "" : "\n" + string.Join("\n", problems.Take(3));
+
+    /// <summary>The raw system value behind an entry's switch, for the failure report.</summary>
+    private static string Evidence(StartupItem item) =>
+        item.Kind switch
+        {
+            StartupItemKind.LogonRegistry or StartupItemKind.StartupFolder =>
+                StartupRegistryScanner.DescribeApprovedValue(item.RestoreState),
+            StartupItemKind.Service or StartupItemKind.Driver =>
+                ServiceRegistryScanner.DescribeStartValue(item.Name),
+            _ => $"{item.Location} ({item.RestoreState})",
+        };
 
     private const int StartAutomatic = 2;
     private const int StartDisabled = 4;
@@ -247,8 +330,8 @@ public static class StartupToggle
                         WindowsScheduledTask.DeleteResult.Success
                         or WindowsScheduledTask.DeleteResult.NotFound => StartupDeleteResult.Ok(),
                         WindowsScheduledTask.DeleteResult.AccessDenied =>
-                            StartupDeleteResult.Fail("Access to the scheduled task was denied."),
-                        _ => StartupDeleteResult.Fail("The scheduled task could not be deleted."),
+                            StartupDeleteResult.Fail($"Access to the scheduled task was denied: {taskTarget.TaskPath}"),
+                        _ => StartupDeleteResult.Fail($"The scheduled task could not be deleted ({result}): {taskTarget.TaskPath}"),
                     };
                 }
 
@@ -269,7 +352,7 @@ public static class StartupToggle
         catch (Exception ex)
         {
             Log.ZLogWarning(ex, $"Failed to delete orphaned startup entry {item.Name}");
-            return StartupDeleteResult.Fail(ex.Message);
+            return StartupDeleteResult.Fail(ErrorInfo.Describe(ex));
         }
     }
 
@@ -337,7 +420,7 @@ public static class StartupToggle
         catch (Exception ex)
         {
             Log.ZLogWarning(ex, $"Failed to run RunOnce startup entry {item.Name}");
-            return StartupRunOnceResult.Fail(ex.Message);
+            return StartupRunOnceResult.Fail(ErrorInfo.Describe(ex));
         }
 
         if (!StartupRegistryScanner.Delete(registryTarget, liveCommand, out var deleteError))

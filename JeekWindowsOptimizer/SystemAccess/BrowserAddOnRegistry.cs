@@ -58,6 +58,7 @@ public static class BrowserAddOnRegistry
         catch (Exception ex)
         {
             Log.ZLogWarning(ex, $"Failed to read the add-on flags for {clsid}");
+            Startup.StartupScanIssues.Report($@"{hive}\{SettingsPath}\{clsid}", ex);
             return false;
         }
     }
@@ -105,7 +106,7 @@ public static class BrowserAddOnRegistry
         catch (Exception ex)
         {
             Log.ZLogWarning(ex, $"Failed to change a browser add-on's enabled state");
-            error = ex.Message;
+            error = $@"HKCU\{SettingsPath}: {ErrorInfo.Describe(ex)}";
             return false;
         }
     }

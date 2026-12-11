@@ -150,12 +150,14 @@ public static partial class ServiceRegistryScanner
                 catch (Exception ex)
                 {
                     Log.ZLogWarning(ex, $"Failed to read service registration {name}");
+                    StartupScanIssues.Report($@"HKLM\{ServicesPath}\{name}", ex);
                 }
             }
         }
         catch (Exception ex)
         {
             Log.ZLogWarning(ex, $"Failed to enumerate services");
+            StartupScanIssues.Report($@"HKLM\{ServicesPath}", ex);
         }
 
         return entries;
@@ -241,6 +243,23 @@ public static partial class ServiceRegistryScanner
         }
     }
 
+    /// <summary>The raw Start value of a service, for diagnostics.</summary>
+    public static string DescribeStartValue(string serviceName)
+    {
+        var path = $@"HKLM\{ServicesPath}\{serviceName}\Start";
+        try
+        {
+            using var key = Registry.LocalMachine.OpenSubKey($@"{ServicesPath}\{serviceName}");
+            return key is null
+                ? $"{path}: (service key missing)"
+                : $"{path} = {key.GetValue("Start")?.ToString() ?? "(missing)"}";
+        }
+        catch (Exception ex)
+        {
+            return $"{path}: {ErrorInfo.Describe(ex)}";
+        }
+    }
+
     private static bool HasTriggerInfo(RegistryKey serviceKey)
     {
         try
@@ -275,13 +294,13 @@ public static partial class ServiceRegistryScanner
             if (service.SetStartMode((WindowsService.StartMode)start))
                 return true;
 
-            error = "The start type could not be changed.";
+            error = $"ChangeServiceConfig({serviceName}, start={start}) failed.";
             return false;
         }
         catch (Exception ex)
         {
             Log.ZLogWarning(ex, $"Failed to set start mode for service {serviceName}");
-            error = ex.Message;
+            error = $"{serviceName} start={start}: {ErrorInfo.Describe(ex)}";
             return false;
         }
     }
@@ -328,7 +347,7 @@ public static partial class ServiceRegistryScanner
         catch (Exception ex)
         {
             Log.ZLogWarning(ex, $"Failed to delete service registration {serviceName}");
-            error = ex.Message;
+            error = $"{serviceName}: {ErrorInfo.Describe(ex)}";
             return false;
         }
     }

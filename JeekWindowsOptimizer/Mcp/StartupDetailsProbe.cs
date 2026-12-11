@@ -419,7 +419,9 @@ internal static class StartupDetailsProbe
                 && !runOnce.IsRunningOnce
                 && runOnce.CanRunOnceAndDeleteNow
                 && runOnce.ErrorMessage == "Simulated run failure"
-                && runOnce.StatusText == string.Format(Localizer.Get("StartupRunOnceFailed"), "Simulated run failure")
+                && runOnce.StatusText == Localizer.Get("StartupRunOnceFailedShort")
+                && runOnce.ErrorText.StartsWith(string.Format(Localizer.Get("StartupRunOnceFailed"), "Simulated run failure"))
+                && runOnce.ErrorText.Contains(runOnce.Key)
                 && vm.StartupItems.Contains(runOnce));
 
             var succeeded = await vm.RunOnceAndDeleteStartupItemAsync(runOnce, confirm: false);

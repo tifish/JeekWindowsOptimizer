@@ -19,6 +19,11 @@ public static class DebugMcpContract
                 ["max_depth"] = Prop("integer", "Maximum depth (default 12)."),
             }),
         Tool("screenshot", "Render the main window to PNG.", new()),
+        Tool("select_tab", "Switch the main window to a tab, e.g. before a screenshot.",
+            new()
+            {
+                ["index"] = Prop("integer", "Tab index, 0-5 (4 = Startup)."),
+            }, ["index"]),
         Tool("read_logs", "Read the current app log tail.",
             new()
             {

@@ -62,6 +62,18 @@ internal static class DebugMcpServer
 
         host.AddTool("visual_tree", VisualTreeAsync);
         host.AddTool("screenshot", _ => ScreenshotAsync());
+        host.AddTool("select_tab", async args =>
+        {
+            var index = args["index"]?.GetValue<int>() ?? -1;
+            if (index is < 0 or > 5)
+                return ToolText("'index' must be 0-5.", isError: true);
+            var selected = await OnUiAsync(() =>
+            {
+                RequireMainVm().SelectedTabIndex = index;
+                return RequireMainVm().SelectedTabIndex;
+            });
+            return ToolText($"selectedTab={selected}");
+        });
         host.AddTool("defender_status", DefenderStatusAsync);
         host.AddTool("defender_tamper_probe", async _ =>
         {
@@ -1258,6 +1270,10 @@ internal static class DebugMcpServer
         sb.AppendLine($"writesBlocked={StartupDecisionStore.IsPoisoned}");
         if (StartupDecisionStore.PoisonReason is { } reason)
             sb.AppendLine($"blockedReason={reason}");
+        sb.AppendLine($"lastSavedUtc={StartupDecisionStore.LastSavedUtc:u}");
+        if (StartupDecisionStore.LastSaveError is { } saveError)
+            sb.AppendLine($"lastSaveError={saveError}");
+        sb.AppendLine($"processUser={ErrorInfo.ProcessUser} elevated={ErrorInfo.IsElevated} sessionUser={ErrorInfo.SessionUser} runsAsAnotherUser={ErrorInfo.RunsAsAnotherUser}");
         sb.AppendLine($"baselineTaken={StartupLocalState.HasBaseline}");
 
         if (includeEntries)
@@ -1291,6 +1307,7 @@ internal static class DebugMcpServer
         sb.AppendLine($"summary={vm.StartupSummaryText}");
         if (vm.HasStartupWarning)
             sb.AppendLine($"warning={vm.StartupWarningText}");
+        sb.AppendLine($"diagnostics={vm.StartupDiagnosticsText}");
         sb.AppendLine($"filters: showWindows={vm.ShowWindowsStartupEntries} "
             + $"hideMicrosoft={vm.HideMicrosoftStartupEntries} "
             + $"onlyPending={vm.ShowOnlyPendingStartupItems} "
@@ -1359,6 +1376,8 @@ internal static class DebugMcpServer
             sb.AppendLine($"  handles={string.Join(", ", item.Handles)}");
         if (item.ErrorMessage is { } error)
             sb.AppendLine($"  error={error}");
+        if (item.HasErrorText)
+            sb.AppendLine($"  errorText={item.ErrorText.Replace("\n", "\n    ")}");
         if (item.WarningMessage is { } warning)
             sb.AppendLine($"  warning={warning}");
         sb.AppendLine($"  status={item.StatusText}");

@@ -13,6 +13,8 @@ internal static class StartupAutoApplyProbe
         var uiCalls = 0;
         var failNext = 0;
         var writesAllowed = true;
+        string? verifyError = null;
+        string? persistError = null;
         var report = new List<string>();
         void Check(string name, bool passed)
         {
@@ -35,6 +37,8 @@ internal static class StartupAutoApplyProbe
                     ? StartupToggleResult.Fail("Simulated apply failure")
                     : StartupToggleResult.Ok();
             },
+            StartupVerifyHandler = (_, _) => verifyError,
+            StartupDecisionPersister = (_, _) => persistError,
         };
         StartupItem Item(string name, bool canToggle = true) => new()
         {
@@ -78,9 +82,34 @@ internal static class StartupAutoApplyProbe
             await vm.AllowStartupItemCommand.ExecuteAsync(first);
             Check("failure stays visible and leaves actual state unchanged", !first.IsEnabled
                 && first.ErrorMessage == "Simulated apply failure" && first.CanChoose);
+            Check("failure shows short pill and full technical text", first.IsStatusDanger
+                && first.StatusText.Length < 20 && first.HasErrorText
+                && first.ErrorText.Contains("Simulated apply failure")
+                && first.ErrorText.Contains(first.Key)
+                && first.ErrorText.Contains(ErrorInfo.ProcessUser));
             await vm.AllowStartupItemCommand.ExecuteAsync(first);
             Check("selecting again retries and clears the error", first.IsEnabled
                 && first.ErrorMessage is null && first.IsCompliant);
+
+            verifyError = "Simulated: still enabled after switching off";
+            await vm.DenyStartupItemCommand.ExecuteAsync(first);
+            Check("a change that does not stick is reported and the row keeps the real state",
+                first.IsEnabled && first.ErrorFormatKey == "StartupVerifyFailed"
+                && first.ErrorText.Contains("still enabled") && first.IsStatusDanger);
+            verifyError = null;
+            await vm.AllowStartupItemCommand.ExecuteAsync(first);
+            Check("a later successful choice clears the verification error", first.IsEnabled
+                && !first.HasErrorText);
+
+            persistError = @"C:\Synthetic\StartupDecisions\PC.json: UnauthorizedAccessException 0x80070005: Access denied";
+            await vm.DenyStartupItemCommand.ExecuteAsync(first);
+            Check("a decision that was not stored is reported with its path and error", !first.IsEnabled
+                && first.ErrorFormatKey == "StartupSaveFailed"
+                && first.ErrorText.Contains(@"C:\Synthetic\StartupDecisions\PC.json")
+                && first.ErrorText.Contains("0x80070005"));
+            persistError = null;
+            await vm.AllowStartupItemCommand.ExecuteAsync(first);
+            Check("saving again clears the storage error", first.IsEnabled && !first.HasErrorText);
 
             var before = calls;
             await vm.AllowStartupItemCommand.ExecuteAsync(first);

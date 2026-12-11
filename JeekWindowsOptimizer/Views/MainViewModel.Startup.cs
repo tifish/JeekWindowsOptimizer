@@ -76,12 +76,24 @@ public partial class MainViewModel
     public bool HasStartupNeedsEnforcement => StartupNeedsEnforcementCount > 0;
     public string StartupTabPendingBadge => StartupPendingCount > 0 ? StartupPendingCount.ToString() : "";
 
-    /// <summary>Shown when the ledger could not be read, because decisions are not being saved.</summary>
+    /// <summary>
+    ///     Every problem the tab knows about, with paths and error codes: an unreadable or unsaved
+    ///     ledger, places the scan could not read, a failed scan or baseline, and an account mismatch.
+    ///     Selectable, so it can be copied as well as screenshotted.
+    /// </summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasStartupWarning))]
     public partial string StartupWarningText { get; set; } = "";
 
     public bool HasStartupWarning => StartupWarningText.Length > 0;
+
+    /// <summary>Where decisions are stored and who the app runs as; always shown, small, selectable.</summary>
+    [ObservableProperty]
+    public partial string StartupDiagnosticsText { get; set; } = "";
+
+    private string? _startupScanError;
+    private List<string> _startupScanIssues = [];
+    private string? _startupActionError;
 
     /// <summary>True on a machine whose first sweep has not been accepted yet.</summary>
     [ObservableProperty]
@@ -244,7 +256,11 @@ public partial class MainViewModel
         // The ledger reloads itself when a sync tool replaces the file. Re-apply the merged result
         // to the rows already on screen instead of forcing a full rescan of the system.
         StartupDecisionStore.ExternallyChanged += OnStartupDecisionsExternallyChanged;
+        // A background save has no caller to report to; surface its failure in the banner.
+        StartupDecisionStore.SaveStateChanged += OnStartupSaveStateChanged;
     }
+
+    private void OnStartupSaveStateChanged() => Dispatcher.UIThread.Post(UpdateStartupSummary);
 
     private void OnStartupDecisionsExternallyChanged()
     {
@@ -279,12 +295,14 @@ public partial class MainViewModel
         IsStartupScanning = true;
         StatusMessage = Localizer.Get("StartupScanning");
         string? scanError = null;
+        _startupScanError = null;
 
         try
         {
             var result = await StartupItemManager.ScanAsync();
             RebuildStartupGroups(result.Items);
             IsStartupBaselinePending = result.BaselinePending;
+            _startupScanIssues = result.Issues;
 
             if (AutoEnforceStartupDecisions)
                 await EnforceStartupDecisionsCore(silent: true);
@@ -292,7 +310,8 @@ public partial class MainViewModel
         catch (Exception ex)
         {
             StartupLog.ZLogError(ex, $"Startup scan failed");
-            scanError = string.Format(Localizer.Get("StartupScanFailed"), ex.Message);
+            scanError = string.Format(Localizer.Get("StartupScanFailed"), ErrorInfo.Describe(ex));
+            _startupScanError = scanError;
         }
         finally
         {
@@ -301,7 +320,7 @@ public partial class MainViewModel
         }
         if (scanError is not null)
         {
-            StatusMessage = StartupWarningText = scanError;
+            StatusMessage = scanError;
             return;
         }
         var visible = VisibleStartupItems.ToList();
@@ -395,12 +414,15 @@ public partial class MainViewModel
             visible.Count(item => item.IsPending && !item.IsWindowsEntry)
         );
 
-        StartupWarningText = StartupDecisionStore.IsPoisoned
-            ? string.Format(
-                Localizer.Get("StartupLedgerUnreadable"),
-                StartupDecisionStore.PoisonReason ?? ""
-            )
-            : "";
+        StartupWarningText = ComposeStartupWarning();
+        StartupDiagnosticsText = string.Format(
+            Localizer.Get("StartupDiagnostics"),
+            StartupDecisionStore.FilePath,
+            StartupDecisionStore.Count,
+            StartupDecisionStore.LastSavedUtc?.ToLocalTime().ToString("HH:mm:ss") ?? "-",
+            ErrorInfo.ProcessUser + (ErrorInfo.IsElevated ? Localizer.Get("ErrorContextElevated") : ""),
+            AutoUpdate.DisplayVersion
+        );
 
         foreach (var group in AllStartupGroups)
             group.NotifyCountsChanged();
@@ -410,6 +432,53 @@ public partial class MainViewModel
         EnforceStartupDecisionsCommand.NotifyCanExecuteChanged();
         AcceptStartupBaselineCommand.NotifyCanExecuteChanged();
     }
+
+    private string ComposeStartupWarning()
+    {
+        var parts = new List<string>();
+
+        if (_startupScanError is { } scanError)
+            parts.Add(scanError);
+
+        if (StartupDecisionStore.IsPoisoned)
+            parts.Add(
+                string.Format(Localizer.Get("StartupLedgerUnreadable"), StartupDecisionStore.PoisonReason ?? "")
+                    + "\n" + StartupDecisionStore.FilePath
+            );
+
+        if (StartupDecisionStore.LastSaveError is { } saveError)
+            parts.Add(string.Format(Localizer.Get("StartupDecisionSaveFailedDetails"), saveError));
+
+        if (_startupActionError is { } actionError)
+            parts.Add(actionError);
+
+        if (ErrorInfo.RunsAsAnotherUser)
+            parts.Add(
+                string.Format(Localizer.Get("StartupRunsAsAnotherUser"), ErrorInfo.ProcessUser, ErrorInfo.SessionUser)
+            );
+
+        if (_startupScanIssues.Count > 0)
+        {
+            const int shown = 8;
+            var text = string.Format(Localizer.Get("StartupScanIssues"), _startupScanIssues.Count)
+                + "\n" + string.Join("\n", _startupScanIssues.Take(shown));
+            if (_startupScanIssues.Count > shown)
+                text += "\n" + string.Format(Localizer.Get("StartupScanIssuesMore"), _startupScanIssues.Count - shown);
+            parts.Add(text);
+        }
+
+        if (parts.Count == 0)
+            return "";
+
+        parts.Add(ErrorInfo.ContextLine());
+        return string.Join("\n\n", parts);
+    }
+
+    /// <summary>The technical lines under a failed row: what the entry is, its switch, and the context.</summary>
+    private static string StartupItemDetails(StartupItem item) =>
+        $"{item.Kind} · key={item.Key}"
+        + (string.IsNullOrEmpty(item.RestoreState) ? "" : $" · state={item.RestoreState}")
+        + "\n" + ErrorInfo.ContextLine();
 
     // ---------- Decisions ----------
 
@@ -433,7 +502,13 @@ public partial class MainViewModel
 
         if (!StartupDecisionWriter(item, decision))
         {
-            item.ErrorMessage = Localizer.Get("StartupLedgerBlocked");
+            item.SetError(
+                "StartupSaveFailed",
+                Localizer.Get("StartupLedgerBlocked")
+                    + (StartupDecisionStore.PoisonReason is { } reason ? $" {reason}" : ""),
+                StartupDecisionStore.FilePath + "\n" + StartupItemDetails(item)
+            );
+            UpdateStartupSummary();
             return;
         }
 
@@ -441,51 +516,70 @@ public partial class MainViewModel
         item.DecisionSource = StartupDecisionSource.ThisMachine;
         item.DecidedOnMachine = Environment.MachineName;
         item.DecidedAtUtc = DateTime.UtcNow;
-        item.ErrorFormatKey = null;
-        item.ErrorMessage = null;
+        item.ClearError();
 
         var wanted = decision == StartupDecision.Allow;
         if (item.CanToggle && item.IsEnabled != wanted)
             await ApplyStartupItem(item, wanted);
+
+        // Write the decision now and read it back, so one that would vanish on the next launch is
+        // reported while the user is still looking at it.
+        var saveError = await Task.Run(() => StartupDecisionPersister(item, decision));
+        if (saveError is not null)
+        {
+            StartupLog.ZLogWarning($"Decision for {item.Name} was not stored: {saveError}");
+            if (item.HasErrorText)
+                item.ErrorDetails = string.Format(Localizer.Get("StartupSaveFailed"), saveError)
+                    + "\n" + item.ErrorDetails;
+            else
+                item.SetError("StartupSaveFailed", saveError, StartupItemDetails(item));
+        }
 
         UpdateStartupSummary();
     }
 
     private async Task<bool> ApplyStartupItem(StartupItem item, bool enabled)
     {
-        item.ErrorFormatKey = null;
-        item.ErrorMessage = null;
+        item.ClearError();
         item.WarningMessage = null;
         item.IsApplying = true;
         StartupApplyingCount++;
         try
         {
-            var result = await Task.Run(() => StartupToggleHandler(item, enabled));
+            var (result, verifyError) = await Task.Run(() =>
+            {
+                var applied = StartupToggleHandler(item, enabled);
+                return (applied, applied.Succeeded ? StartupVerifyHandler(item, enabled) : null);
+            });
 
             if (result.ServiceState is not null)
                 item.ApplyServiceRuntime(result.ServiceState);
 
-            if (result.Succeeded)
-            {
-                item.IsEnabled = enabled;
-                item.ErrorFormatKey = null;
-                item.ErrorMessage = null;
-                item.WarningMessage = result.Warning;
-            }
-            else
-            {
-                item.WarningMessage = null;
-                item.ErrorFormatKey = "StartupApplyFailed";
-                item.ErrorMessage = result.Error;
-                StartupLog.ZLogWarning(
-                    $"Failed to apply startup decision for {item.Name}: {result.Error}"
-                );
-            }
-
             if (result.RequiresExplorerRestart)
                 _startupNeedsExplorerRestart = true;
 
-            return result.Succeeded;
+            if (!result.Succeeded)
+            {
+                item.WarningMessage = null;
+                item.SetError("StartupApplyFailed", result.Error, StartupItemDetails(item));
+                StartupLog.ZLogWarning(
+                    $"Failed to apply startup decision for {item.Name}: {result.Error}"
+                );
+                return false;
+            }
+
+            if (verifyError is not null)
+            {
+                // Windows accepted the write but a fresh read disagrees. Leave the row showing the
+                // state the system actually reports rather than the one that was requested.
+                item.WarningMessage = null;
+                item.SetError("StartupVerifyFailed", verifyError, StartupItemDetails(item));
+                return false;
+            }
+
+            item.IsEnabled = enabled;
+            item.WarningMessage = result.Warning;
+            return true;
         }
         finally
         {
@@ -522,8 +616,7 @@ public partial class MainViewModel
                 return false;
         }
 
-        item.ErrorFormatKey = null;
-        item.ErrorMessage = null;
+        item.ClearError();
         item.WarningMessage = null;
         item.IsDeleting = true;
         item.IsApplying = true;
@@ -546,8 +639,7 @@ public partial class MainViewModel
                 return true;
             }
 
-            item.ErrorFormatKey = "StartupDeleteFailed";
-            item.ErrorMessage = result.Error;
+            item.SetError("StartupDeleteFailed", result.Error, StartupItemDetails(item));
             StartupLog.ZLogWarning(
                 $"Failed to delete orphaned startup entry {item.Name} ({item.Kind}): {result.Error}"
             );
@@ -591,8 +683,7 @@ public partial class MainViewModel
                 return false;
         }
 
-        item.ErrorFormatKey = null;
-        item.ErrorMessage = null;
+        item.ClearError();
         item.WarningMessage = null;
         item.IsRunningOnce = true;
         item.IsApplying = true;
@@ -615,8 +706,7 @@ public partial class MainViewModel
                 return true;
             }
 
-            item.ErrorFormatKey = "StartupRunOnceFailed";
-            item.ErrorMessage = result.Error;
+            item.SetError("StartupRunOnceFailed", result.Error, StartupItemDetails(item));
             StartupLog.ZLogWarning(
                 $"Failed to run and delete RunOnce startup entry {item.Name}: {result.Error}"
             );
@@ -651,6 +741,14 @@ public partial class MainViewModel
 
     internal Func<StartupItem, bool, StartupToggleResult> StartupToggleHandler { get; init; } =
         StartupToggle.Apply;
+
+    /// <summary>Re-reads the system after a successful toggle; null when the change stuck.</summary>
+    internal Func<StartupItem, bool, string?> StartupVerifyHandler { get; init; } =
+        StartupToggle.VerifyApplied;
+
+    /// <summary>Writes the decision to disk and reads it back; null when it is safely stored.</summary>
+    internal Func<StartupItem, StartupDecision, string?> StartupDecisionPersister { get; init; } =
+        (item, decision) => StartupDecisionStore.SaveAndVerify(item.Key, decision);
 
     internal Func<StartupItem, StartupDeleteResult> StartupDeleteHandler { get; init; } =
         StartupToggle.Delete;
@@ -760,6 +858,7 @@ public partial class MainViewModel
             return;
 
         IsStartupBusy = true;
+        _startupActionError = null;
         try
         {
             var items = StartupItems.ToList();
@@ -774,11 +873,16 @@ public partial class MainViewModel
         catch (Exception ex)
         {
             StartupLog.ZLogWarning(ex, $"Failed to save the startup baseline");
-            StartupWarningText = Localizer.Get("StartupBaselineSaveFailed");
+            // AcceptBaseline throws its own localized text when the store refused; the store's
+            // save error then sits in the banner. Anything else gets its exception details.
+            _startupActionError = ex.Message == Localizer.Get("StartupBaselineSaveFailed")
+                ? ex.Message
+                : Localizer.Get("StartupBaselineSaveFailed") + "\n" + ErrorInfo.Describe(ex);
         }
         finally
         {
             IsStartupBusy = false;
+            UpdateStartupSummary();
         }
     }
 
@@ -799,15 +903,18 @@ public partial class MainViewModel
         if (confirm != ButtonResult.Yes)
             return;
 
+        _startupActionError = null;
         if (!StartupDecisionStore.ForgetAll())
         {
-            StartupWarningText = Localizer.Get("StartupLedgerBlocked");
+            _startupActionError = Localizer.Get("StartupLedgerBlocked");
+            UpdateStartupSummary();
             return;
         }
 
         if (!StartupDecisionStore.Flush())
         {
-            StartupWarningText = Localizer.Get("StartupDecisionSaveFailed");
+            _startupActionError = Localizer.Get("StartupDecisionSaveFailed");
+            UpdateStartupSummary();
             return;
         }
         ReapplyStartupDecisions();

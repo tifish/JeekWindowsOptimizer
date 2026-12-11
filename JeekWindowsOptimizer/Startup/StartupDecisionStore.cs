@@ -89,6 +89,17 @@ internal sealed class StartupDecisionShardStore
 
     public string? PoisonReason { get; private set; }
 
+    /// <summary>
+    ///     Why the last write of this machine's shard failed, with the path and the exception; null
+    ///     once a write succeeds. Background saves have no caller to report to, so the tab shows this.
+    /// </summary>
+    public string? LastSaveError { get; private set; }
+
+    public DateTime? LastSavedUtc { get; private set; }
+
+    /// <summary>Raised on a worker thread when <see cref="LastSaveError" /> changes.</summary>
+    public event Action? SaveStateChanged;
+
     /// <summary>Paths of shard and legacy files that contributed to the current merged ledger.</summary>
     public IReadOnlyList<string> LoadedFiles
     {
@@ -322,6 +333,51 @@ internal sealed class StartupDecisionShardStore
         }
     }
 
+    /// <summary>
+    ///     Writes this machine's shard now and reads the files back, so a decision that did not
+    ///     actually land on disk, or that another file overrides on the next merged read, is reported
+    ///     at the moment the user made it rather than discovered as a vanished choice after a restart.
+    ///     Returns null when the decision is safely stored, otherwise a description of what went wrong.
+    /// </summary>
+    public string? SaveAndVerify(string key, StartupDecision decision)
+    {
+        string shardPath;
+        string configDir;
+        lock (_gate)
+        {
+            _saveTimer?.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+            if (!FlushLocked(forceWrite: false, carryOver: null))
+                return LastSaveError
+                    ?? (IsPoisoned ? $"{OwnShardPath}: {PoisonReason}" : $"{OwnShardPath}: save failed");
+            shardPath = OwnShardPath;
+            configDir = ConfigDir;
+        }
+
+        if (!TryReadLedgerFile(shardPath, out var own, out var readError))
+            return string.Format(
+                Jeek.Avalonia.Localization.Localizer.Get("StartupSaveVerifyUnreadable"),
+                shardPath,
+                readError ?? "file not found after writing it"
+            );
+        if (!own!.Entries.TryGetValue(key, out var written) || written.Decision != decision)
+            return string.Format(
+                Jeek.Avalonia.Localization.Localizer.Get("StartupSaveVerifyMissing"),
+                shardPath,
+                written?.Decision.ToString() ?? "(none)"
+            );
+
+        var merged = LoadMergedFromDisk(configDir, shardPath);
+        if (!merged.Merged.Entries.TryGetValue(key, out var effective) || effective.Decision != decision)
+            return string.Format(
+                Jeek.Avalonia.Localization.Localizer.Get("StartupSaveVerifyOverridden"),
+                effective?.Decision.ToString() ?? "(none)",
+                $"epoch {merged.Merged.Epoch} vs {own.Epoch}, clock {effective?.Clock} on {effective?.Machine}",
+                string.Join("\n", merged.LoadedFiles)
+            );
+
+        return null;
+    }
+
     /// <summary>Writes any pending changes immediately to this machine's own shard.</summary>
     public bool Flush(bool forceWrite = false, long? nowUtcMsOverride = null)
     {
@@ -435,13 +491,35 @@ internal sealed class StartupDecisionShardStore
                 ScheduleRetryLocked();
             else
                 LeavePoisonedLocked();
+            LastSavedUtc = DateTime.UtcNow;
+            SetSaveErrorLocked(null);
             return true;
         }
         catch (Exception ex)
         {
             Log.ZLogWarning(ex, $"Failed to save startup decision shard to {shardPath}");
+            SetSaveErrorLocked($"{shardPath}: {ErrorInfo.Describe(ex)}");
             return false;
         }
+    }
+
+    private void SetSaveErrorLocked(string? error)
+    {
+        if (string.Equals(LastSaveError, error, StringComparison.Ordinal))
+            return;
+        LastSaveError = error;
+        // Raised off the lock's thread so a handler cannot deadlock against the store.
+        ThreadPool.QueueUserWorkItem(_ =>
+        {
+            try
+            {
+                SaveStateChanged?.Invoke();
+            }
+            catch (Exception ex)
+            {
+                Log.ZLogWarning(ex, $"Startup decision save-state handler failed");
+            }
+        });
     }
 
     // ---------- Watcher matching & self-write suppression ----------
@@ -1030,6 +1108,21 @@ public static partial class StartupDecisionStore
     public static bool IsPoisoned => Live.IsPoisoned;
 
     public static string? PoisonReason => Live.PoisonReason;
+
+    public static string? LastSaveError => Live.LastSaveError;
+
+    public static DateTime? LastSavedUtc => Live.LastSavedUtc;
+
+    /// <summary>Raised on a worker thread when <see cref="LastSaveError" /> changes.</summary>
+    public static event Action? SaveStateChanged
+    {
+        add => Live.SaveStateChanged += value;
+        remove => Live.SaveStateChanged -= value;
+    }
+
+    /// <inheritdoc cref="StartupDecisionShardStore.SaveAndVerify" />
+    public static string? SaveAndVerify(string key, StartupDecision decision) =>
+        Live.SaveAndVerify(key, decision);
 
     /// <summary>Raised on a worker thread after the merged ledger changed because of an external edit or sync.</summary>
     public static event Action? ExternallyChanged

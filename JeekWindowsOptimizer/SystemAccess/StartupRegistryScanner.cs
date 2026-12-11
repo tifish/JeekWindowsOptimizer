@@ -130,6 +130,7 @@ public static class StartupRegistryScanner
             catch (Exception ex)
             {
                 Log.ZLogWarning(ex, $"Failed to read startup entries from {location.DisplayPath}");
+                StartupScanIssues.Report(location.DisplayPath, ex);
             }
         }
 
@@ -187,6 +188,9 @@ public static class StartupRegistryScanner
         catch (Exception ex)
         {
             Log.ZLogWarning(ex, $"Failed to read StartupApproved state for {valueName}");
+            // Unreadable reads as enabled, which can make a denied entry look switched on again,
+            // so the tab must say so.
+            StartupScanIssues.Report(ApprovedDisplayPath(location.Hive, location.ApprovedSubKey, valueName), ex);
             return (true, null);
         }
     }
@@ -210,7 +214,7 @@ public static class StartupRegistryScanner
             using var key = baseKey.CreateSubKey($@"{ApprovedRoot}\{approvedSubKey}", writable: true);
             if (key is null)
             {
-                error = "StartupApproved key is not writable.";
+                error = $"{ApprovedDisplayPath(hive, approvedSubKey, valueName)}: key is not writable.";
                 return false;
             }
 
@@ -232,8 +236,38 @@ public static class StartupRegistryScanner
         catch (Exception ex)
         {
             Log.ZLogWarning(ex, $"Failed to set StartupApproved state for {valueName}");
-            error = ex.Message;
+            error = $"{ApprovedDisplayPath(hive, approvedSubKey, valueName)}: {ErrorInfo.Describe(ex)}";
             return false;
+        }
+    }
+
+    private static string ApprovedDisplayPath(RegistryHive hive, string approvedSubKey, string valueName) =>
+        $@"{(hive == RegistryHive.LocalMachine ? "HKLM" : "HKCU")}\{ApprovedRoot}\{approvedSubKey}\{valueName}";
+
+    /// <summary>
+    ///     The raw StartupApproved value behind a handle, for diagnostics: the full path and the
+    ///     bytes (bit 0 of the first byte set means disabled), or why it could not be read.
+    /// </summary>
+    public static string DescribeApprovedValue(string? handle)
+    {
+        if (!TryParseHandle(handle, out var hive, out _, out var approvedSubKey, out var valueName))
+            return $"(handle '{handle}' is not a StartupApproved handle)";
+
+        var path = ApprovedDisplayPath(hive, approvedSubKey, valueName);
+        try
+        {
+            using var baseKey = RegistryKey.OpenBaseKey(hive, RegistryView.Registry64);
+            using var key = baseKey.OpenSubKey($@"{ApprovedRoot}\{approvedSubKey}");
+            return key?.GetValue(valueName) switch
+            {
+                byte[] raw => $"{path} = {Convert.ToHexString(raw)}",
+                null => $"{path} = (missing)",
+                var other => $"{path} = {other} ({other.GetType().Name})",
+            };
+        }
+        catch (Exception ex)
+        {
+            return $"{path}: {ErrorInfo.Describe(ex)}";
         }
     }
 
@@ -322,7 +356,7 @@ public static class StartupRegistryScanner
         catch (Exception ex)
         {
             Log.ZLogWarning(ex, $"Failed to delete startup registry value {target.ValueName}");
-            error = ex.Message;
+            error = ErrorInfo.Describe(ex);
             return false;
         }
     }

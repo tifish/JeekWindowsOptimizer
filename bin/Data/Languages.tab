@@ -883,6 +883,27 @@ StartupLedgerUnreadable	Saved decisions could not be read ({0}), so saving is pa
 StartupLedgerBlocked	Saving is paused while the decision file is unreadable.	决策文件暂时不可读，已暂停保存。
 StartupBaselineSaveFailed	Could not save the startup baseline. Check the settings directory and try again.	无法保存启动项基线，请检查设置目录后重试。
 StartupDecisionSaveFailed	Could not save startup decisions. Check the settings directory and try again.	无法保存启动项决策，请检查设置目录后重试。
+StartupDecisionSaveFailedDetails	Startup decisions could not be saved; choices made now will be lost when the app closes.\n{0}	启动项决定无法保存，现在做出的选择在关闭程序后会丢失。\n{0}
+StartupApplyFailedShort	Apply failed	应用失败
+StartupDeleteFailedShort	Delete failed	删除失败
+StartupRunOnceFailedShort	Run failed	运行失败
+StartupSaveFailed	Decision not saved: {0}	决定未能保存：{0}
+StartupSaveFailedShort	Not saved	未保存
+StartupVerifyFailed	Applied, but it did not take effect: {0}	已执行，但未生效：{0}
+StartupVerifyFailedShort	Not in effect	未生效
+StartupVerifyStillOn	Windows still reports this entry as enabled after switching it off.\nCurrent value: {0}	关闭后 Windows 仍报告此项为启用。\n当前值：{0}
+StartupVerifyStillOff	Windows still reports this entry as disabled after switching it on.\nCurrent value: {0}	开启后 Windows 仍报告此项为禁用。\n当前值：{0}
+StartupVerifyNotFound	After the change a rescan no longer finds this entry under the same identity, so the decision will not match it next time.\nExpected key: {0}\nKeys found for the same name: {1}	修改后重新扫描时找不到相同标识的此项，下次启动时决定将无法匹配到它。\n预期标识：{0}\n同名项的标识：{1}
+StartupVerifyReadFailed	Could not re-read the entry to check the change: {0}	无法重新读取此项以确认修改：{0}
+StartupSaveVerifyUnreadable	The decision file could not be read back after saving.\nFile: {0}\nError: {1}	保存后无法读回决策文件。\n文件：{0}\n错误：{1}
+StartupSaveVerifyMissing	The decision is missing from the file after saving (found: {1}).\nFile: {0}	保存后决策文件中没有这条决定（读到：{1}）。\n文件：{0}
+StartupSaveVerifyOverridden	Saved, but another decision file overrides it on the next load (effective: {0}; {1}).\nFiles:\n{2}	已保存，但下次加载时会被其他决策文件覆盖（生效值：{0}；{1}）。\n文件：\n{2}
+StartupRunsAsAnotherUser	The app runs as {0}, but {1} is signed in. Per-user startup entries (HKCU, the user's Startup folder) and the decision file belong to {0}, so changes made here do not affect {1}. Run the app as {1}.	程序以 {0} 身份运行，但当前登录的是 {1}。当前用户的启动项（HKCU、用户启动文件夹）和决策文件都属于 {0}，在这里的修改不会作用于 {1}。请以 {1} 身份运行程序。
+StartupScanIssues	{0} location(s) could not be read, so the list may be incomplete or show a wrong state:	有 {0} 处无法读取，列表可能不完整或状态不准确：
+StartupScanIssuesMore	…and {0} more, see the log	…另有 {0} 处，见日志
+StartupDiagnostics	Decisions: {0} ({1} entries, last saved {2}) · Running as {3} · Version {4}	决策文件：{0}（{1} 条，最后保存 {2}）· 运行身份：{3} · 版本 {4}
+ErrorContextLine	Version {0} · Account {1} · Computer {2} · Log {3}	版本 {0} · 账户 {1} · 计算机 {2} · 日志 {3}
+ErrorContextElevated	 (administrator)	（管理员）
 StartupForgetAllConfirm	Clear all {0} remembered startup decisions across this PC and every synced PC? Nothing on Windows changes, and every item will ask for your decision again.	确定清空全部 {0} 条已记住的启动项决定（包括所有同步电脑）吗？不会修改系统现有设置，但所有项目都会重新变为“待决定”。
 StartupKindRunOnce	Run-once entries	一次性启动项
 StartupKindInternetExplorerExtension	Browser add-ons	浏览器加载项

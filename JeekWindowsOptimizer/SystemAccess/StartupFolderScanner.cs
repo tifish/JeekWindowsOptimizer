@@ -69,6 +69,7 @@ public static class StartupFolderScanner
             catch (Exception ex)
             {
                 Log.ZLogWarning(ex, $"Failed to read the Startup folder {folder}");
+                StartupScanIssues.Report(folder, ex);
             }
         }
 
@@ -113,6 +114,7 @@ public static class StartupFolderScanner
         catch (Exception ex)
         {
             Log.ZLogWarning(ex, $"Failed to resolve the {valueName} shell folder");
+            StartupScanIssues.Report($@"{hive}\{UserShellFoldersPath}\{valueName}", ex);
             return null;
         }
     }
@@ -155,7 +157,7 @@ public static class StartupFolderScanner
         catch (Exception ex)
         {
             Log.ZLogWarning(ex, $"Failed to delete startup folder item {target.FilePath}");
-            error = ex.Message;
+            error = $"{target.FilePath}: {ErrorInfo.Describe(ex)}";
             return false;
         }
     }
