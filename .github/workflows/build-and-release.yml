@@ -29,10 +29,39 @@ jobs:
           fetch-depth: 0
           submodules: recursive
 
-      - name: Setup .NET
+      - name: Select .NET 10 SDK
+        id: sdk
+        shell: pwsh
+        run: |
+          # Keep SDK selection local to this checkout, even on images with newer SDKs.
+          if (-not (Test-Path global.json)) {
+            '{"sdk":{"version":"10.0.100","rollForward":"latestFeature","allowPrerelease":false}}' |
+              Set-Content global.json -Encoding utf8NoBOM
+          }
+          if ((Get-Command dotnet -ErrorAction SilentlyContinue) -and
+              (dotnet --list-sdks | Where-Object { $_ -match '^10\.0\.\d{3} ' })) {
+            "installed=true" >> $env:GITHUB_OUTPUT
+          }
+
+      - name: Install missing .NET 10 SDK
+        if: steps.sdk.outputs.installed != 'true'
         uses: actions/setup-dotnet@v5
         with:
           dotnet-version: 10.0.x
+
+      - name: Verify SDK
+        id: verify
+        shell: pwsh
+        run: |
+          $version = dotnet --version
+          if ($version -notmatch '^10\.0\.\d+$') { throw "Expected .NET 10 SDK, got $version" }
+          "version=$version" >> $env:GITHUB_OUTPUT
+
+      - name: Cache NuGet packages
+        uses: actions/cache@v6
+        with:
+          path: ~/.nuget/packages
+          key: nuget-win-x64-${{ steps.verify.outputs.version }}-${{ hashFiles('**/*.csproj', '**/Directory.Packages.props', '**/Directory.Build.props', '**/packages.lock.json', '**/NuGet.config') }}
 
       - name: Compute version
         shell: bash
@@ -44,6 +73,7 @@ jobs:
       - name: Publish Release (Native AOT)
         run: |
           dotnet publish ${{ env.PROJECT_NAME }}\${{ env.PROJECT_NAME }}.csproj -c Release -r win-x64 -p:Version=${{ env.VERSION }}.0.0 -o publish
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           dotnet publish tools\${{ env.PROJECT_NAME }}Mcp\${{ env.PROJECT_NAME }}Mcp.csproj -c Release -r win-x64 -p:PublishAot=true -o publish
 
       - name: Package
