@@ -33,7 +33,7 @@ public sealed class AppCacheCleanupItem : DiskSpaceCleanupItem
     }
 
     private static bool IsDefaultChecked(string kind) =>
-        kind is "RdpCache" or "SteamCache" or "EpicGamesCache" or "DiscordCache" or "ElectronAiEditors";
+        kind is "RdpCache" or "SteamCache" or "EpicGamesCache" or "DiscordCache" or "WeChatCache" or "ElectronAiEditors";
 
     protected override Task<long> ScanCore(CancellationToken cancellationToken)
     {

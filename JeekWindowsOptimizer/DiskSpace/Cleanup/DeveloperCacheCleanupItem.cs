@@ -17,7 +17,7 @@ public sealed class DeveloperCacheCleanupItem : DiskSpaceCleanupItem
     private readonly Func<bool> _busy;
 
     internal static bool IsDefaultChecked(string kind) =>
-        kind is "Cargo" or "PackageManagers";
+        kind is "Cargo" or "VsCode" or "PackageManagers";
 
     public DeveloperCacheCleanupItem(string kind) : this(kind, new DeveloperCachePaths(), () => IsToolRunning(kind)) { }
     internal DeveloperCacheCleanupItem(string kind, DeveloperCachePaths paths, Func<bool> busy)
@@ -45,7 +45,6 @@ public sealed class DeveloperCacheCleanupItem : DiskSpaceCleanupItem
             "AzureFunctionsTools" => ["devenv", "func"],
             "JetBrains" => ["rider64", "idea64", "pycharm64", "webstorm64", "clion64", "goland64", "datagrip64", "phpstorm64", "rubymine64", "rustrover64"],
             "VsComponentModel" => ["devenv"],
-            "VsCode" => ["Code", "Code - Insiders"],
             "PackageCache" => ["msiexec", "vs_installer", "vs_installershell", "setup"],
             "PackageManagers" => ["choco"],
             _ => [],
@@ -64,6 +63,7 @@ public sealed class DeveloperCacheCleanupItem : DiskSpaceCleanupItem
         .Order(StringComparer.OrdinalIgnoreCase).ToArray();
 
     private bool AllowsInternalSymlinks => Kind == "HuggingFace";
+    private bool SkipsInUseFiles => Kind == "VsCode";
 
     private void Validate(string path, CancellationToken token)
     {
@@ -117,13 +117,14 @@ public sealed class DeveloperCacheCleanupItem : DiskSpaceCleanupItem
         foreach (var path in CachePaths)
         {
             PauseGate.WaitCurrentIfPaused(cancellationToken);
-            if (_busy()) throw new IOException(Localizer.Get("DeveloperCacheBusy"));
+            if (!SkipsInUseFiles && _busy()) throw new IOException(Localizer.Get("DeveloperCacheBusy"));
             ValidateRootOnly(path);
             if (AllowsInternalSymlinks)
                 FileSystemCleaner.DeleteDirectoryContentsRemovingLinks(path, cancellationToken);
             else
                 FileSystemCleaner.DeleteDirectoryContents(path, cancellationToken);
-            complete &= !Directory.Exists(path) || !Directory.EnumerateFileSystemEntries(path).Any();
+            if (!SkipsInUseFiles)
+                complete &= !Directory.Exists(path) || !Directory.EnumerateFileSystemEntries(path).Any();
         }
         return Task.FromResult(complete);
     }

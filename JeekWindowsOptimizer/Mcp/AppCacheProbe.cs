@@ -86,7 +86,7 @@ internal static class AppCacheProbe
                     Write(Path.Join(target, "cache.bin"), 100);
 
                 var item = new AppCacheCleanupItem(kind, paths);
-                var expectChecked = kind is "RdpCache" or "SteamCache" or "EpicGamesCache" or "DiscordCache" or "ElectronAiEditors";
+                var expectChecked = kind is "RdpCache" or "SteamCache" or "EpicGamesCache" or "DiscordCache" or "WeChatCache" or "ElectronAiEditors";
                 Check(item.IsChecked == expectChecked && !item.HasExplicitCheckedChoice, kind + " default checked state");
                 if (kind == "ElectronAiEditors")
                     Check(item.GroupNameKey == DeveloperCacheCleanupItem.DeveloperGroup, "ElectronAiEditors in developer group");

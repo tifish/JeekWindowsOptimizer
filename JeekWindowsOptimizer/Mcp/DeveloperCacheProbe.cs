@@ -72,6 +72,24 @@ internal static class DeveloperCacheProbe
             var busy = new DeveloperCacheCleanupItem("Pip", paths, () => true);
             await busy.CleanAsync();
             Check(busy.State == DiskSpaceItemState.Failed && File.Exists(locked), "running tool guard");
+
+            // VsCode runtime cache skips in-use files without failing, even while VS Code is running.
+            var vsCodeDirs = paths.Resolve("VsCode");
+            var vsLocked = Write(Path.Join(vsCodeDirs[0], "locked.dat"), 120);
+            var vsUnlocked = Write(Path.Join(vsCodeDirs[1], "unlocked.dat"), 80);
+            var vsCodeItem = new DeveloperCacheCleanupItem("VsCode", paths, () => true);
+            await vsCodeItem.RefreshAsync();
+            Check(vsCodeItem.IsChecked && vsCodeItem.SizeBytes == 200, "VsCode default checked and measured");
+            using (File.Open(vsLocked, FileMode.Open, FileAccess.Read, FileShare.None))
+            {
+                await vsCodeItem.CleanAsync();
+                Check(vsCodeItem.State == DiskSpaceItemState.Done && vsCodeItem.FreedBytes == 80
+                    && vsCodeItem.SizeBytes == 120 && File.Exists(vsLocked) && !File.Exists(vsUnlocked),
+                    "VsCode skips locked files without failing");
+            }
+            await vsCodeItem.CleanAsync();
+            Check(vsCodeItem.State == DiskSpaceItemState.Done && vsCodeItem.SizeBytes == 0 && !File.Exists(vsLocked),
+                "VsCode retry removes unlocked file");
             var outside = Path.Join(root, "outside");
             var outsideFile = Write(Path.Join(outside, "keep"));
             Directory.CreateSymbolicLink(Path.Join(pipPath, "link"), outside);
@@ -137,6 +155,7 @@ internal static class DeveloperCacheProbe
             {
                 "NuGetHttpCacheCleanupName",
                 "DeveloperCargoCleanupName",
+                "DeveloperVsCodeCleanupName",
                 "DeveloperPackageManagersCleanupName",
                 "PnpmStoreCleanupName",
                 "AppElectronAiEditorsCleanupName",

@@ -5,7 +5,8 @@ public abstract class FixedDirectoryCleanupItem : DiskSpaceCleanupItem
 {
     public string DirectoryPath { get; }
     protected override bool TracksFreedBytesDuringClean => true;
-    protected FixedDirectoryCleanupItem(string directory)
+    protected FixedDirectoryCleanupItem(string directory, bool? initialChecked = null)
+        : base(initialChecked)
     {
         DirectoryPath = Path.GetFullPath(directory);
         FileSystemCleaner.ValidateCacheDirectory(DirectoryPath);

@@ -302,7 +302,7 @@ internal static class DiskSpaceCleanupProbe
             File.WriteAllBytes(keep, new byte[500]);
             File.WriteAllBytes(Path.Join(nested, "keep.dmp"), new byte[500]);
             var item = new UserCrashDumpsCleanupItem(dumps);
-            Require(!item.IsChecked, "diagnostic data opt-in");
+            Require(item.IsChecked && !item.HasExplicitCheckedChoice, "user crash dumps default checked");
             await item.RefreshAsync();
             Require(item.SizeBytes == 300, "only top-level dump files");
             using (File.Open(locked, FileMode.Open, FileAccess.Read, FileShare.None))
@@ -441,7 +441,9 @@ internal static class DiskSpaceCleanupProbe
                 File.WriteAllBytes(keep, new byte[200]);
                 var cache = new GraphicsInstallerCleanupItem(kind, path);
                 await cache.RefreshAsync();
-                Require(cache.SizeBytes == 100 && !cache.IsChecked, "size and opt-in");
+                Require(cache.SizeBytes == 100
+                    && cache.IsChecked == GraphicsInstallerCleanupItem.IsDefaultChecked(kind)
+                    && !cache.HasExplicitCheckedChoice, "size and expected default checked state");
                 using (File.Open(locked, FileMode.Open, FileAccess.Read, FileShare.None))
                 {
                     await cache.CleanAsync();
@@ -534,6 +536,7 @@ internal static class DiskSpaceCleanupProbe
         {
             "NuGetHttpCacheCleanupName",
             "DeveloperCargoCleanupName",
+            "DeveloperVsCodeCleanupName",
             "DeveloperPackageManagersCleanupName",
             "PnpmStoreCleanupName",
             "AppElectronAiEditorsCleanupName",

@@ -682,7 +682,7 @@ NuGetCacheQueryFailed	Could not query NuGet cache. Verify that the .NET SDK is i
 NuGetCacheClearFailed	NuGet could not clear all cache files. Close development tools and try again.	NuGet 未能清理全部文件，请关闭开发工具后重试。
 NuGetCacheUnsafePath	The NuGet cache points to a protected folder or symlink; skipped for safety.	NuGet 缓存路径位于受保护目录或包含链接，为安全起见已跳过。
 UserCrashDumpsCleanupName	Application crash dumps	应用程序崩溃转储
-UserCrashDumpsCleanupDescription	Removes .dmp files in LocalAppData\CrashDumps on the system drive left by crashed apps. Safe to delete unless you are debugging a specific app crash; unchecked by default.	清理系统盘 LocalAppData\CrashDumps 中由应用崩溃生成的 .dmp 文件。除非正在排查某款软件的崩溃问题，否则可放心清理；默认不勾选。
+UserCrashDumpsCleanupDescription	Removes .dmp files in LocalAppData\CrashDumps on the system drive left by crashed apps. Safe to delete unless you are debugging a specific app crash.	清理系统盘 LocalAppData\CrashDumps 中由应用崩溃生成的 .dmp 文件。除非正在排查某款软件的崩溃问题，否则可放心清理。
 CleanDiskSpaceItem	Clean	清理
 DiskSpaceQueuedButton	Queued	排队中
 DiskSpaceQueuePosition	Queued (#{0})	排队中（第 {0} 项）
@@ -805,7 +805,7 @@ DeveloperGoBuildCleanupDescription	Clears LocalAppData\go-build (or GOCACHE) on 
 DeveloperVsComponentModelCleanupName	Visual Studio component cache	Visual Studio 组件模型缓存
 DeveloperVsComponentModelCleanupDescription	Clears only ComponentModelCache for installed Visual Studio versions (close VS first). Safe to clean—settings and extensions stay intact and the cache rebuilds automatically on next launch (often fixes extension glitches too).	仅清理 Visual Studio 各版本的 ComponentModelCache（请先关闭 VS）。保留所有设置与扩展，下次启动自动重建，还能顺带修复部分扩展加载异常。
 DeveloperVsCodeCleanupName	VS Code runtime cache	VS Code 运行缓存
-DeveloperVsCodeCleanupDescription	Clears Cache, Code Cache, CachedData, and GPUCache in standard VS Code folders (close VS Code first). Settings, extensions, workspaces, and unsaved drafts are untouched.	清理标准 VS Code 目录中的 Cache、Code Cache、CachedData 与 GPUCache（请先关闭 VS Code）。完全保留设置、扩展、工作区、本地历史和未保存草稿。
+DeveloperVsCodeCleanupDescription	Clears Cache, Code Cache, CachedData, and GPUCache in standard VS Code folders. Settings, extensions, workspaces, and unsaved drafts are untouched; in-use files are skipped automatically.	清理标准 VS Code 目录中的 Cache、Code Cache、CachedData 与 GPUCache，完全保留设置、扩展、工作区、本地历史和未保存草稿。正在使用的文件会自动跳过。
 DeveloperPackageCacheCleanupName	Visual Studio / shared Package Cache	VS / 共享安装程序 Package Cache
 DeveloperPackageCacheCleanupDescription	Clears ProgramData\Package Cache shared by Visual Studio prerequisites and other installers. Trade-off: repairing, modifying, or uninstalling older components later may need original installers (some may no longer be online). Back up if unsure.	清理 VS 前置组件及其他安装程序共享的 ProgramData\Package Cache。代价是日后修复、修改或卸载旧组件时可能需要重新提供原始安装包（部分旧包可能已下架），请按需谨慎清理。
 PnpmStoreCleanupName	pnpm unreferenced store packages	pnpm store 未引用冗余包
