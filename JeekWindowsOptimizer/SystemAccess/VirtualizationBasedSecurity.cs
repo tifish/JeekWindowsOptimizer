@@ -13,16 +13,25 @@ public readonly record struct VirtualizationBasedSecurityStatus(
     int? HvciEnabled
 )
 {
+    public int? RuntimeVbsStatus { get; init; }
+    public bool? HypervisorPresent { get; init; }
+
     public bool IsHypervisorLaunchOff =>
         string.Equals(HypervisorLaunchType, "Off", StringComparison.OrdinalIgnoreCase);
 
-    public bool IsDisabled =>
-        BcdQuerySucceeded
-        && IsHypervisorLaunchOff
-        && ControlVbsEnabled == 0
+    private bool RegistryDisabled =>
+        ControlVbsEnabled == 0
         && PolicyVbsEnabled == 0
         && ControlLsaCfgFlags == 0
         && PolicyLsaCfgFlags == 0;
+
+    internal bool NeedsRuntimeCheck =>
+        BcdQuerySucceeded && HypervisorLaunchType is null && RegistryDisabled;
+
+    // An explicit Off takes effect on reboot. Only an absent option needs live confirmation.
+    public bool IsDisabled =>
+        (BcdQuerySucceeded && IsHypervisorLaunchOff && RegistryDisabled)
+        || (NeedsRuntimeCheck && RuntimeVbsStatus == 0 && HypervisorPresent == false);
 }
 
 /// <summary>
@@ -53,13 +62,14 @@ public static class VirtualizationBasedSecurity
 
     public static VirtualizationBasedSecurityStatus GetStatus()
     {
-        return GetStatus(RegistryHive.LocalMachine, "", QueryHypervisorLaunchType);
+        return GetStatus(RegistryHive.LocalMachine, "", QueryHypervisorLaunchType, QueryRuntime);
     }
 
     internal static VirtualizationBasedSecurityStatus GetStatus(
         RegistryHive hive,
         string keyPrefix,
-        Func<(bool Succeeded, string? LaunchType)> bcdQuery
+        Func<(bool Succeeded, string? LaunchType)> bcdQuery,
+        Func<(int? VbsStatus, bool? HypervisorPresent)>? runtimeQuery = null
     )
     {
         var (bcdOk, launchType) = bcdQuery();
@@ -71,7 +81,7 @@ public static class VirtualizationBasedSecurity
         var policyLsa = ReadDword(baseKey, CombinePath(keyPrefix, PolicyDeviceGuardKeyPath), LsaCfgFlagsValueName);
         var hvci = ReadDword(baseKey, CombinePath(keyPrefix, HvciKeyPath), HvciEnabledValueName);
 
-        return new VirtualizationBasedSecurityStatus(
+        var status = new VirtualizationBasedSecurityStatus(
             bcdOk,
             launchType,
             controlVbs,
@@ -80,6 +90,38 @@ public static class VirtualizationBasedSecurity
             policyLsa,
             hvci
         );
+        if (!status.NeedsRuntimeCheck || runtimeQuery is null)
+            return status;
+
+        var (vbs, hypervisor) = runtimeQuery();
+        return status with { RuntimeVbsStatus = vbs, HypervisorPresent = hypervisor };
+    }
+
+    private static (int? VbsStatus, bool? HypervisorPresent) QueryRuntime()
+    {
+        try
+        {
+            var result = PowerShellRunner.Run(
+                """
+                $ErrorActionPreference = 'Stop'
+                $vbs = (Get-CimInstance -Namespace root\Microsoft\Windows\DeviceGuard -ClassName Win32_DeviceGuard).VirtualizationBasedSecurityStatus
+                $hypervisor = (Get-CimInstance -ClassName Win32_ComputerSystem -Property HypervisorPresent).HypervisorPresent
+                "$vbs|$hypervisor"
+                """,
+                timeoutMs: 10_000
+            );
+            var fields = result.StdOut.Trim().Split('|');
+            if (result.Succeeded && fields.Length == 2
+                && int.TryParse(fields[0], out var vbs)
+                && bool.TryParse(fields[1], out var hypervisor))
+                return (vbs, hypervisor);
+        }
+        catch (Exception)
+        {
+            // CIM or PowerShell may be unavailable. Unknown state must not count as disabled.
+        }
+
+        return (null, null);
     }
 
     public static bool SetDisabled(bool disable)
@@ -149,7 +191,7 @@ public static class VirtualizationBasedSecurity
     private static (bool Succeeded, string? LaunchType) QueryHypervisorLaunchType()
     {
         var (exitCode, stdout) = RunBcdEdit("/enum {current}");
-        if (exitCode != 0)
+        if (exitCode != 0 || string.IsNullOrWhiteSpace(stdout))
             return (false, null);
 
         return (true, ParseHypervisorLaunchType(stdout));

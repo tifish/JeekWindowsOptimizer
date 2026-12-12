@@ -19,6 +19,9 @@ internal static class VbsProbe
         sb.AppendLine($"bcdQuerySucceeded={status.BcdQuerySucceeded}");
         sb.AppendLine($"hypervisorLaunchType={status.HypervisorLaunchType ?? "unset"}");
         sb.AppendLine($"isHypervisorLaunchOff={status.IsHypervisorLaunchOff}");
+        sb.AppendLine($"runtimeCheckRequired={status.NeedsRuntimeCheck}");
+        sb.AppendLine($"runtimeVbsStatus={status.RuntimeVbsStatus?.ToString() ?? "unknown"}");
+        sb.AppendLine($"hypervisorPresent={status.HypervisorPresent?.ToString() ?? "unknown"}");
         sb.AppendLine($"controlVbsEnabled={FormatNullableInt(status.ControlVbsEnabled)}");
         sb.AppendLine($"policyVbsEnabled={FormatNullableInt(status.PolicyVbsEnabled)}");
         sb.AppendLine($"controlLsaCfgFlags={FormatNullableInt(status.ControlLsaCfgFlags)}");
@@ -235,29 +238,37 @@ internal static class VbsProbe
                         failures
                     );
 
-                    // Partial check: if BCD is Auto or query fails, IsDisabled must be false.
+                    // Only a missing BCD option with all four registry values disabled can use CIM.
+                    var runtimeCalls = 0;
+                    VirtualizationBasedSecurityStatus ReadWithRuntime(int? vbs, bool? hypervisor) =>
+                        VirtualizationBasedSecurity.GetStatus(
+                            RegistryHive.CurrentUser,
+                            probePath,
+                            MockQuery,
+                            () =>
+                            {
+                                runtimeCalls++;
+                                return (vbs, hypervisor);
+                            }
+                        );
+
+                    Check(ReadWithRuntime(2, true).IsDisabled, "Off must allow a pending reboot", failures);
                     mockBcdValue = "Auto";
-                    Check(
-                        !VirtualizationBasedSecurity.GetStatus(
-                            RegistryHive.CurrentUser,
-                            probePath,
-                            MockQuery
-                        ).IsDisabled,
-                        "IsDisabled must be false when hypervisorlaunchtype is Auto",
-                        failures
-                    );
-                    mockBcdValue = "Off";
+                    Check(!ReadWithRuntime(0, false).IsDisabled, "Auto must override runtime state", failures);
+                    mockBcdValue = null;
                     mockBcdQueryOk = false;
-                    Check(
-                        !VirtualizationBasedSecurity.GetStatus(
-                            RegistryHive.CurrentUser,
-                            probePath,
-                            MockQuery
-                        ).IsDisabled,
-                        "IsDisabled must be false when BCD query fails",
-                        failures
-                    );
+                    Check(!ReadWithRuntime(0, false).IsDisabled, "BCD failure must not use CIM", failures);
+                    Check(runtimeCalls == 0, "Unexpected runtime query for explicit or failed BCD", failures);
                     mockBcdQueryOk = true;
+                    var fallback = ReadWithRuntime(0, false);
+                    Check(fallback.IsDisabled && runtimeCalls == 1, "Unset BCD with both services off", failures);
+                    Check(!(fallback with { PolicyLsaCfgFlags = 1 }).IsDisabled, "LSA policy enabled", failures);
+                    Check(!(fallback with { ControlVbsEnabled = null }).IsDisabled, "Missing VBS setting", failures);
+                    Check(!ReadWithRuntime(1, false).IsDisabled, "VBS enabled but not running", failures);
+                    Check(!ReadWithRuntime(2, false).IsDisabled, "VBS running", failures);
+                    Check(!ReadWithRuntime(0, true).IsDisabled, "Hypervisor present", failures);
+                    Check(!ReadWithRuntime(null, false).IsDisabled, "Unknown VBS state", failures);
+                    Check(!ReadWithRuntime(0, null).IsDisabled, "Unknown hypervisor state", failures);
 
                     // Revert -> BCD = Auto, 4 DeviceGuard/LSA values removed, HVCI still preserved as 1.
                     Check(
@@ -327,7 +338,7 @@ internal static class VbsProbe
                     );
 
                     sb.AppendLine(
-                        "synthetic_vbs_probe: checked BCD parsing, BCD failure guard, optimize, partial checks, revert, and HVCI preservation (both 1 and 0)."
+                        "synthetic_vbs_probe: checked BCD parsing, query failures, unset BCD runtime checks, explicit Off/Auto, registry requirements, optimize, revert and HVCI preservation."
                     );
                 }
                 finally
