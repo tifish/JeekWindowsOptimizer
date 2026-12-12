@@ -9,6 +9,7 @@ public sealed class BrowserCacheCleanupItem : DiskSpaceCleanupItem
     private readonly string _browser;
     private readonly string _root;
     private readonly Func<bool> _isRunning;
+    private bool _discovered;
 
     public BrowserCacheCleanupItem(string browser)
         : this(browser, Path.Join(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
@@ -20,11 +21,13 @@ public sealed class BrowserCacheCleanupItem : DiskSpaceCleanupItem
         _browser = browser;
         _root = root;
         _isRunning = isRunning;
+        SetAvailable(false);
     }
 
     public override string NameKey => _browser + "CacheCleanupName";
     public override string DescriptionKey => "BrowserCacheCleanupDescription";
     protected override bool TracksFreedBytesDuringClean => true;
+    protected override bool IsDiscoveredAfterScan => _discovered;
 
     public IReadOnlyList<string> CachePaths => string.Equals(Path.GetPathRoot(_root),
         DiskSpaceItemManager.SystemDriveRoot, StringComparison.OrdinalIgnoreCase)
@@ -59,8 +62,12 @@ public sealed class BrowserCacheCleanupItem : DiskSpaceCleanupItem
         finally { foreach (var process in processes) process.Dispose(); }
     }
 
-    protected override Task<long> ScanCore(CancellationToken cancellationToken) =>
-        Task.FromResult(CachePaths.Sum(path => FileSystemCleaner.GetDirectorySize(path, cancellationToken)));
+    protected override Task<long> ScanCore(CancellationToken cancellationToken)
+    {
+        var paths = CachePaths;
+        _discovered = paths.Count > 0;
+        return Task.FromResult(paths.Sum(path => FileSystemCleaner.GetDirectorySize(path, cancellationToken)));
+    }
 
     protected override Task<bool> CleanCore(CancellationToken cancellationToken)
     {

@@ -10,6 +10,7 @@ public sealed class GraphicsInstallerCleanupItem : FixedDirectoryCleanupItem
     public override string NameKey => "Graphics" + _kind + "CleanupName";
     public override string DescriptionKey => "Graphics" + _kind + "CleanupDescription";
     protected override bool DefaultChecked => IsDefaultChecked(_kind);
+    protected override bool IsDiscoveredAfterScan => LastDirectoryExisted;
 
     internal static bool IsDefaultChecked(string kind) =>
         kind is "NvidiaDownloader" or "NvidiaRoot" or "AmdRoot";
@@ -17,7 +18,11 @@ public sealed class GraphicsInstallerCleanupItem : FixedDirectoryCleanupItem
     public GraphicsInstallerCleanupItem(string kind) : this(kind, Resolve(kind)) { }
     internal GraphicsInstallerCleanupItem(string kind, string path, Func<bool>? installerRunning = null)
         : base(path, IsDefaultChecked(kind))
-    { _kind = kind; _installerRunning = installerRunning ?? InstallerRunning; }
+    {
+        _kind = kind;
+        _installerRunning = installerRunning ?? InstallerRunning;
+        SetAvailable(false);
+    }
 
     private static string Resolve(string kind) => kind switch
     {

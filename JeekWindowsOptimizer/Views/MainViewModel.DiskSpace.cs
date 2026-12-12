@@ -325,8 +325,11 @@ public partial class MainViewModel
     private bool CanRestoreDiskSpaceItem(DiskSpaceRelocationItem? item) => item is not null
         && (!IsDiskSpaceBusy || OperationQueue.IsRunning) && item.CanRestoreDefault && OperationQueue.CanEnqueue(item);
 
-    public IEnumerable<DiskSpaceItem> DiskSpaceItems =>
+    public IEnumerable<DiskSpaceItem> AllRegisteredDiskSpaceItems =>
         AllDiskSpaceGroups.SelectMany(group => group.Items);
+
+    public IEnumerable<DiskSpaceItem> DiskSpaceItems =>
+        AllRegisteredDiskSpaceItems.Where(item => item.IsAvailable);
 
     public IEnumerable<DiskSpaceCleanupItem> DiskSpaceCleanupItems =>
         DiskSpaceItems.OfType<DiskSpaceCleanupItem>();
@@ -399,6 +402,13 @@ public partial class MainViewModel
             if (item is DiskSpaceRelocationItem && args.PropertyName == nameof(DiskSpaceItem.State)
                 && item.State == DiskSpaceItemState.Done)
                 RefreshDiskSpaceGroupTargetDrives();
+            if (args.PropertyName == nameof(DiskSpaceItem.IsAvailable))
+            {
+                if (!IsDiskSpaceScanning)
+                    RefreshDisplayedDiskSpaceGroups();
+                UpdateDiskSpaceSummary();
+                return;
+            }
             if (args.PropertyName is nameof(DiskSpaceCleanupItem.IsChecked)
                 or nameof(DiskSpaceItem.State) or nameof(DiskSpaceItem.SizeBytes)
                 or nameof(DiskSpaceItem.QueuePosition) or nameof(DiskSpaceRelocationItem.SelectedTargetDrive))
@@ -457,11 +467,11 @@ public partial class MainViewModel
                 foreach (var stale in group.Items.OfType<WslRelocationItem>().Where(item => !item.IsBusy && !keys.Contains(item.NameKey)).ToList())
                     group.Items.Remove(stale);
             foreach (var item in discovered)
-                if (!DiskSpaceItems.Any(existing => existing.NameKey == item.NameKey))
+                if (!AllRegisteredDiskSpaceItems.Any(existing => existing.NameKey == item.NameKey))
                     AddDiskSpaceItem(item, insertBeforeDeveloperCaches: true);
 
             var hasDockerDisk = await Task.Run(() => DockerDiskStorage.Discover() is not null);
-            var existingDocker = DiskSpaceItems.OfType<DockerRelocationItem>().FirstOrDefault();
+            var existingDocker = AllRegisteredDiskSpaceItems.OfType<DockerRelocationItem>().FirstOrDefault();
             if (hasDockerDisk && existingDocker is null)
                 AddDiskSpaceItem(new DockerRelocationItem(), insertBeforeDeveloperCaches: true);
             else if (!hasDockerDisk && existingDocker is { IsBusy: false })
@@ -470,11 +480,20 @@ public partial class MainViewModel
                     group.Items.Remove(existingDocker);
             }
 
+            var devRelocDiscovered = await Task.Run(DeveloperCacheRelocationStorage.Discover);
+            var devRelocKeys = devRelocDiscovered.Select(item => item.NameKey).ToHashSet(StringComparer.Ordinal);
+            foreach (var group in AllDiskSpaceGroups)
+                foreach (var stale in group.Items.OfType<DeveloperCacheRelocationItem>().Where(item => !item.IsBusy && !devRelocKeys.Contains(item.NameKey)).ToList())
+                    group.Items.Remove(stale);
+            foreach (var item in devRelocDiscovered)
+                if (!AllRegisteredDiskSpaceItems.Any(existing => existing.NameKey == item.NameKey))
+                    AddDiskSpaceItem(item);
+
             AllDiskSpaceGroups.RemoveAll(group => group.Items.Count == 0);
             RefreshDisplayedDiskSpaceGroups();
 
             var drives = await Task.Run(DiskSpaceItemManager.GetTargetDrives);
-            foreach (var item in DiskSpaceRelocationItems)
+            foreach (var item in AllRegisteredDiskSpaceItems.OfType<DiskSpaceRelocationItem>())
             {
                 item.SetTargetDrives(
                     drives,
@@ -489,7 +508,7 @@ public partial class MainViewModel
             using var mftScope = NtfsMftScanner.BeginScanScope();
             await Task.Run(() => mftScope.PreloadVolume(DiskSpaceItemManager.SystemDriveRoot));
 
-            var itemsToScan = DiskSpaceItems.ToList();
+            var itemsToScan = AllRegisteredDiskSpaceItems.ToList();
             _diskSpaceScanIndexingMft = false;
             _diskSpaceScanTotal = itemsToScan.Count;
             _diskSpaceScanCompleted = 0;
@@ -520,6 +539,7 @@ public partial class MainViewModel
             _diskSpaceScanTotal = 0;
             _diskSpaceScanStartedTick = 0;
             IsDiskSpaceScanning = false;
+            RefreshDisplayedDiskSpaceGroups();
             RefreshDiskSpaceGroupTargetDrives();
             NotifyDiskSpaceProgressChanged();
             UpdateDiskSpaceSummary();
@@ -1145,34 +1165,33 @@ public partial class MainViewModel
         foreach (var group in DiskSpaceGroups)
             _diskSpaceGroupExpanded[group.NameKey] = group.IsExpanded;
 
-        IEnumerable<DiskSpaceGroup> displayed;
-        if (!IsSearchActive)
+        var terms = IsSearchActive ? GetSearchTerms() : null;
+        var list = new List<DiskSpaceGroup>(AllDiskSpaceGroups.Count);
+        foreach (var group in AllDiskSpaceGroups)
         {
-            displayed = AllDiskSpaceGroups;
-        }
-        else
-        {
-            var terms = GetSearchTerms();
-            displayed = AllDiskSpaceGroups
-                .Select(group =>
-                {
-                    var items = group
-                        .Items.Where(item =>
-                            MatchesSearch(terms, group.Name, item.Name, item.Description)
-                        )
-                        .ToArray();
-                    var filtered = new DiskSpaceGroup(group.NameKey, items);
-                    filtered.SetTargetDriveSelectedHandler(OnDiskSpaceGroupTargetDriveSelected);
-                    filtered.RefreshGroupTargetDrives(
-                        group.SelectedGroupTargetDrive?.Root ?? AppSettingsStore.GetDiskSpaceGroupTargetDrive(group.NameKey),
-                        PreferSsdForGroup(group.NameKey)
-                    );
-                    return filtered;
-                })
-                .Where(group => group.Items.Count > 0);
+            if (terms is null && group.Items.All(item => item.IsAvailable))
+            {
+                if (group.Items.Count > 0)
+                    list.Add(group);
+                continue;
+            }
+
+            var items = group.Items
+                .Where(item => item.IsAvailable
+                    && (terms is null || MatchesSearch(terms, group.Name, item.Name, item.Description)))
+                .ToArray();
+            if (items.Length == 0)
+                continue;
+
+            var filtered = new DiskSpaceGroup(group.NameKey, items);
+            filtered.SetTargetDriveSelectedHandler(OnDiskSpaceGroupTargetDriveSelected);
+            filtered.RefreshGroupTargetDrives(
+                group.SelectedGroupTargetDrive?.Root ?? AppSettingsStore.GetDiskSpaceGroupTargetDrive(group.NameKey),
+                PreferSsdForGroup(group.NameKey)
+            );
+            list.Add(filtered);
         }
 
-        var list = displayed.ToList();
         foreach (var group in list)
             group.IsExpanded =
                 !_diskSpaceGroupExpanded.TryGetValue(group.NameKey, out var expanded) || expanded;

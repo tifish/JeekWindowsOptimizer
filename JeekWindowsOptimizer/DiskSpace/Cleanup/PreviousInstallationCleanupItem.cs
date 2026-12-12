@@ -55,7 +55,11 @@ public class PreviousInstallationCleanupItem : DiskSpaceCleanupItem
         _directPurge = directPurge;
         _fallbackClean = fallbackClean;
         _enableFastPreClean = enableFastPreClean;
+        SetAvailable(false);
     }
+
+    private bool _discovered;
+    protected override bool IsDiscoveredAfterScan => _discovered;
 
     internal int MeasureRemainingCalls { get; private set; }
 
@@ -105,7 +109,8 @@ public class PreviousInstallationCleanupItem : DiskSpaceCleanupItem
     {
         UpdateRollbackState();
         var paths = _pathsProvider();
-        if (paths.All(path => !Directory.Exists(path)))
+        _discovered = paths.Any(Directory.Exists);
+        if (!_discovered)
             return Task.FromResult(0L);
 
         return Task.FromResult(_measurePaths(paths, cancellationToken));

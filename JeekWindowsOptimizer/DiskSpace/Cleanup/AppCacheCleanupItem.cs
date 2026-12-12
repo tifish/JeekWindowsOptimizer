@@ -14,6 +14,7 @@ public sealed class AppCacheCleanupItem : DiskSpaceCleanupItem
 
     protected override bool DefaultChecked => IsDefaultChecked(Kind);
     protected override bool TracksFreedBytesDuringClean => true;
+    protected override bool IsDiscoveredAfterScan => Kind == "ShaderCache" || CachePaths.Count > 0;
 
     public string Kind { get; }
     public IReadOnlyList<string> CachePaths { get; private set; } = [];
@@ -30,6 +31,8 @@ public sealed class AppCacheCleanupItem : DiskSpaceCleanupItem
             throw new ArgumentException("Unknown app cache kind: " + kind, nameof(kind));
         Kind = kind;
         _paths = paths;
+        if (kind != "ShaderCache")
+            SetAvailable(false);
     }
 
     private static bool IsDefaultChecked(string kind) =>

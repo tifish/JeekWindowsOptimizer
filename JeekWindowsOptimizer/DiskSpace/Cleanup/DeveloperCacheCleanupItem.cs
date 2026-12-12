@@ -11,10 +11,12 @@ public sealed class DeveloperCacheCleanupItem : DiskSpaceCleanupItem
     public override string DescriptionKey => "Developer" + Kind + "CleanupDescription";
     protected override bool DefaultChecked => IsDefaultChecked(Kind);
     protected override bool TracksFreedBytesDuringClean => true;
+    protected override bool IsDiscoveredAfterScan => _discovered;
     public string Kind { get; }
     public IReadOnlyList<string> CachePaths { get; private set; } = [];
     private readonly DeveloperCachePaths _paths;
     private readonly Func<bool> _busy;
+    private bool _discovered;
 
     internal static bool IsDefaultChecked(string kind) =>
         kind is "Cargo" or "VsCode" or "PackageManagers";
@@ -25,6 +27,7 @@ public sealed class DeveloperCacheCleanupItem : DiskSpaceCleanupItem
     {
         if (!DeveloperCachePaths.Kinds.Contains(kind)) throw new ArgumentException("Unknown developer cache", nameof(kind));
         Kind = kind; _paths = paths; _busy = busy;
+        SetAvailable(false);
     }
 
     private static bool IsToolRunning(string kind)
@@ -98,6 +101,7 @@ public sealed class DeveloperCacheCleanupItem : DiskSpaceCleanupItem
     protected override Task<long> ScanCore(CancellationToken cancellationToken)
     {
         CachePaths = Resolve();
+        _discovered = CachePaths.Any(Directory.Exists);
         long size = 0;
         foreach (var path in CachePaths)
         {

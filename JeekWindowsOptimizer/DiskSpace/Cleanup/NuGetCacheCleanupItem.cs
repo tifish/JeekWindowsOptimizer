@@ -5,6 +5,7 @@ public sealed class NuGetCacheCleanupItem : DiskSpaceCleanupItem
     private readonly bool _packages;
     private readonly NuGetCache _cache;
     private string? _path;
+    private bool _discovered;
 
     public NuGetCacheCleanupItem(bool packages) : this(packages, new NuGetCache()) { }
 
@@ -13,10 +14,12 @@ public sealed class NuGetCacheCleanupItem : DiskSpaceCleanupItem
     {
         _packages = packages;
         _cache = cache;
+        SetAvailable(false);
     }
 
     public override string GroupNameKey => DeveloperCacheCleanupItem.DeveloperGroup;
     protected override bool DefaultChecked => !_packages;
+    protected override bool IsDiscoveredAfterScan => _discovered;
     public override string NameKey => _packages ? "NuGetPackagesCleanupName" : "NuGetHttpCacheCleanupName";
     public override string DescriptionKey => _packages ? "NuGetPackagesCleanupDescription" : "NuGetHttpCacheCleanupDescription";
     private string Kind => _packages ? "global-packages" : "http-cache";
@@ -24,6 +27,7 @@ public sealed class NuGetCacheCleanupItem : DiskSpaceCleanupItem
     protected override async Task<long> ScanCore(CancellationToken cancellationToken)
     {
         _path = await _cache.GetPathAsync(Kind, cancellationToken);
+        _discovered = _path is not null && IsOnSystemDrive(_path) && Directory.Exists(_path);
         if (_path is null || !IsOnSystemDrive(_path))
             return 0;
         return NuGetCache.ValidateAndMeasurePath(_path, cancellationToken);

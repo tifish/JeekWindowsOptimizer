@@ -33,6 +33,13 @@ public abstract partial class DiskSpaceCleanupItem : DiskSpaceItem
     /// <summary>Items that give up something Windows cannot rebuild start unchecked.</summary>
     protected virtual bool DefaultChecked => true;
 
+    /// <summary>
+    ///     Whether this cleanup item was discovered on the machine during the latest scan.
+    ///     Built-in Windows items always return true; optional/third-party items override this
+    ///     so undiscovered apps, caches, and tools stay hidden.
+    /// </summary>
+    protected virtual bool IsDiscoveredAfterScan => true;
+
     private bool _autoCheckApplied;
 
     /// <summary>
@@ -147,6 +154,7 @@ public abstract partial class DiskSpaceCleanupItem : DiskSpaceItem
         _hasScannedResult = false;
         SizeBytes = await Task.Run(() => ScanCore(cancellationToken), cancellationToken);
         _hasScannedResult = true;
+        SetAvailable(IsDiscoveredAfterScan);
 
         if (!_autoCheckApplied && AutoCheckAfterScan is { } shouldCheck)
         {

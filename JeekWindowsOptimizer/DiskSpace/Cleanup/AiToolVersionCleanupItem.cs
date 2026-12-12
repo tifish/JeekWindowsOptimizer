@@ -11,6 +11,7 @@ public sealed class AiToolVersionCleanupItem : DiskSpaceCleanupItem
     public override string DescriptionKey => "AiTool" + Kind + "CleanupDescription";
     protected override bool DefaultChecked => true;
     protected override bool TracksFreedBytesDuringClean => true;
+    protected override bool IsDiscoveredAfterScan => TargetPaths.Count > 0;
 
     public string Kind { get; }
     public IReadOnlyList<string> TargetPaths { get; private set; } = [];
@@ -26,6 +27,7 @@ public sealed class AiToolVersionCleanupItem : DiskSpaceCleanupItem
             throw new ArgumentException("Unknown AI tool cleanup kind: " + kind, nameof(kind));
         Kind = kind;
         _cleanup = cleanup;
+        SetAvailable(false);
     }
 
     protected override Task<long> ScanCore(CancellationToken cancellationToken)

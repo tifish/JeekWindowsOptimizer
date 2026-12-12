@@ -22,7 +22,7 @@ internal static class PnpmStoreProbe
             var backend = new FakeStore(version, unused);
             var item = new PnpmStoreCleanupItem(backend);
             await item.RefreshAsync();
-            DiskSpaceCleanupProbe.Require(item.SizeBytes == 300 && item.IsChecked && !item.HasExplicitCheckedChoice, "store upper bound and default checked");
+            DiskSpaceCleanupProbe.Require(item.IsAvailable && item.SizeBytes == 300 && item.IsChecked && !item.HasExplicitCheckedChoice, "store upper bound and default checked");
             await item.CleanAsync();
             DiskSpaceCleanupProbe.Require(item.State == DiskSpaceItemState.Done && item.FreedBytes == 100
                 && item.SizeBytes == 200 && File.Exists(keep) && File.Exists(projectFile), "prune retains referenced content and succeeds with remaining bytes");
@@ -31,7 +31,7 @@ internal static class PnpmStoreProbe
             DiskSpaceCleanupProbe.Require(item.State == DiskSpaceItemState.Failed && File.Exists(keep), "native failure preserves content");
             var absent = new PnpmStoreCleanupItem(new FakeStore(null, unused));
             await absent.RefreshAsync();
-            DiskSpaceCleanupProbe.Require(absent.SizeBytes == 0, "missing pnpm");
+            DiskSpaceCleanupProbe.Require(!absent.IsAvailable && absent.SizeBytes == 0, "missing pnpm hidden");
             DiskSpaceCleanupProbe.Require(PnpmStore.ParsePath(version + "\r\n") == version, "native path parsing");
             var real = new PnpmStore(root, Path.Join(root, "real store with spaces"));
             var cli = "not installed";

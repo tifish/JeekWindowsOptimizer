@@ -43,10 +43,16 @@ internal static class AppCacheProbe
             var excludedAgy = Write(Path.Join(local, "antigravity-updater", "installer.exe"), 400);
 
             var updaterItem = new ElectronUpdaterCleanupItem(local);
+            Check(!updaterItem.IsAvailable, "ElectronUpdater starts hidden before discovery");
             Check(updaterItem.IsChecked && updaterItem.GroupNameKey == "DiskSpaceCleanup", "ElectronUpdater default checked in cleanup group");
             await updaterItem.RefreshAsync();
+            Check(updaterItem.IsAvailable, "ElectronUpdater becomes available once discovered");
             // 200 + 300 + 150 + 250 = 900 (excludes blockmap, resume, t3code-updater, antigravity-updater).
             Check(updaterItem.SizeBytes == 900, "ElectronUpdater scan excludes blockmap and dedicated AI tool updaters");
+
+            var emptyUpdater = new ElectronUpdaterCleanupItem(outside);
+            await emptyUpdater.RefreshAsync();
+            Check(!emptyUpdater.IsAvailable && emptyUpdater.SizeBytes == 0, "ElectronUpdater stays hidden when no updater folders exist");
 
             using (File.Open(vortexPending, FileMode.Open, FileAccess.Read, FileShare.None))
             {
@@ -86,13 +92,14 @@ internal static class AppCacheProbe
                     Write(Path.Join(target, "cache.bin"), 100);
 
                 var item = new AppCacheCleanupItem(kind, paths);
+                Check(item.IsAvailable == (kind == "ShaderCache"), kind + " initial availability");
                 var expectChecked = kind is "RdpCache" or "SteamCache" or "EpicGamesCache" or "DiscordCache" or "WeChatCache" or "ElectronAiEditors";
                 Check(item.IsChecked == expectChecked && !item.HasExplicitCheckedChoice, kind + " default checked state");
                 if (kind == "ElectronAiEditors")
                     Check(item.GroupNameKey == DeveloperCacheCleanupItem.DeveloperGroup, "ElectronAiEditors in developer group");
 
                 await item.RefreshAsync();
-                Check(item.SizeBytes == targets.Count * 100, kind + " exact scan");
+                Check(item.IsAvailable && item.SizeBytes == targets.Count * 100, kind + " exact scan and availability");
 
                 var lockedFile = Path.Join(targets[0], "cache.bin");
                 using (File.Open(lockedFile, FileMode.Open, FileAccess.Read, FileShare.None))
@@ -107,6 +114,14 @@ internal static class AppCacheProbe
                 Check(item.State == DiskSpaceItemState.Done && item.SizeBytes == 0, kind + " retry clears unlocked file");
                 Check(keep.All(File.Exists), kind + " preserves non-cache user data");
             }
+
+            var emptyAppPaths = new AppCachePaths(outside, outside);
+            var missingSteam = new AppCacheCleanupItem("SteamCache", emptyAppPaths);
+            await missingSteam.RefreshAsync();
+            Check(!missingSteam.IsAvailable && missingSteam.SizeBytes == 0, "undiscovered third-party app cache stays hidden");
+            var missingShader = new AppCacheCleanupItem("ShaderCache", emptyAppPaths);
+            await missingShader.RefreshAsync();
+            Check(missingShader.IsAvailable, "built-in ShaderCache stays available");
 
             // Reparse point inside a cache root must never delete outside files.
             var steamCache = Path.Join(local, "Steam", "htmlcache");

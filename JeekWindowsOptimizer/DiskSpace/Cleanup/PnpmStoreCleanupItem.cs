@@ -13,12 +13,19 @@ public sealed class PnpmStoreCleanupItem : DiskSpaceCleanupItem
     public override bool IsReclaimableUpperBound => true;
     public string? StorePath { get; private set; }
     private readonly IPnpmStore _store;
+    private bool _discovered;
+    protected override bool IsDiscoveredAfterScan => _discovered;
     public PnpmStoreCleanupItem() : this(new PnpmStore()) { }
-    internal PnpmStoreCleanupItem(IPnpmStore store) { _store = store; }
+    internal PnpmStoreCleanupItem(IPnpmStore store)
+    {
+        _store = store;
+        SetAvailable(false);
+    }
 
     protected override async Task<long> ScanCore(CancellationToken cancellationToken)
     {
         StorePath = await _store.GetPathAsync(cancellationToken);
+        _discovered = StorePath is not null && DiskSpaceItemManager.IsOnSystemDrive(StorePath) && Directory.Exists(StorePath);
         if (StorePath is null || !DiskSpaceItemManager.IsOnSystemDrive(StorePath)) return 0;
         return PnpmStore.ValidateAndMeasureStore(StorePath, cancellationToken);
     }

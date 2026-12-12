@@ -729,9 +729,9 @@ internal static class DebugMcpServer
             sb.AppendLine($"progressTitle=\"{vm.DiskSpaceProgressTitle}\" progressBadge=\"{vm.DiskSpaceProgressQueueBadge}\" progressStats=\"{vm.DiskSpaceProgressStatsText}\" progressDetail=\"{vm.DiskSpaceProgressDetail}\"");
         sb.AppendLine($"scanCommandEnabled={vm.ScanDiskSpaceCommand.CanExecute(null)} cleanCommandEnabled={vm.CleanCheckedDiskSpaceItemsCommand.CanExecute(null)} pauseCommandEnabled={vm.TogglePauseDiskSpaceCleanupCommand.CanExecute(null)} cancelCommandEnabled={vm.CancelDiskSpaceCleanupCommand.CanExecute(null)} moveCommandEnabled={vm.MoveCheckedDiskSpaceItemsCommand.CanExecute(null)}");
 
-        for (var groupIndex = 0; groupIndex < vm.AllDiskSpaceGroups.Count; groupIndex++)
+        for (var groupIndex = 0; groupIndex < vm.DiskSpaceGroups.Count; groupIndex++)
         {
-            var group = vm.AllDiskSpaceGroups[groupIndex];
+            var group = vm.DiskSpaceGroups[groupIndex];
             sb.Append($"[{group.NameKey}] {group.Name} ({group.Items.Count})");
             sb.Append($" showGroupTargetDrive={group.ShowGroupTargetDrive} showGroupSelection={group.ShowGroupSelectionActions}");
             if (group.SelectedGroupTargetDrive is { } groupDrive)
@@ -777,10 +777,17 @@ internal static class DebugMcpServer
                     sb.Append($" error=\"{item.ErrorMessage}\"");
                 if (item.HasStatusText)
                     sb.Append($" status=\"{item.StatusText}\"");
-                sb.Append($" path=MainVm.AllDiskSpaceGroups[{groupIndex}].Items[{itemIndex}]");
+                sb.Append($" path=MainVm.DiskSpaceGroups[{groupIndex}].Items[{itemIndex}]");
                 sb.AppendLine();
             }
         }
+
+        var hidden = vm.AllRegisteredDiskSpaceItems
+            .Where(item => !item.IsAvailable)
+            .Select(item => item.NameKey)
+            .ToList();
+        if (hidden.Count > 0)
+            sb.AppendLine($"hiddenCount={hidden.Count} hidden=[{string.Join(", ", hidden)}]");
 
         return sb.ToString();
     }

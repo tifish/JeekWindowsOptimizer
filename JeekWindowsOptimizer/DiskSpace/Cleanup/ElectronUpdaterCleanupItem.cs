@@ -36,6 +36,7 @@ public sealed class ElectronUpdaterCleanupItem : DiskSpaceCleanupItem
     public override string DescriptionKey => "ElectronUpdaterCleanupDescription";
     protected override bool DefaultChecked => true;
     protected override bool TracksFreedBytesDuringClean => true;
+    protected override bool IsDiscoveredAfterScan => UpdaterFolders.Count > 0;
 
     public IReadOnlyList<string> UpdaterFolders { get; private set; } = [];
 
@@ -43,7 +44,11 @@ public sealed class ElectronUpdaterCleanupItem : DiskSpaceCleanupItem
         : this(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData))
     { }
 
-    internal ElectronUpdaterCleanupItem(string localAppData) => _localAppData = localAppData;
+    internal ElectronUpdaterCleanupItem(string localAppData)
+    {
+        _localAppData = localAppData;
+        SetAvailable(false);
+    }
 
     private readonly record struct Plan(
         IReadOnlyList<string> Folders,

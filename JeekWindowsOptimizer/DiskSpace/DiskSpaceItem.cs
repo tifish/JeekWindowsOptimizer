@@ -82,6 +82,21 @@ public abstract partial class DiskSpaceItem : ObservableObject
     public bool IsQueuedOrWorking => QueuePosition > 0 || State is DiskSpaceItemState.Scanning or DiskSpaceItemState.Working;
     public bool IsActivelyQueuedOrWorking => IsQueuedOrWorking && !IsPaused;
 
+    /// <summary>
+    ///     Whether this item exists on the current machine and should be shown in the UI.
+    ///     Built-in Windows items stay true; optional/third-party items start false and
+    ///     become true once discovered during a scan.
+    /// </summary>
+    public bool IsAvailable { get; private set; } = true;
+
+    protected void SetAvailable(bool available)
+    {
+        if (IsAvailable == available)
+            return;
+        IsAvailable = available;
+        OnPropertyChanged(nameof(IsAvailable));
+    }
+
     internal void ReportOperationFailure(string message)
     {
         ErrorMessage = message;
@@ -132,6 +147,7 @@ public abstract partial class DiskSpaceItem : ObservableObject
         catch (Exception ex)
         {
             ErrorMessage = ex.Message;
+            SetAvailable(true);
             State = DiskSpaceItemState.Failed;
         }
     }

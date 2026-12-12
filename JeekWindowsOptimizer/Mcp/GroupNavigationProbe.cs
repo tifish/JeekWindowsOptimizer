@@ -107,7 +107,8 @@ internal static class GroupNavigationProbe
             // The trailing space a short last group needs must not stay behind as dead scroll area.
             DiskSpaceCleanupProbe.Require(items.Margin.Bottom == 0, $"trailing space released (bottom={items.Margin.Bottom})");
             results.Add("trailing space released");
-            vm.SearchText = "Maven";
+            // Filter by the always-available first built-in item name so the probe does not depend on optional tools.
+            vm.SearchText = vm.DiskSpaceGroups[0].Items[0].Name;
             await Layout();
             Click(navigation, vm.DiskSpaceGroupNavItems.Single());
             await Layout();

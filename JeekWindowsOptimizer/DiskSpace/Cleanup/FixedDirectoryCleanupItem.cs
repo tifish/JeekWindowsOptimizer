@@ -4,6 +4,7 @@ namespace JeekWindowsOptimizer;
 public abstract class FixedDirectoryCleanupItem : DiskSpaceCleanupItem
 {
     public string DirectoryPath { get; }
+    protected bool LastDirectoryExisted { get; private set; }
     protected override bool TracksFreedBytesDuringClean => true;
     protected FixedDirectoryCleanupItem(string directory, bool? initialChecked = null)
         : base(initialChecked)
@@ -34,8 +35,11 @@ public abstract class FixedDirectoryCleanupItem : DiskSpaceCleanupItem
         );
     }
 
-    protected override Task<long> ScanCore(CancellationToken cancellationToken) =>
-        Task.FromResult(Measure(DirectoryPath, cancellationToken));
+    protected override Task<long> ScanCore(CancellationToken cancellationToken)
+    {
+        LastDirectoryExisted = Directory.Exists(DirectoryPath);
+        return Task.FromResult(Measure(DirectoryPath, cancellationToken));
+    }
 
     protected override Task<bool> CleanCore(CancellationToken cancellationToken)
     {

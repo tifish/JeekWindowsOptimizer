@@ -8,7 +8,7 @@
 
 ## 核心模型
 
-- `DiskSpaceItem`：页签中一行的抽象。提供本地化文本、`State`（未扫描 / 扫描中 / 已扫描 / 执行中 / 完成 / 失败）、`SizeBytes` 和状态文本。`RefreshAsync()` 重新测量，重入安全。
+- `DiskSpaceItem`：页签中一行的抽象。提供本地化文本、`State`（未扫描 / 扫描中 / 已扫描 / 执行中 / 完成 / 失败）、`SizeBytes`、`IsAvailable` 和状态文本。`RefreshAsync()` 重新测量，重入安全。系统自带必然存在的项默认 `IsAvailable = true`；第三方应用、显卡安装包、升级备份、开发工具缓存与 AI CLI 等可选/条件项初始 `IsAvailable = false`，扫描后仅当本机实际发现目标时显示，未发现则自动隐藏，空分组随之自动隐藏（迁移项中 WSL / Docker / 开发缓存同样按本机存在动态发现，重新扫描自动同步）。
 - `DiskSpaceCleanupItem`：可释放空间项。`ScanCore()` 返回可释放字节数，`CleanCore()` 执行清理，`CleanAsync()` 清理后自动重扫并记录 `FreedBytes`。有 `IsChecked` 参与批量清理，耗时项标记 `IsSlow`。默认勾选的标准是“清理后 Windows 能自己重建”：缓存和日志默认勾选，会失去某种恢复能力的默认不勾选（`DefaultChecked => false`）。`AutoCheckAfterScan` 让项在首次扫描拿到信息后修正一次勾选状态，只生效一次，之后不覆盖用户的选择；这种由扫描推导出的勾选不算用户选择（`HasExplicitCheckedChoice`），不写进设置，每次运行重新推导。清理后 Windows 仍保留一部分内容的项（卷影副本、pnpm）用 `IsReclaimableUpperBound` 标记，汇总里整体标成“最多 X”。执行结果统一按“测得多少算多少”：只要拿到执行前后两次测量，即使清理中途失败也记录已释放量并更新剩余大小；缺任一次测量才把大小和释放量置为未知。
 - `DiskSpaceRelocationItem`：迁移项。记录 `CurrentLocation`、可选目标盘 `TargetDrives`（默认是除系统盘和当前所在盘之外的 NTFS 固定盘，所以能换到另一块数据盘；回系统盘走“恢复默认位置”，落在用户配置目录而不是盘根。虚拟磁盘类项目用 `AllowSystemDriveTarget` 打开系统盘作为普通目标），`GetTargetPath()` 给出目标路径，`CheckAsync()` 做本地校验，`MoveAsync()` 执行迁移，`RestoreDefaultAsync()` 恢复 Windows 默认位置（用户目录回到 `%USERPROFILE%`，页面文件回到自动管理）。`IsChecked` 参与“移动选中项”批量操作，默认不勾选。需要重启生效的项（页面文件）通过 `RequiresReboot` 不重扫。目标盘下拉框标注 SSD / HDD（`Disk.IsSSD`），帮助用户在速度和空间之间取舍。
 - `DiskSpaceGroup` / `GroupNavItem.FromDiskSpaceGroup`：与优化页、工具页一致的分组和左侧导航。
