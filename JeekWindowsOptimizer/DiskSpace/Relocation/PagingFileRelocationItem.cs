@@ -4,6 +4,7 @@ namespace JeekWindowsOptimizer;
 
 public class PagingFileRelocationItem : DiskSpaceRelocationItem
 {
+    public override string GroupNameKey => SystemRelocationGroup;
     public override string NameKey => "PagingFileRelocationName";
     public override string DescriptionKey => "PagingFileRelocationDescription";
 

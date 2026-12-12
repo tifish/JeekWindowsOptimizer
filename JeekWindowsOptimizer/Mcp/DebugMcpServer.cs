@@ -732,7 +732,11 @@ internal static class DebugMcpServer
         for (var groupIndex = 0; groupIndex < vm.AllDiskSpaceGroups.Count; groupIndex++)
         {
             var group = vm.AllDiskSpaceGroups[groupIndex];
-            sb.AppendLine($"[{group.NameKey}] {group.Name} ({group.Items.Count})");
+            sb.Append($"[{group.NameKey}] {group.Name} ({group.Items.Count})");
+            sb.Append($" showGroupTargetDrive={group.ShowGroupTargetDrive} showGroupSelection={group.ShowGroupSelectionActions}");
+            if (group.SelectedGroupTargetDrive is { } groupDrive)
+                sb.Append($" groupTargetDrive={groupDrive.Root}");
+            sb.AppendLine();
             for (var itemIndex = 0; itemIndex < group.Items.Count; itemIndex++)
             {
                 var item = group.Items[itemIndex];

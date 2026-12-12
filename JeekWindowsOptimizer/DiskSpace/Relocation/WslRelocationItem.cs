@@ -24,6 +24,7 @@ public sealed class WslRelocationItem : DiskSpaceRelocationItem
         _run = run ?? WslStorage.RunAsync;
         _requireSupport = requireSupport ?? WslStorage.RequireMoveSupportAsync;
     }
+    public override string GroupNameKey => DeveloperRelocationGroup;
     public override string NameKey => "WslRelocation:" + _id;
     public override string Name => (_docker ? "Docker Desktop" : "WSL") + " · " + _name;
     public override string DescriptionKey => _docker ? "DockerLegacyMigrationDescription" : "WslMigrationDescription";

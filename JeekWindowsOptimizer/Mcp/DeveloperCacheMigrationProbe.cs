@@ -117,10 +117,17 @@ internal static class DeveloperCacheMigrationProbe
                 .Equals(@"D:\CustomCache\NuGet", StringComparison.OrdinalIgnoreCase),
                 "path outside UserProfile preserves relative path with only drive replaced");
             var docsItem = new UserFolderRelocationItem(KnownFolders.Documents, "Documents", "DocumentsRelocationName", "DocumentsRelocationDescription");
+            Check(docsItem.GroupNameKey == DiskSpaceRelocationItem.UserFolderRelocationGroup,
+                "UserFolderRelocationItem uses user folder relocation group");
             Check(docsItem.GetTargetPath(driveOptionD)
                 .Equals(@"D:\UserProfile\Documents", StringComparison.OrdinalIgnoreCase),
                 "UserFolderRelocationItem maps to D:\\UserProfile\\Documents");
+            var pagingItem = new PagingFileRelocationItem();
+            Check(pagingItem.GroupNameKey == DiskSpaceRelocationItem.SystemRelocationGroup,
+                "PagingFileRelocationItem uses system relocation group");
             var dockerItem = new DockerRelocationItem();
+            Check(dockerItem.GroupNameKey == DiskSpaceRelocationItem.DeveloperRelocationGroup,
+                "DockerRelocationItem uses developer relocation group");
             Check(dockerItem.GetTargetPath(driveOptionD)
                 .Equals(@"D:\UserProfile\AppData\Local\Docker\wsl\disk", StringComparison.OrdinalIgnoreCase),
                 "DockerRelocationItem maps to D:\\UserProfile\\AppData\\Local\\Docker\\wsl\\disk");
@@ -132,6 +139,8 @@ internal static class DeveloperCacheMigrationProbe
                 2,
                 "ext4.vhdx"
             ));
+            Check(sampleWsl.GroupNameKey == DiskSpaceRelocationItem.DeveloperRelocationGroup,
+                "WslRelocationItem uses developer relocation group");
             Check(sampleWsl.GetTargetPath(driveOptionD)
                 .Equals(@"D:\UserProfile\AppData\Local\Packages\Ubuntu\LocalState", StringComparison.OrdinalIgnoreCase),
                 "WslRelocationItem maps to D:\\UserProfile\\AppData\\Local\\Packages\\Ubuntu\\LocalState");
@@ -290,11 +299,12 @@ internal static class DeveloperCacheMigrationProbe
             Check(cachePaths.Resolve("UnrealEngine").Contains(ueTarget, StringComparer.OrdinalIgnoreCase),
                 "DeveloperCachePaths respects UE-LocalDataCachePath override");
 
-            // 8. Group target drive selector: SSD preference for developer group, saved drive precedence,
-            //    bulk sync across rows (skipping items already on target drive), and MachineSettings roundtrip.
+            // 8. Group target drive selector: SSD preference for all relocation groups, single-item header hiding,
+            //    saved drive precedence, bulk sync across rows, and MachineSettings roundtrip.
             var cleanupGroup = new DiskSpaceGroup("DiskSpaceCleanup", [new TempFilesCleanupItem()]);
-            cleanupGroup.RefreshGroupTargetDrives(null, preferSsd: false);
-            Check(!cleanupGroup.ShowGroupTargetDrive, "cleanup group hides target drive selector");
+            cleanupGroup.RefreshGroupTargetDrives(null, preferSsd: true);
+            Check(!cleanupGroup.ShowGroupTargetDrive && !cleanupGroup.ShowGroupSelectionActions,
+                "single-item cleanup group hides target drive selector and selection actions");
 
             var driveC = new DriveOption(DiskSpaceItemManager.SystemDriveRoot, 500_000_000_000, true);
             var hddD = new DriveOption(@"D:\", 4_000_000_000_000, false);
@@ -309,14 +319,15 @@ internal static class DeveloperCacheMigrationProbe
             devRow1.SetTargetDrives(mockDrives, preferredDriveRoot: null, preferSsd: true);
             devRow2.SetTargetDrives(mockDrives, preferredDriveRoot: null, preferSsd: true);
             Check(devRow1.SelectedTargetDrive?.Root == @"E:\" && devRow2.SelectedTargetDrive?.Root == @"E:\",
-                "developer relocation defaults to largest SSD over larger HDD");
+                "relocation defaults to largest SSD over larger HDD");
 
             var devGroup = new DiskSpaceGroup(DeveloperCacheRelocationItem.DeveloperRelocationGroup, [devRow1, devRow2]);
             string? savedDriveRoot = null;
             devGroup.SetTargetDriveSelectedHandler((_, d) => savedDriveRoot = d.Root);
             devGroup.RefreshGroupTargetDrives(preferredDriveRoot: null, preferSsd: true);
-            Check(devGroup.ShowGroupTargetDrive && devGroup.SelectedGroupTargetDrive?.Root == @"E:\" && savedDriveRoot is null,
-                "group selector initializes to preferred SSD without triggering spurious save");
+            Check(devGroup.ShowGroupTargetDrive && devGroup.ShowGroupSelectionActions
+                && devGroup.SelectedGroupTargetDrive?.Root == @"E:\" && savedDriveRoot is null,
+                "multi-item relocation group shows header controls and initializes to preferred SSD without triggering spurious save");
 
             // User picks D: (HDD) -> both rows sync immediately and persistence callback fires.
             devGroup.SelectedGroupTargetDrive = devGroup.GroupTargetDrives.Single(d => d.Root == @"D:\");
@@ -330,38 +341,57 @@ internal static class DeveloperCacheMigrationProbe
             devRow3.SetTargetDrives(mockDrives, preferredDriveRoot: @"F:\", preferSsd: true);
             Check(devRow3.SelectedTargetDrive?.Root == @"F:\", "saved drive root takes precedence over SSD default");
 
-            // Standard relocation group without preferSsd defaults to largest free drive (D:).
-            var stdGroup = new DiskSpaceGroup("DiskSpaceRelocation", [devRow3]);
-            stdGroup.RefreshGroupTargetDrives(preferredDriveRoot: null, preferSsd: false);
-            Check(stdGroup.SelectedGroupTargetDrive?.Root == @"D:\", "standard relocation group defaults to largest free drive");
+            // Single-item relocation group (e.g., system paging file) hides redundant group header controls
+            // while still preferring SSD for its row target.
+            var singleRelocGroup = new DiskSpaceGroup(DiskSpaceRelocationItem.SystemRelocationGroup, [devRow3]);
+            singleRelocGroup.RefreshGroupTargetDrives(preferredDriveRoot: null, preferSsd: true);
+            Check(!singleRelocGroup.ShowGroupTargetDrive && !singleRelocGroup.ShowGroupSelectionActions
+                && singleRelocGroup.SelectedGroupTargetDrive?.Root == @"E:\",
+                "single-item relocation group hides group target drive and selection actions while preferring SSD");
+
+            // User folder relocation group also prefers SSD by default.
+            var userFolderGroup = new DiskSpaceGroup(DiskSpaceRelocationItem.UserFolderRelocationGroup, [devRow1, devRow2]);
+            userFolderGroup.RefreshGroupTargetDrives(preferredDriveRoot: null, preferSsd: true);
+            Check(userFolderGroup.ShowGroupTargetDrive && userFolderGroup.ShowGroupSelectionActions
+                && userFolderGroup.SelectedGroupTargetDrive?.Root == @"E:\",
+                "user folder relocation group shows header controls and prefers SSD");
 
             // MachineSettings serialization roundtrip for DiskSpaceGroupTargetDrives.
             var machineSettings = new MachineSettings
             {
                 DiskSpaceGroupTargetDrives = new Dictionary<string, string>(StringComparer.Ordinal)
                 {
-                    [DeveloperCacheRelocationItem.DeveloperRelocationGroup] = @"E:\",
-                    ["DiskSpaceRelocation"] = @"D:\",
+                    [DiskSpaceRelocationItem.UserFolderRelocationGroup] = @"D:\",
+                    [DiskSpaceRelocationItem.SystemRelocationGroup] = @"E:\",
+                    [DiskSpaceRelocationItem.DeveloperRelocationGroup] = @"F:\",
                 },
             };
             var roundtrippedMachine = System.Text.Json.JsonSerializer.Deserialize(
                 System.Text.Json.JsonSerializer.Serialize(machineSettings, OptimizerJsonContext.Default.MachineSettings),
                 OptimizerJsonContext.Default.MachineSettings
             )!;
-            Check(roundtrippedMachine.DiskSpaceGroupTargetDrives?[DeveloperCacheRelocationItem.DeveloperRelocationGroup] == @"E:\"
-                && roundtrippedMachine.DiskSpaceGroupTargetDrives?["DiskSpaceRelocation"] == @"D:\",
+            Check(roundtrippedMachine.DiskSpaceGroupTargetDrives?[DiskSpaceRelocationItem.UserFolderRelocationGroup] == @"D:\"
+                && roundtrippedMachine.DiskSpaceGroupTargetDrives?[DiskSpaceRelocationItem.SystemRelocationGroup] == @"E:\"
+                && roundtrippedMachine.DiskSpaceGroupTargetDrives?[DiskSpaceRelocationItem.DeveloperRelocationGroup] == @"F:\",
                 "MachineSettings.DiskSpaceGroupTargetDrives JSON roundtrip");
 
-            // 9. Registration & localization verification for all 14 kinds.
+            // 9. Registration & localization verification for all relocation groups and 14 developer kinds.
             Check(!string.IsNullOrWhiteSpace(Localizer.Get("DiskSpaceGroupTargetDrive"))
                 && Localizer.Get("DiskSpaceGroupTargetDrive") != "DiskSpaceGroupTargetDrive",
                 "group target drive label localized");
             Check(!string.IsNullOrWhiteSpace(Localizer.Get("DiskSpaceGroupTargetDriveTooltip"))
                 && Localizer.Get("DiskSpaceGroupTargetDriveTooltip") != "DiskSpaceGroupTargetDriveTooltip",
                 "group target drive tooltip localized");
-            Check(!string.IsNullOrWhiteSpace(Localizer.Get(DeveloperCacheRelocationItem.DeveloperRelocationGroup))
-                && Localizer.Get(DeveloperCacheRelocationItem.DeveloperRelocationGroup) != DeveloperCacheRelocationItem.DeveloperRelocationGroup,
-                "developer relocation group localized");
+            foreach (var groupKey in new[]
+            {
+                DiskSpaceRelocationItem.UserFolderRelocationGroup,
+                DiskSpaceRelocationItem.SystemRelocationGroup,
+                DiskSpaceRelocationItem.DeveloperRelocationGroup,
+            })
+            {
+                Check(!string.IsNullOrWhiteSpace(Localizer.Get(groupKey)) && Localizer.Get(groupKey) != groupKey,
+                    groupKey + " localized");
+            }
             foreach (var kind in DeveloperCacheRelocationStorage.Kinds)
             {
                 var item = new DeveloperCacheRelocationItem(kind, storage);

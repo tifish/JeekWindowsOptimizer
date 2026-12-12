@@ -13,6 +13,7 @@ public partial class DiskSpaceGroup : ObservableObject
     {
         NameKey = nameKey;
         Items = [.. items];
+        Items.CollectionChanged += (_, _) => NotifyItemsChanged();
         IsExpanded = true;
     }
 
@@ -26,9 +27,21 @@ public partial class DiskSpaceGroup : ObservableObject
     [ObservableProperty]
     public partial DriveOption? SelectedGroupTargetDrive { get; set; }
 
-    public bool HasRelocationItems => Items.OfType<DiskSpaceRelocationItem>().Any();
+    public int RelocationItemCount => Items.OfType<DiskSpaceRelocationItem>().Count();
 
-    public bool ShowGroupTargetDrive => HasRelocationItems && GroupTargetDrives.Count > 0;
+    public bool HasRelocationItems => RelocationItemCount > 0;
+
+    /// <summary>
+    ///     Group-level target drive selector only shows when a group has multiple relocation
+    ///     items; a single-item group already exposes its own row selector.
+    /// </summary>
+    public bool ShowGroupTargetDrive => RelocationItemCount > 1 && GroupTargetDrives.Count > 0;
+
+    /// <summary>
+    ///     Hide "Select all / Select none" when a group contains at most one selectable item.
+    /// </summary>
+    public bool ShowGroupSelectionActions =>
+        Items.Count(item => item is DiskSpaceCleanupItem or DiskSpaceRelocationItem) > 1;
 
     [ObservableProperty]
     public partial bool IsExpanded { get; set; }
@@ -80,8 +93,17 @@ public partial class DiskSpaceGroup : ObservableObject
             _suppressTargetDriveSync = false;
         }
 
+        NotifyItemsChanged();
+    }
+
+    private void NotifyItemsChanged()
+    {
+        OnPropertyChanged(nameof(ItemCount));
+        OnPropertyChanged(nameof(NavDisplayName));
+        OnPropertyChanged(nameof(RelocationItemCount));
         OnPropertyChanged(nameof(HasRelocationItems));
         OnPropertyChanged(nameof(ShowGroupTargetDrive));
+        OnPropertyChanged(nameof(ShowGroupSelectionActions));
     }
 
     partial void OnSelectedGroupTargetDriveChanged(DriveOption? value)

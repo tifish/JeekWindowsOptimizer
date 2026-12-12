@@ -564,9 +564,10 @@ UpdateIntervalDaily	Daily	每天
 UpdateIntervalWeekly	Weekly	每周
 UpdateIntervalNever	Never	从不
 DiskSpace	{0}: Drive Space	{0} 盘空间
-DiskSpaceDescription	Running low on system-drive space? Scan and safely clean system and developer caches first, then relocate large user folders, the paging file, or WSL/Docker disks to another drive.	系统盘空间告急？先扫描并安全清理系统与开发缓存，再将大体积用户文件夹、页面文件或 WSL/Docker 虚拟磁盘迁移到其他硬盘。
+DiskSpaceDescription	Running low on system-drive space? Scan and safely clean system and developer caches first, then relocate user folders, the paging file, or WSL/Docker/developer caches to another drive.	系统盘空间告急？先扫描并安全清理系统与开发缓存，再将用户文件夹、页面文件或 WSL/Docker/开发缓存迁移到其他硬盘。
 DiskSpaceCleanup	System and application cleanup	系统与应用清理
-DiskSpaceRelocation	Relocate to another drive	迁移到其他磁盘
+DiskSpaceUserFolderRelocation	Move user folders	用户文件夹迁移
+DiskSpaceSystemRelocation	Move system files	系统文件迁移
 ScanDiskSpace	Rescan	重新扫描
 CleanCheckedDiskSpaceItems	Clean checked	清理选中项
 DiskSpaceSlowHint	Takes a while	耗时较长
@@ -1038,7 +1039,7 @@ StartupServiceRunStarting	Starting	正在启动
 StartupServiceRunStopping	Stopping	正在停止
 StartupServiceRunPausing	Pausing	正在暂停
 StartupServiceRunResuming	Resuming	正在恢复
-DiskSpaceDeveloperRelocation	Move developer caches	开发缓存迁移
+DiskSpaceDeveloperRelocation	Move developer environments & caches	开发环境与缓存迁移
 DiskSpaceGroupTargetDrive	Target drive:	目标盘：
 DiskSpaceGroupTargetDriveTooltip	Applies this target drive to all visible idle items in this group.	将本组所有可见且空闲的迁移项统一切换到此目标盘。
 DeveloperRelocationEnvNotice	Close related IDEs, compilers, and terminals first. After moving, newly opened terminals and IDEs use the new location automatically; restart already-open ones to pick up the updated environment variable.	请先关闭相关 IDE、编译工具与终端。迁移完成后，新打开的终端和 IDE 会自动使用新路径；已打开的窗口需重启才能生效。

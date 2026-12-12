@@ -364,7 +364,7 @@ internal static class DiskSpaceOperationQueueProbe
 
             vm.AllDiskSpaceGroups.Clear();
             vm.AllDiskSpaceGroups.Add(new DiskSpaceGroup("DiskSpaceCleanup", [byteItem, stepItem, elapsedItem]));
-            vm.AllDiskSpaceGroups.Add(new DiskSpaceGroup("DiskSpaceRelocation", [relocItem]));
+            vm.AllDiskSpaceGroups.Add(new DiskSpaceGroup(DiskSpaceRelocationItem.UserFolderRelocationGroup, [relocItem]));
             vm.DiskSpaceGroups.Replace([.. vm.AllDiskSpaceGroups]);
             vm.DiskSpaceScannedOnce = true;
             vm.SearchText = "";

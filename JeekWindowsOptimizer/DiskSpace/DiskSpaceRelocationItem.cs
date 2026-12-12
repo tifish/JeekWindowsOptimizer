@@ -43,6 +43,9 @@ public sealed class DriveOption(string root, long freeBytes, bool? isSsd)
 public abstract partial class DiskSpaceRelocationItem : DiskSpaceItem
 {
     public const string TargetUserProfileFolder = "UserProfile";
+    public const string UserFolderRelocationGroup = "DiskSpaceUserFolderRelocation";
+    public const string SystemRelocationGroup = "DiskSpaceSystemRelocation";
+    public const string DeveloperRelocationGroup = "DiskSpaceDeveloperRelocation";
 
     /// <summary>
     ///     Maps <paramref name="sourcePath" /> onto <paramref name="driveRoot" /> preserving its
@@ -88,7 +91,7 @@ public abstract partial class DiskSpaceRelocationItem : DiskSpaceItem
     private string? _preferredDriveRoot;
     private bool _preferSsdTarget;
 
-    public override string GroupNameKey => "DiskSpaceRelocation";
+    public override string GroupNameKey => UserFolderRelocationGroup;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CurrentLocationText))]

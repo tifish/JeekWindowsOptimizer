@@ -9,7 +9,7 @@ namespace JeekWindowsOptimizer;
 /// </summary>
 public sealed class DeveloperCacheRelocationItem : DiskSpaceRelocationItem
 {
-    public const string DeveloperRelocationGroup = "DiskSpaceDeveloperRelocation";
+    public new const string DeveloperRelocationGroup = DiskSpaceRelocationItem.DeveloperRelocationGroup;
 
     private readonly DeveloperCacheRelocationStorage _storage;
     private string _defaultLocation;

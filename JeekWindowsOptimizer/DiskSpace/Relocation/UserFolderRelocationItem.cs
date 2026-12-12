@@ -23,6 +23,7 @@ public class UserFolderRelocationItem(
 
     public Guid FolderId { get; } = folderId;
 
+    public override string GroupNameKey => UserFolderRelocationGroup;
     public override string NameKey => nameKey;
     public override string DescriptionKey => descriptionKey;
 

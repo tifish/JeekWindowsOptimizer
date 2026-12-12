@@ -5,6 +5,7 @@ namespace JeekWindowsOptimizer;
 public sealed class DockerRelocationItem : DiskSpaceRelocationItem
 {
     private string? _anchor;
+    public override string GroupNameKey => DeveloperRelocationGroup;
     public override string NameKey => "DockerMigrationName";
     public override string DescriptionKey => "DockerMigrationDescription";
     public override string MoveNotice => Localizer.Get(DescriptionKey);

@@ -95,11 +95,7 @@ public static class DiskSpaceItemManager
             new AiToolVersionCleanupItem("AntigravityCli"),
             new AiToolVersionCleanupItem("T3Code"),
 
-            new PagingFileRelocationItem(),
-            .. WslStorage.Discover()
-                .Where(d => !d.Name.Equals("docker-desktop", StringComparison.OrdinalIgnoreCase))
-                .Select(d => new WslRelocationItem(d)),
-            new DockerRelocationItem(),
+            // User folder relocation (Shell Known Folders).
             new UserFolderRelocationItem(
                 KnownFolders.Desktop,
                 "Desktop",
@@ -137,7 +133,16 @@ public static class DiskSpaceItemManager
                 "VideosRelocationDescription"
             ),
 
-            // Dynamically discovered developer caches suitable for native relocation to <Drive>:\UserProfile\<RelativePath>.
+            // System file relocation.
+            new PagingFileRelocationItem(),
+
+            // Developer environment & cache relocation (dynamically discovered).
+            .. WslStorage.Discover()
+                .Where(d => !d.Name.Equals("docker-desktop", StringComparison.OrdinalIgnoreCase))
+                .Select(d => new WslRelocationItem(d)),
+            .. DockerDiskStorage.Discover() is not null
+                ? [new DockerRelocationItem()]
+                : Array.Empty<DiskSpaceItem>(),
             .. DeveloperCacheRelocationStorage.Discover(),
         ];
     }

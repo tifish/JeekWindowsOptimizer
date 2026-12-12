@@ -367,7 +367,7 @@ public partial class MainViewModel
         RefreshDisplayedDiskSpaceGroups();
     }
 
-    private void AddDiskSpaceItem(DiskSpaceItem item)
+    private void AddDiskSpaceItem(DiskSpaceItem item, bool insertBeforeDeveloperCaches = false)
     {
         if (item is DiskSpaceCleanupItem cleanupItem
             && AppSettingsStore.Roaming.DiskSpaceCleanupSelections?.TryGetValue(item.NameKey, out var saved) == true)
@@ -378,6 +378,13 @@ public partial class MainViewModel
             group = new DiskSpaceGroup(item.GroupNameKey, [item]);
             group.SetTargetDriveSelectedHandler(OnDiskSpaceGroupTargetDriveSelected);
             AllDiskSpaceGroups.Add(group);
+        }
+        else if (insertBeforeDeveloperCaches)
+        {
+            var insertIndex = 0;
+            while (insertIndex < group.Items.Count && group.Items[insertIndex] is not DeveloperCacheRelocationItem)
+                insertIndex++;
+            group.Items.Insert(insertIndex, item);
         }
         else
             group.Items.Add(item);
@@ -447,11 +454,23 @@ public partial class MainViewModel
                 .Select(d => new WslRelocationItem(d)).ToList();
             var keys = discovered.Select(item => item.NameKey).ToHashSet(StringComparer.Ordinal);
             foreach (var group in AllDiskSpaceGroups)
-                foreach (var stale in group.Items.OfType<WslRelocationItem>().Where(item => !keys.Contains(item.NameKey)).ToList())
+                foreach (var stale in group.Items.OfType<WslRelocationItem>().Where(item => !item.IsBusy && !keys.Contains(item.NameKey)).ToList())
                     group.Items.Remove(stale);
             foreach (var item in discovered)
                 if (!DiskSpaceItems.Any(existing => existing.NameKey == item.NameKey))
-                    AddDiskSpaceItem(item);
+                    AddDiskSpaceItem(item, insertBeforeDeveloperCaches: true);
+
+            var hasDockerDisk = await Task.Run(() => DockerDiskStorage.Discover() is not null);
+            var existingDocker = DiskSpaceItems.OfType<DockerRelocationItem>().FirstOrDefault();
+            if (hasDockerDisk && existingDocker is null)
+                AddDiskSpaceItem(new DockerRelocationItem(), insertBeforeDeveloperCaches: true);
+            else if (!hasDockerDisk && existingDocker is { IsBusy: false })
+            {
+                foreach (var group in AllDiskSpaceGroups)
+                    group.Items.Remove(existingDocker);
+            }
+
+            AllDiskSpaceGroups.RemoveAll(group => group.Items.Count == 0);
             RefreshDisplayedDiskSpaceGroups();
 
             var drives = await Task.Run(DiskSpaceItemManager.GetTargetDrives);
@@ -1169,8 +1188,8 @@ public partial class MainViewModel
         OnPropertyChanged(nameof(IsNoSearchResultsVisible));
     }
 
-    private static bool PreferSsdForGroup(string groupNameKey) =>
-        groupNameKey == DeveloperCacheRelocationItem.DeveloperRelocationGroup;
+    // All relocation groups prefer the largest free SSD when no per-group drive is saved yet.
+    private static bool PreferSsdForGroup(string groupNameKey) => true;
 
     private void OnDiskSpaceGroupTargetDriveSelected(DiskSpaceGroup sourceGroup, DriveOption drive)
     {
