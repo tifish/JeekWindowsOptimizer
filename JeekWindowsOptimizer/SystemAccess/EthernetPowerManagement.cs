@@ -60,7 +60,22 @@ public static class EthernetPowerManagement
         string classKeyPath = DefaultNetworkAdapterClassPath
     )
     {
-        return GetPhysicalWiredAdapterStatuses(hive, classKeyPath).Count > 0;
+        using var baseKey = RegistryKey.OpenBaseKey(hive, RegistryView.Registry64);
+        using var classKey = baseKey.OpenSubKey(classKeyPath, writable: false);
+        if (classKey is null)
+            return false;
+
+        foreach (var subKeyName in classKey.GetSubKeyNames())
+        {
+            if (!IsAdapterIndexName(subKeyName))
+                continue;
+
+            using var adapterKey = classKey.OpenSubKey(subKeyName, writable: false);
+            if (adapterKey is not null && IsPhysicalWiredEthernet(adapterKey))
+                return true;
+        }
+
+        return false;
     }
 
     public static bool AreAllOptimized(
@@ -122,7 +137,7 @@ public static class EthernetPowerManagement
     )
     {
         using var baseKey = RegistryKey.OpenBaseKey(hive, RegistryView.Registry64);
-        using var classKey = baseKey.OpenSubKey(classKeyPath, writable: true);
+        using var classKey = baseKey.OpenSubKey(classKeyPath, writable: false);
         if (classKey is null)
             return false;
 
@@ -133,8 +148,14 @@ public static class EthernetPowerManagement
             if (!IsAdapterIndexName(subKeyName))
                 continue;
 
+            using (var probeKey = classKey.OpenSubKey(subKeyName, writable: false))
+            {
+                if (probeKey is null || !IsPhysicalWiredEthernet(probeKey))
+                    continue;
+            }
+
             using var adapterKey = classKey.OpenSubKey(subKeyName, writable: true);
-            if (adapterKey is null || !IsPhysicalWiredEthernet(adapterKey))
+            if (adapterKey is null)
                 continue;
 
             touchedAny = true;

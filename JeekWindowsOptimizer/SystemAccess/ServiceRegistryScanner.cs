@@ -14,7 +14,7 @@ namespace JeekWindowsOptimizer;
 ///     several hundred of these, a <c>Win32_Service</c> query costs far more per row, and it omits
 ///     drivers and user-service templates entirely.
 /// </summary>
-public static partial class ServiceRegistryScanner
+public static class ServiceRegistryScanner
 {
     private static readonly ILogger Log = LogManager.CreateLogger(nameof(ServiceRegistryScanner));
 
@@ -163,21 +163,25 @@ public static partial class ServiceRegistryScanner
         return entries;
     }
 
+    internal static bool IsUserServiceTemplate(string serviceName)
+    {
+        try
+        {
+            using var key = Registry.LocalMachine.OpenSubKey($@"{ServicesPath}\{serviceName}");
+            return key?.GetValue("Type") is int type && type is UserOwnProcess or UserShareProcess;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
     /// <summary>
     ///     True for names like <c>CDPUserSvc_4a2b1</c> whose template <c>CDPUserSvc</c> also exists.
     /// </summary>
-    private static bool IsUserServiceInstance(string name, HashSet<string> allNames)
-    {
-        var underscore = name.LastIndexOf('_');
-        if (underscore <= 0 || underscore == name.Length - 1)
-            return false;
-
-        var suffix = name[(underscore + 1)..];
-        if (!suffix.All(char.IsAsciiHexDigit))
-            return false;
-
-        return allNames.Contains(name[..underscore]);
-    }
+    private static bool IsUserServiceInstance(string name, HashSet<string> allNames) =>
+        ServiceRuntime.TryExtractUserServiceTemplate(name, out var template)
+        && allNames.Contains(template);
 
     /// <summary>
     ///     Resolves a display name of the form <c>@%SystemRoot%\system32\foo.dll,-123</c> into real

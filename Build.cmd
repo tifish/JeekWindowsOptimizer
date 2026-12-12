@@ -6,7 +6,10 @@ rem Release Native AOT publish into publish\. Strips PDBs/LIBs and copies Data/T
 rd /s /q "publish" 2>nul
 
 dotnet publish JeekWindowsOptimizer\JeekWindowsOptimizer.csproj -c Release -r win-x64 -o publish
-if errorlevel 1 pause
+if errorlevel 1 (
+    pause
+    exit /b 1
+)
 
 dotnet publish tools\JeekWindowsOptimizerMcp\JeekWindowsOptimizerMcp.csproj -c Release -r win-x64 -p:PublishAot=true -o publish
 if errorlevel 1 echo Warning: MCP adapter publish failed

@@ -42,9 +42,9 @@ public sealed record ServiceStopResult(
 /// <summary>
 ///     Stops and starts services through the Service Control Manager and waits for the result.
 ///     <para>
-///         <see cref="WindowsService" /> goes through WMI, whose StopService returns as soon as the
-///         request is queued. That cannot tell "stopped" from "still stopping" or "refused", and a
-///         decision that claims to have taken effect has to know which.
+///         <see cref="WindowsService" /> queues SCM stop requests without waiting for completion or
+///         checking running dependents, whereas <see cref="ServiceRuntime" /> inspects dependents
+///         and waits for the target state so callers know whether a decision took effect.
 ///     </para>
 /// </summary>
 public static class ServiceRuntime
@@ -259,16 +259,19 @@ public static class ServiceRuntime
             _ => 1,
         };
 
-    private static bool TryExtractUserServiceTemplate(string name, out string template)
+    internal static bool TryExtractUserServiceTemplate(string name, out string template)
     {
         template = "";
         var underscore = name.LastIndexOf('_');
         if (underscore <= 0 || underscore == name.Length - 1)
             return false;
 
-        var suffix = name[(underscore + 1)..];
-        if (!suffix.All(char.IsAsciiHexDigit))
-            return false;
+        var suffix = name.AsSpan(underscore + 1);
+        for (var i = 0; i < suffix.Length; i++)
+        {
+            if (!char.IsAsciiHexDigit(suffix[i]))
+                return false;
+        }
 
         template = name[..underscore];
         return true;
@@ -282,7 +285,6 @@ public static class ServiceRuntime
     public static List<string> FindUserServiceInstances(string templateName)
     {
         var instances = new List<string>();
-        var prefix = templateName + "_";
 
         try
         {
@@ -292,11 +294,10 @@ public static class ServiceRuntime
 
             foreach (var name in services.GetSubKeyNames())
             {
-                if (!name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
-                    continue;
-
-                var suffix = name[prefix.Length..];
-                if (suffix.Length > 0 && suffix.All(char.IsAsciiHexDigit))
+                if (
+                    TryExtractUserServiceTemplate(name, out var template)
+                    && string.Equals(template, templateName, StringComparison.OrdinalIgnoreCase)
+                )
                     instances.Add(name);
             }
         }
@@ -310,20 +311,29 @@ public static class ServiceRuntime
 
     private static List<string> RunningDependentsOf(ServiceController controller)
     {
+        ServiceController[]? dependents = null;
         try
         {
-            return
-            [
-                .. controller
-                    .DependentServices.Where(dependent =>
-                        dependent.Status != ServiceControllerStatus.Stopped
-                    )
-                    .Select(dependent => dependent.ServiceName),
-            ];
+            dependents = controller.DependentServices;
+            var running = new List<string>();
+            foreach (var dependent in dependents)
+            {
+                if (dependent.Status != ServiceControllerStatus.Stopped)
+                    running.Add(dependent.ServiceName);
+            }
+            return running;
         }
         catch
         {
             return [];
+        }
+        finally
+        {
+            if (dependents is not null)
+            {
+                foreach (var dependent in dependents)
+                    dependent.Dispose();
+            }
         }
     }
 

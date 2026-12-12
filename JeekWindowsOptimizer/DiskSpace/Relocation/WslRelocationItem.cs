@@ -55,12 +55,16 @@ public sealed class WslRelocationItem : DiskSpaceRelocationItem
 
     private async Task ValidateAsync(string target, CancellationToken ct)
     {
-        var data = Read();
-        if (data.Version != 2) throw new IOException(Localizer.Get("WslMigrationVersionRequired"));
-        if (!data.Location.Equals(CurrentLocation, StringComparison.OrdinalIgnoreCase))
-            throw new IOException(Localizer.Get("DiskSpaceQueuedSourceChanged"));
-        WslStorage.ValidateTarget(data.Location, target, new FileInfo(Path.Combine(data.Location, data.DiskName)).Length);
-        if (_docker) WslStorage.RequireDockerStopped();
+        var currentLocation = CurrentLocation;
+        await Task.Run(() =>
+        {
+            var data = Read();
+            if (data.Version != 2) throw new IOException(Localizer.Get("WslMigrationVersionRequired"));
+            if (!data.Location.Equals(currentLocation, StringComparison.OrdinalIgnoreCase))
+                throw new IOException(Localizer.Get("DiskSpaceQueuedSourceChanged"));
+            WslStorage.ValidateTarget(data.Location, target, new FileInfo(Path.Combine(data.Location, data.DiskName)).Length);
+            if (_docker) WslStorage.RequireDockerStopped();
+        }, ct);
         await _requireSupport(ct);
     }
 
@@ -68,22 +72,30 @@ public sealed class WslRelocationItem : DiskSpaceRelocationItem
     {
         var target = GetTargetPath(drive);
         await ValidateAsync(target, cancellationToken);
-        var before = Read();
+        var before = await Task.Run(Read, cancellationToken);
         ReportProgress(Localizer.Get("WslMigrationMoving"));
         cancellationToken.ThrowIfCancellationRequested();
         var stop = await _run(["--terminate", before.Name], CancellationToken.None);
         if (stop.ExitCode != 0) return (false, stop.Output);
-        var stoppedSize = new FileInfo(Path.Combine(before.Location, before.DiskName)).Length;
-        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+        var stoppedSize = await Task.Run(() =>
+        {
+            var size = new FileInfo(Path.Combine(before.Location, before.DiskName)).Length;
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            return size;
+        }, CancellationToken.None);
         var moveTask = _run(["--manage", before.Name, "--move", target], CancellationToken.None);
         await PollMoveProgressUntilDoneAsync(moveTask, target, before.DiskName, stoppedSize);
         var move = await moveTask;
-        var after = Read();
+        var after = await Task.Run(Read, CancellationToken.None);
         CurrentLocation = after.Location;
+        IsOnSystemDrive = DiskSpaceItemManager.IsOnSystemDrive(CurrentLocation);
         if (move.ExitCode != 0) return (false, move.Output);
-        if (!after.Location.Equals(WslStorage.Normalize(target), StringComparison.OrdinalIgnoreCase)
-            || !File.Exists(Path.Combine(target, after.DiskName))
-            || new FileInfo(Path.Combine(target, after.DiskName)).Length != stoppedSize)
+        var verified = await Task.Run(() =>
+            after.Location.Equals(WslStorage.Normalize(target), StringComparison.OrdinalIgnoreCase)
+            && File.Exists(Path.Combine(target, after.DiskName))
+            && new FileInfo(Path.Combine(target, after.DiskName)).Length == stoppedSize,
+            CancellationToken.None);
+        if (!verified)
             return (false, Localizer.Get("VirtualDiskMigrationVerificationFailed"));
         // Do not start the distribution: init/systemd may start the user's services and containers.
         return (true, null);
@@ -104,7 +116,7 @@ public sealed class WslRelocationItem : DiskSpaceRelocationItem
             if (moveTask.IsCompleted)
                 break;
 
-            var copied = TryMeasureTargetBytes(target, diskName);
+            var copied = await Task.Run(() => TryMeasureTargetBytes(target, diskName), CancellationToken.None);
             if (copied <= 0)
                 continue;
 

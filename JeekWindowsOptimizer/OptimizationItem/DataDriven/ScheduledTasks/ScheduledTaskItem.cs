@@ -39,7 +39,7 @@ public class ScheduledTaskItem : OptimizationItem
 
     public override async Task Initialize()
     {
-        await OptimizationExecutionScheduler.RunAsync(
+        IsOptimized = await OptimizationExecutionScheduler.RunAsync(
             OptimizationExecutionAffinity.Background,
             () =>
             {
@@ -48,21 +48,26 @@ public class ScheduledTaskItem : OptimizationItem
                 {
                     // Only missing/protected tasks: treat as already optimized so the item
                     // does not stick as permanently "not optimized".
-                    IsOptimized = _tasks.Any(t => WindowsScheduledTask.Exists(t.TaskPath));
-                    return;
+                    return _tasks.Any(t => WindowsScheduledTask.Exists(t.TaskPath));
                 }
 
+                var allDisabled = true;
                 foreach (var task in manageable)
                 {
                     // Prefer live state as restore target when the task is currently enabled.
                     if (WindowsScheduledTask.IsEnabled(task.TaskPath))
+                    {
+                        allDisabled = false;
                         task.RestoreEnabled = true;
+                    }
                     else if (!task.RestoreEnabledKnown)
+                    {
                         task.RestoreEnabled = task.DefaultEnabled;
+                    }
                     task.RestoreEnabledKnown = true;
                 }
 
-                IsOptimized = manageable.All(t => WindowsScheduledTask.IsDisabled(t.TaskPath));
+                return allDisabled;
             }
         );
     }
@@ -75,7 +80,7 @@ public class ScheduledTaskItem : OptimizationItem
             {
                 var manageable = GetManageableTasks();
                 if (manageable.Count == 0)
-                    return _tasks.Any(t => WindowsScheduledTask.Exists(t.TaskPath));
+                    return false;
 
                 var ok = true;
                 foreach (var task in manageable)
@@ -121,7 +126,7 @@ public class ScheduledTaskItem : OptimizationItem
                 // Re-evaluate after possible Unmanageable markings.
                 manageable = GetManageableTasks();
                 if (manageable.Count == 0)
-                    return ok;
+                    return false;
 
                 return ok
                     && manageable.All(t =>

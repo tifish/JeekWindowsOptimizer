@@ -14,15 +14,21 @@ namespace JeekWindowsOptimizer;
 /// </summary>
 public static class ComServerRegistry
 {
+    private static readonly RegistryView[] RegistryViews = [RegistryView.Registry64, RegistryView.Registry32];
+    private static readonly RegistryHive[] ComHives = [RegistryHive.CurrentUser, RegistryHive.LocalMachine];
+
     /// <summary>The in-process server DLL for a CLSID, or null when it has none.</summary>
-    public static string? ResolveInProcServer(string? clsid) => Resolve(clsid, ["InProcServer32"]);
+    public static string? ResolveInProcServer(string? clsid) => Resolve(clsid, InProcKeys);
 
     /// <summary>
     ///     The implementing file for a CLSID, in-process first and then out-of-process. Out-of-process
     ///     servers register a command line, so the executable is extracted from it.
     /// </summary>
     public static string? ResolveServer(string? clsid) =>
-        Resolve(clsid, ["InProcServer32", "LocalServer32"]) ?? ResolveServiceHost(clsid);
+        Resolve(clsid, AllServerKeys) ?? ResolveServiceHost(clsid);
+
+    private static readonly string[] InProcKeys = ["InProcServer32"];
+    private static readonly string[] AllServerKeys = ["InProcServer32", "LocalServer32"];
 
     /// <summary>
     ///     The file behind a class that a service hosts. Such classes register neither server key,
@@ -37,13 +43,30 @@ public static class ComServerRegistry
 
         try
         {
-            using var classKey = Registry.ClassesRoot.OpenSubKey($@"CLSID\{normalized}");
-            var appId = Normalize(classKey?.GetValue("AppID") as string);
+            var appId = "";
+            foreach (var view in RegistryViews)
+            {
+                using var classesRoot = RegistryKey.OpenBaseKey(RegistryHive.ClassesRoot, view);
+                using var classKey = classesRoot.OpenSubKey($@"CLSID\{normalized}");
+                appId = Normalize(classKey?.GetValue("AppID") as string);
+                if (appId.Length > 0)
+                    break;
+            }
             if (appId.Length == 0)
                 return null;
 
-            using var appKey = Registry.ClassesRoot.OpenSubKey($@"AppID\{appId}");
-            if (appKey?.GetValue("LocalService") is not string service || string.IsNullOrWhiteSpace(service))
+            string? service = null;
+            foreach (var view in RegistryViews)
+            {
+                using var classesRoot = RegistryKey.OpenBaseKey(RegistryHive.ClassesRoot, view);
+                using var appKey = classesRoot.OpenSubKey($@"AppID\{appId}");
+                if (appKey?.GetValue("LocalService") is string value && !string.IsNullOrWhiteSpace(value))
+                {
+                    service = value;
+                    break;
+                }
+            }
+            if (service is null)
                 return null;
 
             using var serviceKey = Registry.LocalMachine.OpenSubKey(
@@ -75,33 +98,36 @@ public static class ComServerRegistry
 
         // 64-bit Explorer only loads 64-bit servers, but the 32-bit view still matters for the file
         // dialogs of 32-bit apps and for WOW64 task handlers, so both views are consulted.
-        foreach (var view in new[] { RegistryView.Registry64, RegistryView.Registry32 })
-        foreach (var hive in new[] { RegistryHive.LocalMachine, RegistryHive.CurrentUser })
-        foreach (var serverKey in serverKeys)
+        // HKCU precedes HKLM to match Windows HKCR COM resolution order.
+        foreach (var view in RegistryViews)
+        foreach (var hive in ComHives)
         {
             try
             {
                 using var baseKey = RegistryKey.OpenBaseKey(hive, view);
-                using var key = baseKey.OpenSubKey(
-                    $@"Software\Classes\CLSID\{normalized}\{serverKey}"
-                );
-                if (
-                    key?.GetValue("", null, RegistryValueOptions.DoNotExpandEnvironmentNames)
-                    is not string value
-                    || string.IsNullOrWhiteSpace(value)
-                )
-                    continue;
+                foreach (var serverKey in serverKeys)
+                {
+                    using var key = baseKey.OpenSubKey(
+                        $@"Software\Classes\CLSID\{normalized}\{serverKey}"
+                    );
+                    if (
+                        key?.GetValue("", null, RegistryValueOptions.DoNotExpandEnvironmentNames)
+                        is not string value
+                        || string.IsNullOrWhiteSpace(value)
+                    )
+                        continue;
 
-                var expanded = Environment.ExpandEnvironmentVariables(value.Trim());
+                    var expanded = Environment.ExpandEnvironmentVariables(value.Trim());
 
-                // LocalServer32 holds a command line such as "C:\...\thing.exe" -Embedding.
-                return serverKey == "LocalServer32"
-                    ? StartupIdentity.ExtractImagePath(expanded)
-                    : expanded.Trim('"');
+                    // LocalServer32 holds a command line such as "C:\...\thing.exe" -Embedding.
+                    return serverKey == "LocalServer32"
+                        ? StartupIdentity.ExtractImagePath(expanded)
+                        : expanded.Trim('"');
+                }
             }
             catch
             {
-                // Try the next view, hive or server kind.
+                // Try the next view or hive.
             }
         }
 
@@ -117,8 +143,15 @@ public static class ComServerRegistry
 
         try
         {
-            using var key = Registry.ClassesRoot.OpenSubKey($@"CLSID\{normalized}");
-            return ServiceRegistryScanner.ResolveIndirectString(key?.GetValue("") as string);
+            foreach (var view in RegistryViews)
+            {
+                using var classesRoot = RegistryKey.OpenBaseKey(RegistryHive.ClassesRoot, view);
+                using var key = classesRoot.OpenSubKey($@"CLSID\{normalized}");
+                var resolved = ServiceRegistryScanner.ResolveIndirectString(key?.GetValue("") as string);
+                if (!string.IsNullOrWhiteSpace(resolved))
+                    return resolved;
+            }
+            return null;
         }
         catch
         {
@@ -129,15 +162,9 @@ public static class ComServerRegistry
     /// <summary>Canonical braced upper-case form, which is what the registry and block lists use.</summary>
     public static string Normalize(string? clsid)
     {
-        var trimmed = clsid?.Trim() ?? "";
-        if (trimmed.Length == 0)
+        var trimmed = clsid.AsSpan().Trim();
+        if (trimmed.IsEmpty)
             return "";
-
-        // Some registrations omit the braces; Explorer's Blocked list requires them.
-        if (!trimmed.StartsWith('{'))
-            trimmed = "{" + trimmed;
-        if (!trimmed.EndsWith('}'))
-            trimmed += "}";
 
         return Guid.TryParse(trimmed, out var guid) ? guid.ToString("B").ToUpperInvariant() : "";
     }

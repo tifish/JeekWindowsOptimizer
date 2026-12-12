@@ -30,13 +30,9 @@ public partial class StartupGroup : ObservableObject
 
     public int PendingCount => Items.Count(item => item.IsPending);
 
-    public string NavDisplayName =>
-        PendingCount > 0 ? $"{Name} ({Items.Count}, {PendingCount}!)" : $"{Name} ({Items.Count})";
-
     public void NotifyLanguageChanged()
     {
         OnPropertyChanged(nameof(Name));
-        OnPropertyChanged(nameof(NavDisplayName));
         foreach (var item in Items)
             item.NotifyLanguageChanged();
     }
@@ -45,6 +41,5 @@ public partial class StartupGroup : ObservableObject
     {
         OnPropertyChanged(nameof(ItemCount));
         OnPropertyChanged(nameof(PendingCount));
-        OnPropertyChanged(nameof(NavDisplayName));
     }
 }

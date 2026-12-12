@@ -149,7 +149,10 @@ public static class KnownFolderManualMove
         // without KF_REDIRECT_COPY_CONTENTS can clear the target folder's ReadOnly flag needed for desktop.ini.
         CopyFolderAttributes(target, rootAttributes);
         foreach (var dir in tree.Directories)
-            CopyFolderAttributes(FastFileOperations.StripExtendedPrefix(dir.TargetExt), (FileAttributes)dir.Attributes);
+        {
+            if (((FileAttributes)dir.Attributes & FolderAttributes) != 0)
+                CopyFolderAttributes(FastFileOperations.StripExtendedPrefix(dir.TargetExt), (FileAttributes)dir.Attributes);
+        }
 
         KnownFolders.FollowLocalTwin(folderId, source, target);
 

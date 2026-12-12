@@ -19,9 +19,13 @@ public class WindowsActivatorItem : OptimizationItem
         && File.Exists(Path.Join(ActivatorDirectory, "Activator.rar"))
         && File.Exists(Path.Join(ActivatorDirectory, "UnRAR.exe"));
 
-    public override async Task Initialize()
+    public WindowsActivatorItem()
     {
         ShouldTurnOffOnAccessProtection = true;
+    }
+
+    public override async Task Initialize()
+    {
         IsOptimized = await OptimizationExecutionScheduler.RunAsync(
             OptimizationExecutionAffinity.Background,
             IsWindowsActivated

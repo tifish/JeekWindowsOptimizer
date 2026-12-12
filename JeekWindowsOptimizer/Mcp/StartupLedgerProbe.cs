@@ -1,6 +1,5 @@
 using System.Text;
 using System.Text.Json;
-using System.Text.Json.Serialization;
 using JeekWindowsOptimizer.Startup;
 using Microsoft.Win32;
 
@@ -16,7 +15,7 @@ namespace JeekWindowsOptimizer.Mcp;
 ///         file is never touched.
 ///     </para>
 /// </summary>
-public static class StartupLedgerProbe
+internal static class StartupLedgerProbe
 {
     /// <summary>Records one check. A delegate type, not Action, so the detail argument can default.</summary>
     private delegate void CheckFn(string name, bool passed, string detail = "");

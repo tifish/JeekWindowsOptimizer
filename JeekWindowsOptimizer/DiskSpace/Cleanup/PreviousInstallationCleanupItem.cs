@@ -171,6 +171,9 @@ public class PreviousInstallationCleanupItem : DiskSpaceCleanupItem
 
     protected override string BuildStatusText()
     {
+        if (QueuePosition > 0)
+            return base.BuildStatusText();
+
         if (State == DiskSpaceItemState.Scanned && ReclaimableBytes > 0)
         {
             return IsRollbackAvailable
@@ -199,7 +202,7 @@ public class PreviousInstallationCleanupItem : DiskSpaceCleanupItem
                     continue;
                 if (!Directory.Exists(path) || !FileSystemCleaner.IsPlainDirectoryPath(path))
                     continue;
-                var (pathFreed, _) = PreCleanDirectoryContents(new DirectoryInfo(path), isRoot: true, cancellationToken);
+                var (pathFreed, _) = PreCleanDirectoryContents(new DirectoryInfo(path), cancellationToken);
                 preFreed += (ulong)Math.Max(0, pathFreed);
             }
         }
@@ -221,7 +224,6 @@ public class PreviousInstallationCleanupItem : DiskSpaceCleanupItem
     /// </summary>
     internal static (long FreedBytes, bool AllChildrenRemoved) PreCleanDirectoryContents(
         DirectoryInfo directory,
-        bool isRoot,
         CancellationToken cancellationToken
     )
     {

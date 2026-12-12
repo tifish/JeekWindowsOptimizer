@@ -91,7 +91,7 @@
 
 - `StartupRegistryScanner`：HKLM/HKCU 的 Run 和 RunOnce，含 32 位视图；策略驱动的 `Policies\Explorer\Run` 只读显示。同时读写 `StartupApproved` 开关。**Run 和 RunOnce 是两个分组**：RunOnce 的值被 Windows 执行时就删掉，是安装或更新的一次性残留，不是每天开机都跑的东西，混在一起会让一条永久白名单决策看起来对一个自删除的条目也有意义。RunOnce 也没有对应的 `StartupApproved` 开关，所以只读。
 - `StartupFolderScanner`：两个启动文件夹，路径从 `User Shell Folders` 解析而不是假设默认值（被重定向的启动文件夹本身就值得看见）。快捷方式解析到目标程序。
-- `ScheduledTaskScanner`：遍历任务树，只收登录/开机/注册/会话状态触发的任务。`GetTasks(1)` 包含隐藏任务——持久化手法常设隐藏标志。注意 `Item` 是带参属性不是方法，必须用 `GetComIndexed`。
+- `ScheduledTaskScanner`：通过 `WindowsScheduledTask` 的 AOT 安全源生成 COM 接口遍历任务树，只收登录/开机/注册/会话状态触发的任务。`GetTasks(1)` 包含隐藏任务——持久化手法常设隐藏标志。
   - **COM 处理器动作必须解析**。Windows 自己的任务大多跑 COM 处理器而不是可执行文件，取不到镜像路径就无法归属到发布者，于是全部落成"未签名"、躲过 Windows 隐藏、堆满列表。经 `ComServerRegistry` 把 ClassId 解析到服务器 DLL 后，本机可见的计划任务从 46 条降到 12 条，剩下的基本都是真正的第三方项。
   - 动作的 `Path` 不能直接当镜像路径用：要整条命令走 `StartupIdentity.ExtractImagePath`，否则经 cmd 启动的任务会被记成 cmd，所有这类任务共用一个身份。相对路径再用任务自己的 `WorkingDirectory` 补全。
 - `ServiceRegistryScanner`：直接读 `HKLM\SYSTEM\CurrentControlSet\Services`。不用 WMI：一台机器有几百条，`Win32_Service` 每行成本高得多，而且完全查不到驱动和用户服务模板。按 `Type` 区分服务和驱动，跳过有模板的每用户服务实例（它们随会话生死，会让账本无休止地增长）。很多驱动（包括 Windows 自带的 Beep、exfat、fastfat）注册表里**没有 `ImagePath`**，加载器按约定用 `System32\drivers\<服务名>.sys`；扫描器必须补上这个默认路径，否则既无法在资源管理器中定位，也无法验签，Windows 驱动会被当成"未签名"显示。显示的命令行仍保留注册表原值。没有实际文件的行，定位按钮置灰。
@@ -182,7 +182,7 @@ IE 本体在 Windows 11 已经移除，但这些加载项仍然会被 Edge 的 I
 
 ## 调试
 
-Debug MCP：`startup_items`、`startup_scan`、`startup_decide`、`startup_enforce`、`startup_baseline`、`startup_ledger`，以及只跑合成数据和临时目录的 `startup_ledger_probe`（场景：merge | shards | epoch | conflict | poison | identity | addon | all）。probe 不读取任何真实启动项，也不碰真实决策文件。
+Debug MCP：`startup_items`、`startup_scan`、`startup_decide`、`startup_delete`、`startup_run_once_and_delete`、`startup_enforce`、`startup_baseline`、`startup_ledger`，以及隔离验证探针 `startup_ledger_probe`（场景：merge | shards | epoch | conflict | poison | identity | addon | all）、`startup_details_probe`、`startup_delete_probe`、`startup_auto_apply_probe` 和真实服务回归 `startup_service_probe`。隔离探针不读取或改动真实用户启动项与决策文件。
 
 ## 尚未覆盖
 

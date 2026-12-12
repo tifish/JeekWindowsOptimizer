@@ -245,7 +245,9 @@ public static class PowerPlanSettings
             )
                 ? def
                 : null;
-            var revert = ResolveRevertValue(scheme, spec);
+            var revert = defaultValue is { } d && d != spec.OptimizedValue
+                ? d
+                : spec.FallbackDefaultValue;
             list.Add(
                 new PowerPlanSettingReadout(
                     spec.Name,

@@ -552,6 +552,20 @@ public static class ShellExtensionScanner
                     key.SetValue(clsid, "", RegistryValueKind.String);
             }
 
+            if (enabled)
+            {
+                // ReadBlockedClsids treats either HKLM or HKCU as blocked, so re-enabling must clear HKCU too.
+                using var userKey = Registry.CurrentUser.OpenSubKey(
+                    @"Software\Microsoft\Windows\CurrentVersion\Shell Extensions\Blocked",
+                    writable: true
+                );
+                if (userKey is not null)
+                {
+                    foreach (var clsid in clsids)
+                        userKey.DeleteValue(clsid, throwOnMissingValue: false);
+                }
+            }
+
             return true;
         }
         catch (Exception ex)

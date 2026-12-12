@@ -74,12 +74,6 @@ public static class PagingFile
         return new State(true, [], []);
     }
 
-    public static bool IsAutomaticallyManaged() => GetState().AutomaticallyManaged;
-
-    public static IReadOnlyList<Setting> GetSettings() => GetState().Settings;
-
-    public static IReadOnlyList<Usage> GetUsage() => GetState().Usages;
-
     public static void RestoreAutomatic()
     {
         const string script =

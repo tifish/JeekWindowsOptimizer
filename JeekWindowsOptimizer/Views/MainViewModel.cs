@@ -64,8 +64,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
         RefreshStorageModeMenuCheckState();
         _isLoadingAutoUpdateSetting = true;
         IsAutoUpdateEnabled = AppSettingsStore.Roaming.AutoUpdate;
-        _isLoadingAutoUpdateSetting = false;
         ShowOnlyNotOptimized = AppSettingsStore.Roaming.ShowOnlyNotOptimized;
+        _isLoadingAutoUpdateSetting = false;
         LoadStartupSettings();
     }
 
@@ -79,9 +79,14 @@ public partial class MainViewModel : ObservableObject, IDisposable
             RefreshStorageModeMenuCheckState();
             _isLoadingAutoUpdateSetting = true;
             IsAutoUpdateEnabled = AppSettingsStore.Roaming.AutoUpdate;
-            _isLoadingAutoUpdateSetting = false;
             ShowOnlyNotOptimized = AppSettingsStore.Roaming.ShowOnlyNotOptimized;
+            _isLoadingAutoUpdateSetting = false;
             LoadStartupSettings();
+            if (_startupScannedOnce)
+            {
+                RefreshDisplayedStartupGroups();
+                UpdateStartupSummary();
+            }
         });
     }
 
@@ -204,6 +209,36 @@ public partial class MainViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(OptimizingTabLabel));
         OnPropertyChanged(nameof(AntivirusTabLabel));
         OnPropertyChanged(nameof(PersonalTabLabel));
+
+        foreach (var group in GetAllOptimizationGroups())
+        {
+            group.NotifyLanguageChanged();
+
+            foreach (var item in group.Items)
+                item.NotifyLanguageChanged();
+        }
+
+        foreach (var group in AllToolGroups)
+        {
+            group.NotifyLanguageChanged();
+
+            foreach (var item in group.Items)
+                item.NotifyLanguageChanged();
+        }
+
+        NotifyDiskSpaceLanguageChanged();
+        NotifyStartupLanguageChanged();
+
+        RefreshDisplayedGroups();
+        UpdateOptimizationTabHeaders();
+        UpdateOptimizeButtonText();
+        ToolsTabHeader = Localizer.Get("Tools");
+        OnPropertyChanged(nameof(NoResultsMessage));
+        OnPropertyChanged(nameof(SelectedTabDescription));
+        foreach (var nav in GroupNavItems)
+            nav.NotifyDisplayChanged();
+        foreach (var nav in ToolGroupNavItems)
+            nav.NotifyDisplayChanged();
     }
 
     private void RefreshThemeMenuCheckState()
@@ -230,7 +265,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(IsDiskSpaceTabSelected));
         OnPropertyChanged(nameof(IsStartupTabSelected));
         OnPropertyChanged(nameof(IsToolsTabSelected));
-        OnPropertyChanged(nameof(CanShowOptimizeButton));
         OnPropertyChanged(nameof(IsNoSearchResultsVisible));
         OnPropertyChanged(nameof(CanShowShowAllButton));
         OnPropertyChanged(nameof(SelectedTabDescription));
@@ -487,10 +521,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsNoSearchResultsVisible))]
-    public partial bool IsSearchVisible { get; set; } = true;
-
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsNoSearchResultsVisible))]
     [NotifyPropertyChangedFor(nameof(CanShowShowAllButton))]
     public partial bool ShowOnlyNotOptimized { get; set; }
 
@@ -531,13 +561,11 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     public bool IsOptimizationTabSelected => SelectedTabIndex < DiskSpaceTabIndex;
     public bool IsToolsTabSelected => SelectedTabIndex == ToolsTabIndex;
-    public bool CanShowOptimizeButton => !IsBusy && IsOptimizationTabSelected;
 
     public bool AreOptimizationItemControlsEnabled => !IsBusy;
 
     partial void OnIsBusyChanged(bool value)
     {
-        OnPropertyChanged(nameof(CanShowOptimizeButton));
         OnPropertyChanged(nameof(AreOptimizationItemControlsEnabled));
         OnPropertyChanged(nameof(IsNoSearchResultsVisible));
         OnPropertyChanged(nameof(IsAnyOperationActive));
@@ -556,7 +584,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     partial void OnShowOnlyNotOptimizedChanged(bool value)
     {
-        AppSettingsStore.SetShowOnlyNotOptimized(value);
+        if (!_isLoadingAutoUpdateSetting)
+            AppSettingsStore.SetShowOnlyNotOptimized(value);
         if (IsOptimizationTabSelected)
         {
             RefreshDisplayedOptimizationGroups();
@@ -567,49 +596,10 @@ public partial class MainViewModel : ObservableObject, IDisposable
     }
 
     [RelayCommand]
-    private void ToggleShowOnlyNotOptimized()
-    {
-        ShowOnlyNotOptimized = !ShowOnlyNotOptimized;
-    }
-
-    [RelayCommand]
     private async Task Loaded()
     {
         await InitializeItems();
         StartAutoUpdateLoop();
-
-        Localizer.LanguageChanged += (_, _) =>
-        {
-            foreach (var group in GetAllOptimizationGroups())
-            {
-                group.NotifyLanguageChanged();
-
-                foreach (var item in group.Items)
-                    item.NotifyLanguageChanged();
-            }
-
-            foreach (var group in AllToolGroups)
-            {
-                group.NotifyLanguageChanged();
-
-                foreach (var item in group.Items)
-                    item.NotifyLanguageChanged();
-            }
-
-            NotifyDiskSpaceLanguageChanged();
-            NotifyStartupLanguageChanged();
-
-            RefreshDisplayedGroups();
-            UpdateOptimizationTabHeaders();
-            UpdateOptimizeButtonText();
-            ToolsTabHeader = Localizer.Get("Tools");
-            OnPropertyChanged(nameof(NoResultsMessage));
-            OnPropertyChanged(nameof(SelectedTabDescription));
-            foreach (var nav in GroupNavItems)
-                nav.NotifyDisplayChanged();
-            foreach (var nav in ToolGroupNavItems)
-                nav.NotifyDisplayChanged();
-        };
     }
 
     /// <summary>Startup detection timings, for the Debug MCP.</summary>
@@ -919,7 +909,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             var newGroup = new OptimizationGroup(item.GroupNameKey, [item]);
             groups.Add(newGroup);
 
-            if (item.Category == _selectedCategory)
+            if (!_suppressOptimizationRefresh && item.Category == _selectedCategory)
                 Groups.Add(newGroup);
         }
 
@@ -941,14 +931,14 @@ public partial class MainViewModel : ObservableObject, IDisposable
             if (group.NameKey == item.GroupNameKey)
             {
                 group.Items.Add(item);
-                if (SelectedTabIndex == ToolsTabIndex)
+                if (!_suppressOptimizationRefresh && SelectedTabIndex == ToolsTabIndex)
                     RefreshDisplayedToolGroups();
                 return;
             }
         }
 
         AllToolGroups.Add(new ToolGroup(item.GroupNameKey, [item]));
-        if (SelectedTabIndex == ToolsTabIndex)
+        if (!_suppressOptimizationRefresh && SelectedTabIndex == ToolsTabIndex)
             RefreshDisplayedToolGroups();
     }
 
@@ -1092,21 +1082,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
         );
     }
 
-    /// <summary>
-    /// Tab headers count optimized/total without the "only not optimized" view filter,
-    /// so progress still reflects the full (search-filtered) category.
-    /// </summary>
-    private IEnumerable<OptimizationGroup> GetStatOptimizationGroups(
-        OptimizationItemCategory category
-    )
-    {
-        return GetFilteredOptimizationGroups(
-            category,
-            applySearch: true,
-            applyNotOptimizedFilter: false
-        );
-    }
-
     private IEnumerable<OptimizationGroup> GetFilteredOptimizationGroups(
         OptimizationItemCategory category,
         bool applySearch,
@@ -1184,36 +1159,42 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     public void UpdateItemStat(OptimizationItemCategory category)
     {
-        var groups = GetStatOptimizationGroups(category).ToList();
+        var terms = IsSearchActive ? GetSearchTerms() : null;
+        var totalItemsCount = 0;
+        var optimizedItemCount = 0;
 
-        var totalItemsCount = groups.Sum(group => group.Items.Count);
-        var optimizedItemCount = groups.Sum(group => group.Items.Count(it => it.IsOptimized));
+        foreach (var group in GetSourceOptimizationGroups(category))
+        {
+            foreach (var item in group.Items)
+            {
+                if (terms is not null && !MatchesSearch(terms, group.Name, item.Name, item.Description))
+                    continue;
+                totalItemsCount++;
+                if (item.IsOptimized)
+                    optimizedItemCount++;
+            }
+        }
+
         var badge = totalItemsCount > 0 ? $"{optimizedItemCount}/{totalItemsCount}" : "";
 
-        // Update the tab header & compact badge
+        // Update the tab compact badge
         if (category == OptimizationItemCategory.Personal)
         {
             _personalDone = optimizedItemCount;
             _personalTotal = totalItemsCount;
             PersonalTabBadge = badge;
-            PersonalTabHeader =
-                $"{Localizer.Get("Personal")} ({optimizedItemCount}/{totalItemsCount})";
         }
         else if (category == OptimizationItemCategory.Antivirus)
         {
             _antivirusDone = optimizedItemCount;
             _antivirusTotal = totalItemsCount;
             AntivirusTabBadge = badge;
-            AntivirusTabHeader =
-                $"{Localizer.Get("Antivirus")} ({optimizedItemCount}/{totalItemsCount})";
         }
         else
         {
             _optimizingDone = optimizedItemCount;
             _optimizingTotal = totalItemsCount;
             OptimizingTabBadge = badge;
-            OptimizingTabHeader =
-                $"{Localizer.Get("Optimizing")} ({optimizedItemCount}/{totalItemsCount})";
         }
 
         if (IsOptimizationTabSelected && category == _selectedCategory)
@@ -1247,15 +1228,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
     }
 
     [ObservableProperty]
-    public partial string OptimizingTabHeader { get; set; } = Localizer.Get("Optimizing");
-
-    [ObservableProperty]
-    public partial string AntivirusTabHeader { get; set; } = Localizer.Get("Antivirus");
-
-    [ObservableProperty]
-    public partial string PersonalTabHeader { get; set; } = Localizer.Get("Personal");
-
-    [ObservableProperty]
     public partial string ToolsTabHeader { get; set; } = Localizer.Get("Tools");
 
     [ObservableProperty]
@@ -1276,6 +1248,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 );
     }
 
+    [RelayCommand]
     public async Task OptimizeCheckedItems()
     {
         OptimizationItem.InBatching = true;
@@ -1697,15 +1670,17 @@ public partial class MainViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private void SwitchToEnglish()
     {
-        Localizer.Language = "en";
         AppSettingsStore.SetLanguage("en");
+        Localizer.Language = "en";
+        RefreshLanguageMenuCheckState();
     }
 
     [RelayCommand]
     private void SwitchToChinese()
     {
-        Localizer.Language = "zh";
         AppSettingsStore.SetLanguage("zh");
+        Localizer.Language = "zh";
+        RefreshLanguageMenuCheckState();
     }
 
     [RelayCommand]
@@ -1891,29 +1866,10 @@ public partial class MainViewModel : ObservableObject, IDisposable
         SearchText = "";
     }
 
-    [RelayCommand]
-    private void ShowSearch()
-    {
-        IsSearchVisible = true;
-    }
-
-    [RelayCommand]
-    private void ToggleSearch()
-    {
-        if (IsSearchVisible)
-            ExitSearch();
-        else
-            ShowSearch();
-    }
-
-    [RelayCommand]
-    private void ExitSearch()
-    {
-        SearchText = "";
-    }
-
     public void Dispose()
     {
+        DetachStartupHandlers();
+        DetachDiskSpaceHandlers();
         OperationQueue.Dispose();
         foreach (var item in DiskSpaceItems.OfType<IDisposable>())
             item.Dispose();

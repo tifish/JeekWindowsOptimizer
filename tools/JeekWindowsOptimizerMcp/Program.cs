@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.IO.Pipes;
 using System.Runtime.Versioning;
@@ -28,24 +29,26 @@ using var stdin = new StreamReader(Console.OpenStandardInput(), AdapterText.Utf8
 await using var stdout = new StreamWriter(Console.OpenStandardOutput(), AdapterText.Utf8) { AutoFlush = true };
 
 using var connection = new PipeConnection(options);
+using var stdoutLock = new SemaphoreSlim(1, 1);
+var inFlight = new ConcurrentDictionary<long, Task>();
+var nextTaskId = 0L;
 
-while (await stdin.ReadLineAsync().ConfigureAwait(false) is { } line)
+async Task WriteResponseAsync(JsonNode response)
 {
-    if (string.IsNullOrWhiteSpace(line))
-        continue;
-
-    JsonNode? message;
+    var json = response.ToJsonString();
+    await stdoutLock.WaitAsync().ConfigureAwait(false);
     try
     {
-        message = JsonNode.Parse(line);
+        await stdout.WriteLineAsync(json).ConfigureAwait(false);
     }
-    catch (Exception ex)
+    finally
     {
-        await stdout.WriteLineAsync(
-            AdapterText.RpcError(null, -32700, $"Parse error: {ex.Message}").ToJsonString()).ConfigureAwait(false);
-        continue;
+        stdoutLock.Release();
     }
+}
 
+async Task ProcessMessageAsync(JsonNode? message)
+{
     JsonNode? response;
     if (message is JsonArray { Count: > 0 } batch)
     {
@@ -59,8 +62,47 @@ while (await stdin.ReadLineAsync().ConfigureAwait(false) is { } line)
         response = await HandleAsync(message).ConfigureAwait(false);
 
     if (response is not null)
-        await stdout.WriteLineAsync(response.ToJsonString()).ConfigureAwait(false);
+        await WriteResponseAsync(response).ConfigureAwait(false);
 }
+
+while (await stdin.ReadLineAsync().ConfigureAwait(false) is { } line)
+{
+    if (string.IsNullOrWhiteSpace(line))
+        continue;
+
+    JsonNode? message;
+    try
+    {
+        message = JsonNode.Parse(line);
+    }
+    catch (Exception ex)
+    {
+        await WriteResponseAsync(
+            AdapterText.RpcError(null, -32700, $"Parse error: {ex.Message}")).ConfigureAwait(false);
+        continue;
+    }
+
+    // Complete handshake synchronously so subsequent pipelined messages see the initialized state;
+    // dispatch other requests/notifications concurrently so notifications/cancelled is never blocked
+    // behind a long-running tool call.
+    if (message is JsonObject obj && obj["method"]?.GetValue<string>() == "initialize")
+    {
+        await ProcessMessageAsync(message).ConfigureAwait(false);
+        continue;
+    }
+
+    var taskId = Interlocked.Increment(ref nextTaskId);
+    var task = Task.Run(() => ProcessMessageAsync(message));
+    inFlight[taskId] = task;
+    _ = task.ContinueWith(
+        _ => inFlight.TryRemove(taskId, out var _),
+        CancellationToken.None,
+        TaskContinuationOptions.ExecuteSynchronously,
+        TaskScheduler.Default);
+}
+
+if (!inFlight.IsEmpty)
+    await Task.WhenAll(inFlight.Values).ConfigureAwait(false);
 
 async Task<JsonNode?> HandleAsync(JsonNode? message)
 {
@@ -77,29 +119,31 @@ async Task<JsonNode?> HandleAsync(JsonNode? message)
 
     try
     {
-        var response = await connection
-            .SendAsync(message, id is not null, mayLaunch)
+        return await connection
+            .SendAsync(envelope, method, id is not null, mayLaunch)
             .ConfigureAwait(false);
-        return response is null ? null : JsonNode.Parse(response);
     }
     catch (Exception ex)
     {
-        return id is null ? null : OfflineResponse(method, id, ex.Message);
+        var requestedVersion = method == "initialize"
+            ? envelope["params"]?["protocolVersion"]?.GetValue<string>()
+            : null;
+        return id is null ? null : OfflineResponse(method, id, ex.Message, requestedVersion);
     }
 }
 
 // The app is unreachable. Keep the session usable instead of failing the handshake: the
 // client stays connected, and only real tool calls report why nothing happened.
-JsonNode OfflineResponse(string? method, JsonNode? id, string reason) => method switch
+JsonNode OfflineResponse(string? method, JsonNode? id, string reason, string? requestedVersion) => method switch
 {
     "initialize" => AdapterText.RpcResult(id, new JsonObject
     {
-        ["protocolVersion"] = "2025-06-18",
+        ["protocolVersion"] = AdapterText.NegotiateProtocolVersion(requestedVersion),
         ["capabilities"] = new JsonObject { ["tools"] = new JsonObject() },
         ["serverInfo"] = new JsonObject
         {
             ["name"] = options.ServerName,
-            ["title"] = "JeekWindowsOptimizer",
+            ["title"] = "JeekWindowsOptimizer MCP Server",
             ["version"] = "1",
         },
     }),
@@ -123,6 +167,17 @@ internal static class AdapterText
 {
     internal static readonly UTF8Encoding Utf8 = new(encoderShouldEmitUTF8Identifier: false);
 
+    private static readonly HashSet<string> KnownProtocolVersions = new(StringComparer.Ordinal)
+    {
+        "2024-11-05",
+        "2025-03-26",
+        "2025-06-18",
+        "2025-11-25",
+    };
+
+    internal static string NegotiateProtocolVersion(string? requested) =>
+        requested is not null && KnownProtocolVersions.Contains(requested) ? requested : "2025-06-18";
+
     internal static JsonObject RpcResult(JsonNode? id, JsonNode result) =>
         new() { ["jsonrpc"] = "2.0", ["id"] = id, ["result"] = result };
 
@@ -138,8 +193,6 @@ internal sealed record AdapterOptions(
     string AppPath)
 {
     public string ServerName => "jeek-windows-optimizer";
-
-    public bool IsDebugSurface => Surface.Equals("debug", StringComparison.OrdinalIgnoreCase);
 
     public string DescribePipes() =>
         string.Join(" or ", PipeNames.Select(name => $@"\\.\pipe\{name}"));
@@ -259,90 +312,220 @@ internal sealed record AdapterOptions(
     }
 }
 
-/// <summary>Lazily connected, self-healing named pipe client.</summary>
+/// <summary>Lazily connected, self-healing, concurrency-safe named pipe client.</summary>
 internal sealed class PipeConnection(AdapterOptions options) : IDisposable
 {
+    private readonly SemaphoreSlim _connectLock = new(1, 1);
+    private readonly SemaphoreSlim _writeLock = new(1, 1);
+    private readonly object _stateLock = new();
+    private readonly ConcurrentDictionary<string, TaskCompletionSource<JsonObject>> _pending = new(StringComparer.Ordinal);
     private NamedPipeClientStream? _pipe;
     private StreamReader? _reader;
     private StreamWriter? _writer;
+    private CancellationTokenSource? _readCts;
 
     /// <summary>
-    /// Forwards one message and returns the matching response line, or null when the
+    /// Forwards one message and returns the matching response object, or null when the
     /// message was a notification. After a broken pipe the next request reconnects.
     /// </summary>
-    public async Task<string?> SendAsync(JsonNode message, bool expectsResponse, bool mayLaunch)
+    public async Task<JsonObject?> SendAsync(JsonObject message, string method, bool expectsResponse, bool mayLaunch)
     {
+        // A cancellation notification only applies to an active connection; never open/launch a pipe for it.
+        if (!expectsResponse && method == "notifications/cancelled")
+        {
+            await TryWriteNotificationIfConnectedAsync(message.ToJsonString()).ConfigureAwait(false);
+            return null;
+        }
+
         var payload = message.ToJsonString();
+        var idKey = expectsResponse
+            ? (message["id"]?.ToJsonString() ?? throw new InvalidOperationException("Request is missing an id."))
+            : null;
+        var tcs = expectsResponse
+            ? new TaskCompletionSource<JsonObject>(TaskCreationOptions.RunContinuationsAsynchronously)
+            : null;
+
+        var (pipe, writer) = await ConnectAsync(mayLaunch).ConfigureAwait(false);
+
+        await _writeLock.WaitAsync().ConfigureAwait(false);
         try
         {
-            var (reader, writer) = await ConnectAsync(mayLaunch).ConfigureAwait(false);
-            await writer.WriteLineAsync(payload).ConfigureAwait(false);
-            if (!expectsResponse)
-                return null;
-
-            while (await reader.ReadLineAsync().ConfigureAwait(false) is { } line)
+            lock (_stateLock)
             {
-                if (line.Length == 0 || JsonNode.Parse(line) is not JsonObject reply)
-                    continue;
-                if (JsonNode.DeepEquals(reply["id"], message["id"]))
-                    return line;
+                if (!ReferenceEquals(_pipe, pipe) || !pipe.IsConnected)
+                    throw new IOException("The app closed the pipe before the request was sent.");
+                if (idKey is not null && tcs is not null)
+                    _pending[idKey] = tcs;
             }
-            throw new IOException("The app closed the pipe before replying.");
+
+            await writer.WriteLineAsync(payload).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            if (idKey is not null)
+                _pending.TryRemove(idKey, out _);
+            Reset(ex);
+            throw;
+        }
+        finally
+        {
+            _writeLock.Release();
+        }
+
+        if (tcs is null)
+            return null;
+
+        return await tcs.Task.ConfigureAwait(false);
+    }
+
+    private async Task TryWriteNotificationIfConnectedAsync(string payload)
+    {
+        await _writeLock.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            StreamWriter? writer;
+            lock (_stateLock)
+                writer = _pipe?.IsConnected == true ? _writer : null;
+
+            if (writer is not null)
+                await writer.WriteLineAsync(payload).ConfigureAwait(false);
         }
         catch
         {
-            // A request may have changed the system before its reply was lost.
-            Reset();
-            throw;
+            // Pipe is closing or broken; nothing to cancel remotely.
+        }
+        finally
+        {
+            _writeLock.Release();
         }
     }
 
-    private async Task<(StreamReader Reader, StreamWriter Writer)> ConnectAsync(bool mayLaunch)
+    private async Task<(NamedPipeClientStream Pipe, StreamWriter Writer)> ConnectAsync(bool mayLaunch)
     {
-        if (_reader is { } reader && _writer is { } writer && _pipe?.IsConnected == true)
-            return (reader, writer);
+        lock (_stateLock)
+        {
+            if (_pipe is { IsConnected: true } existingPipe && _writer is { } existingWriter)
+                return (existingPipe, existingWriter);
+        }
 
-        Reset();
-
+        await _connectLock.WaitAsync().ConfigureAwait(false);
         try
         {
-            await OpenAsync(500).ConfigureAwait(false);
-        }
-        catch (Exception) when (mayLaunch)
-        {
-            LaunchApp();
-            // The GUI has to start and register the pipe.
-            await OpenAsync(30000).ConfigureAwait(false);
-        }
+            lock (_stateLock)
+            {
+                if (_pipe is { IsConnected: true } existingPipe && _writer is { } existingWriter)
+                    return (existingPipe, existingWriter);
+            }
 
-        return (_reader!, _writer!);
+            Reset();
+
+            try
+            {
+                await OpenAsync(500).ConfigureAwait(false);
+            }
+            catch (Exception) when (mayLaunch)
+            {
+                LaunchApp();
+                // The GUI has to start and register the pipe.
+                await OpenAsync(30000).ConfigureAwait(false);
+            }
+
+            lock (_stateLock)
+                return (_pipe!, _writer!);
+        }
+        finally
+        {
+            _connectLock.Release();
+        }
     }
 
     private async Task OpenAsync(int timeoutMilliseconds)
     {
         Exception? lastError = null;
-        foreach (var name in options.PipeNames)
+        var deadline = Environment.TickCount64 + timeoutMilliseconds;
+
+        while (true)
         {
-            var pipe = new NamedPipeClientStream(
-                ".", name, PipeDirection.InOut, PipeOptions.Asynchronous);
-            try
+            foreach (var name in options.PipeNames)
             {
-                await pipe.ConnectAsync(timeoutMilliseconds / options.PipeNames.Count + 1).ConfigureAwait(false);
-            }
-            catch (Exception ex)
-            {
-                lastError = ex;
-                await pipe.DisposeAsync().ConfigureAwait(false);
-                continue;
+                var remaining = (int)(deadline - Environment.TickCount64);
+                if (remaining <= 0)
+                    break;
+
+                var attemptTimeout = options.PipeNames.Count == 1
+                    ? remaining
+                    : Math.Clamp(remaining, 1, 250);
+
+                var pipe = new NamedPipeClientStream(
+                    ".", name, PipeDirection.InOut, PipeOptions.Asynchronous);
+                try
+                {
+                    await pipe.ConnectAsync(attemptTimeout).ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                {
+                    lastError = ex;
+                    await pipe.DisposeAsync().ConfigureAwait(false);
+                    continue;
+                }
+
+                var reader = new StreamReader(pipe, AdapterText.Utf8, detectEncodingFromByteOrderMarks: false, leaveOpen: true);
+                var writer = new StreamWriter(pipe, AdapterText.Utf8, leaveOpen: true) { AutoFlush = true };
+                var readCts = new CancellationTokenSource();
+
+                lock (_stateLock)
+                {
+                    _pipe = pipe;
+                    _reader = reader;
+                    _writer = writer;
+                    _readCts = readCts;
+                }
+
+                _ = Task.Run(() => ReadLoopAsync(pipe, reader, readCts.Token));
+                return;
             }
 
-            _pipe = pipe;
-            _reader = new StreamReader(pipe, AdapterText.Utf8, detectEncodingFromByteOrderMarks: false, leaveOpen: true);
-            _writer = new StreamWriter(pipe, AdapterText.Utf8, leaveOpen: true) { AutoFlush = true };
-            return;
+            if (Environment.TickCount64 >= deadline)
+                break;
         }
 
         throw lastError ?? new IOException($"Could not connect to {options.DescribePipes()}.");
+    }
+
+    private async Task ReadLoopAsync(NamedPipeClientStream pipe, StreamReader reader, CancellationToken ct)
+    {
+        Exception? failure = null;
+        try
+        {
+            while (!ct.IsCancellationRequested
+                   && await reader.ReadLineAsync(ct).ConfigureAwait(false) is { } line)
+            {
+                if (line.Length == 0 || JsonNode.Parse(line) is not JsonObject reply)
+                    continue;
+
+                if (reply["id"]?.ToJsonString() is { } key && _pending.TryRemove(key, out var tcs))
+                    tcs.TrySetResult(reply);
+            }
+
+            failure = new IOException("The app closed the pipe before replying.");
+        }
+        catch (OperationCanceledException)
+        {
+            failure = new IOException("The pipe connection was closed.");
+        }
+        catch (Exception ex)
+        {
+            failure = ex;
+        }
+        finally
+        {
+            var isCurrent = false;
+            lock (_stateLock)
+                isCurrent = ReferenceEquals(_pipe, pipe);
+
+            if (isCurrent)
+                Reset(failure);
+        }
     }
 
     private void LaunchApp()
@@ -350,7 +533,7 @@ internal sealed class PipeConnection(AdapterOptions options) : IDisposable
         if (!File.Exists(options.AppPath))
             throw new FileNotFoundException("JeekWindowsOptimizer executable not found.", options.AppPath);
 
-        Process.Start(new ProcessStartInfo
+        using var _ = Process.Start(new ProcessStartInfo
         {
             FileName = options.AppPath,
             WorkingDirectory = Path.GetDirectoryName(options.AppPath) ?? Environment.CurrentDirectory,
@@ -358,15 +541,43 @@ internal sealed class PipeConnection(AdapterOptions options) : IDisposable
         });
     }
 
-    private void Reset()
+    private void Reset(Exception? failure = null)
     {
-        try { _reader?.Dispose(); } catch { /* torn down */ }
-        try { _writer?.Dispose(); } catch { /* torn down */ }
-        try { _pipe?.Dispose(); } catch { /* torn down */ }
-        _reader = null;
-        _writer = null;
-        _pipe = null;
+        NamedPipeClientStream? pipe;
+        StreamReader? reader;
+        StreamWriter? writer;
+        CancellationTokenSource? readCts;
+
+        lock (_stateLock)
+        {
+            pipe = _pipe;
+            reader = _reader;
+            writer = _writer;
+            readCts = _readCts;
+            _pipe = null;
+            _reader = null;
+            _writer = null;
+            _readCts = null;
+        }
+
+        try { readCts?.Cancel(); } catch { /* torn down */ }
+        try { reader?.Dispose(); } catch { /* torn down */ }
+        try { writer?.Dispose(); } catch { /* torn down */ }
+        try { pipe?.Dispose(); } catch { /* torn down */ }
+        try { readCts?.Dispose(); } catch { /* torn down */ }
+
+        var error = failure ?? new IOException("The app closed the pipe before replying.");
+        foreach (var key in _pending.Keys.ToArray())
+        {
+            if (_pending.TryRemove(key, out var tcs))
+                tcs.TrySetException(error);
+        }
     }
 
-    public void Dispose() => Reset();
+    public void Dispose()
+    {
+        Reset();
+        _connectLock.Dispose();
+        _writeLock.Dispose();
+    }
 }

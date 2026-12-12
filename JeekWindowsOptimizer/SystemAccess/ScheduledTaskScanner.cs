@@ -354,19 +354,22 @@ public static class ScheduledTaskScanner
                 {
                     if (pass == 0)
                     {
-                        var path = ElementValue(action, "Command") ?? "";
-                        var arguments = ElementValue(action, "Arguments") ?? "";
+                        var path = (ElementValue(action, "Command") ?? "").Trim();
+                        var arguments = (ElementValue(action, "Arguments") ?? "").Trim();
                         if (path.Length == 0)
                             continue;
 
-                        var command = arguments.Length > 0 ? $"\"{path}\" {arguments}" : path;
+                        var quotedPath = path.StartsWith('"') && path.EndsWith('"') && path.Length >= 2
+                            ? path
+                            : $"\"{path}\"";
+                        var command = arguments.Length > 0 ? $"{quotedPath} {arguments}" : path;
 
                         // Run the whole command through the shared extractor rather than trusting
                         // the action's Command: a task that launches through cmd would otherwise be
                         // recorded as cmd, and every such task would share one identity.
                         var image = StartupIdentity.ExtractImagePath(command);
                         if (image.Length == 0)
-                            image = path;
+                            image = path.Trim('"');
 
                         // A task can name its program relative to its own working directory.
                         var workingDirectory = ElementValue(action, "WorkingDirectory") ?? "";

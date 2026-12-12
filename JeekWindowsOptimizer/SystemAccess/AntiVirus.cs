@@ -9,21 +9,9 @@ public static class AntiVirus
 
         var name = displayName.Trim();
 
-        if (name.Equals("Windows Defender", StringComparison.OrdinalIgnoreCase))
-            return true;
-        if (name.Equals("Microsoft Defender", StringComparison.OrdinalIgnoreCase))
-            return true;
-        if (name.Equals("Microsoft Defender Antivirus", StringComparison.OrdinalIgnoreCase))
-            return true;
-
-        if (name.Contains("Windows Defender", StringComparison.OrdinalIgnoreCase))
-            return true;
-        if (name.Contains("Microsoft Defender", StringComparison.OrdinalIgnoreCase))
-            return true;
-        if (name.Contains("Defender Antivirus", StringComparison.OrdinalIgnoreCase))
-            return true;
-
-        return false;
+        return name.Contains("Windows Defender", StringComparison.OrdinalIgnoreCase)
+            || name.Contains("Microsoft Defender", StringComparison.OrdinalIgnoreCase)
+            || name.Contains("Defender Antivirus", StringComparison.OrdinalIgnoreCase);
     }
 
     private static List<string> QueryAntivirusDisplayNames()
@@ -47,22 +35,6 @@ public static class AntiVirus
         foreach (var displayName in QueryAntivirusDisplayNames())
         {
             if (!IsMicrosoftDefenderProductName(displayName))
-                return true;
-        }
-
-        return false;
-    }
-
-    public static bool IsThirdPartyAntivirusInstalled(string name)
-    {
-        if (string.IsNullOrWhiteSpace(name))
-            return false;
-
-        foreach (var displayName in QueryAntivirusDisplayNames())
-        {
-            if (IsMicrosoftDefenderProductName(displayName))
-                continue;
-            if (displayName.Contains(name, StringComparison.OrdinalIgnoreCase))
                 return true;
         }
 

@@ -147,6 +147,9 @@ public abstract partial class DiskSpaceRelocationItem : DiskSpaceItem
 
     protected void ReportProgress(string text, double? percent = null, long? transferredBytes = null)
     {
+        if (State != DiskSpaceItemState.Working)
+            return;
+
         if (transferredBytes is { } bytes)
             LiveTransferredBytes = Math.Max(0, bytes);
         ProgressText = text;

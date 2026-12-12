@@ -63,7 +63,7 @@ internal sealed class DeveloperCachePaths
         {
             using var reader = XmlReader.Create(settings, new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null });
             var document = XDocument.Load(reader);
-            var value = document.Root?.Elements().SingleOrDefault(e => e.Name.LocalName == "localRepository")?.Value;
+            var value = document.Root?.Elements().LastOrDefault(e => e.Name.LocalName == "localRepository")?.Value;
             if (!string.IsNullOrWhiteSpace(value)) return Absolute(value);
         }
         return Path.Join(User, ".m2", "repository");

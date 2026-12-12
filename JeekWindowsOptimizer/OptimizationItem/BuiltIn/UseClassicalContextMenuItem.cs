@@ -13,9 +13,13 @@ public class UseClassicalContextMenuItem : OptimizationItem
         ""
     );
 
-    public override async Task Initialize()
+    public UseClassicalContextMenuItem()
     {
         ShouldRestartExplorer = true;
+    }
+
+    public override async Task Initialize()
+    {
         IsOptimized = await OptimizationExecutionScheduler.RunAsync(
             OptimizationExecutionAffinity.Background,
             _registryValue.HasKey

@@ -70,7 +70,6 @@ ThirdParty	RisingAntivirus	Antivirus	Driver	C:\WINDOWS\system32\drivers\esmshiel
 	RisingAntivirus		Driver	C:\Program Files\Rising
 	RisingAntivirus		Driver	C:\Program Files (x86)\Rising
 	RisingAntivirus		Service	RsMain
-	RisingAntivirus		Service	rsmain
 	RisingAntivirus		Service	RsWatchDog
 ThirdParty	TencentPCManager	Antivirus	Driver	C:\WINDOWS\system32\drivers\qmbsecx64.sys
 	TencentPCManager		Driver	C:\WINDOWS\system32\Drivers\TAOAcceleratorEx64_ev.sys
@@ -125,7 +124,6 @@ ThirdParty	BitdefenderAntivirus	Antivirus	Driver	C:\WINDOWS\system32\drivers\bds
 ThirdParty	EsetAntivirus	Antivirus	Driver	C:\WINDOWS\system32\drivers\eamonm.sys
 	EsetAntivirus		Driver	C:\WINDOWS\system32\drivers\ehdrv.sys
 	EsetAntivirus		Driver	C:\WINDOWS\system32\drivers\epfwwfp.sys
-	EsetAntivirus		Driver	C:\WINDOWS\system32\drivers\eamonm.sys
 	EsetAntivirus		Driver	C:\Program Files\ESET
 	EsetAntivirus		Driver	C:\Program Files (x86)\ESET
 	EsetAntivirus		Service	ekrn
@@ -196,8 +194,6 @@ ThirdParty	BaiduAntivirus	Antivirus	Driver	C:\WINDOWS\system32\drivers\BDsdKit.s
 	BaiduAntivirus		Service	BaiduAnSvc
 	BaiduAntivirus		Service	BDProtect
 ThirdParty	QiAnXinTianqing	Antivirus	Driver	C:\WINDOWS\system32\drivers\qax*.sys
-	QiAnXinTianqing		Driver	C:\Program Files (x86)\Qianxin
-	QiAnXinTianqing		Driver	C:\Program Files\Qianxin
 	QiAnXinTianqing		Driver	C:\Program Files (x86)\QiAnXin
 	QiAnXinTianqing		Driver	C:\Program Files\QiAnXin
 	QiAnXinTianqing		Service	QAXEntClient

@@ -92,7 +92,7 @@ public partial class ToolItem : ObservableObject
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasToolIcon))]
-    private Bitmap? _toolIcon;
+    public partial Bitmap? ToolIcon { get; set; }
 
     public bool HasToolIcon => ToolIcon is not null;
     public bool IsAvailable =>
@@ -173,7 +173,8 @@ public partial class ToolItem : ObservableObject
         if (WaitForExit)
             return await Executor.RunAndWait(startInfo);
 
-        return Executor.Run(startInfo) is not null;
+        using var process = Executor.Run(startInfo);
+        return process is not null;
     }
 
     private ProcessStartInfo BuildStartInfo()
@@ -181,9 +182,10 @@ public partial class ToolItem : ObservableObject
         if (OpenInTerminal)
         {
             var command = BuildCommandLine(FullExecutablePath, Arguments);
-            return new ProcessStartInfo("cmd.exe", $"/k \"{command.Replace("\"", "\\\"")}\"")
+            return new ProcessStartInfo("cmd.exe", $"/k \"{command}\"")
             {
                 UseShellExecute = true,
+                WorkingDirectory = FullWorkingDirectory,
                 Verb = RunAsAdministrator ? "runas" : "",
             };
         }

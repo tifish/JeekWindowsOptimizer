@@ -64,9 +64,6 @@ public static class FileSignatureInfo
         }
     }
 
-    /// <summary>Drops every cached verification result, so the next <see cref="Get" /> re-verifies.</summary>
-    public static void ClearCache() => Cache.Clear();
-
     #region Cache key
 
     private readonly record struct CacheKey(string Path, long Length, long LastWriteTicks);
@@ -288,19 +285,8 @@ public static class FileSignatureInfo
         }
     }
 
-    private static (int Result, string? Signer) RunWinVerifyTrust(uint unionChoice, IntPtr unionData)
-    {
-        var verified = RunWinVerifyTrustCore(unionChoice, unionData, WtdSaferFlag | WtdCacheOnlyUrlRetrieval);
-
-        // WTD_SAFER_FLAG collapses every failure onto TRUST_E_NOSIGNATURE, which would make a tampered
-        // binary indistinguishable from an unsigned one. Only then, re-run without it to recover the
-        // real status code; a file that really is unsigned answers TRUST_E_NOSIGNATURE either way.
-        if (verified.Result != TrustENoSignature)
-            return verified;
-
-        var retried = RunWinVerifyTrustCore(unionChoice, unionData, WtdCacheOnlyUrlRetrieval);
-        return (retried.Result, retried.Signer ?? verified.Signer);
-    }
+    private static (int Result, string? Signer) RunWinVerifyTrust(uint unionChoice, IntPtr unionData) =>
+        RunWinVerifyTrustCore(unionChoice, unionData, WtdCacheOnlyUrlRetrieval);
 
     private static (int Result, string? Signer) RunWinVerifyTrustCore(
         uint unionChoice,
@@ -398,7 +384,6 @@ public static class FileSignatureInfo
     private const uint WtdChoiceCatalog = 2;
     private const uint WtdStateActionVerify = 1;
     private const uint WtdStateActionClose = 2;
-    private const uint WtdSaferFlag = 0x100;
     private const uint WtdCacheOnlyUrlRetrieval = 0x1000;
 
     private const uint FileBegin = 0;
@@ -468,9 +453,6 @@ public static class FileSignatureInfo
     #endregion
 
     #region Native methods
-
-    // LibraryImport is not usable here: its generated marshalling stubs require AllowUnsafeBlocks,
-    // which this project does not enable, so every native entry point below uses DllImport.
 
     [DllImport("wintrust.dll")]
     private static extern int WinVerifyTrust(IntPtr hwnd, ref Guid pgActionId, ref WinTrustData pWvtData);

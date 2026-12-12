@@ -32,6 +32,11 @@ public static class DriverItemManager
             if (string.IsNullOrWhiteSpace(value))
                 continue;
 
+            var isService = kind.Equals("Service", StringComparison.OrdinalIgnoreCase);
+            var isDriver = !isService && kind.Equals("Driver", StringComparison.OrdinalIgnoreCase);
+            if (!isService && !isDriver)
+                continue;
+
             if (!itemsDict.TryGetValue(nameKey, out var item))
             {
                 item = new DriverItem(groupNameKey, nameKey, descriptionKey)
@@ -41,9 +46,9 @@ public static class DriverItemManager
                 itemsDict[nameKey] = item;
             }
 
-            if (kind.Equals("Service", StringComparison.OrdinalIgnoreCase))
+            if (isService)
                 item.ServiceNames.Add(value);
-            else if (kind.Equals("Driver", StringComparison.OrdinalIgnoreCase))
+            else
                 item.DriverPathPatterns.Add(value);
         }
         Items = [.. itemsDict.Values];

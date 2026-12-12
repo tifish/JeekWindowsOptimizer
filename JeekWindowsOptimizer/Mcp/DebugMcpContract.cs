@@ -279,7 +279,7 @@ public static class DebugMcpContract
         Tool("storage_move_probe",
             "Exercise configuration move conflict dialogs, cancellation, and file preservation in temporary folders.", new()),
         Tool("auto_update_probe",
-            "Check startup and periodic update schedules, per-install single-instance enforcement (including IPC window activation and real duplicate launch), and AutoUpdate.ps1 (install-dir process filtering, timeout/termination, file swap, preservation, and cleanup).",
+            "Check startup and periodic update schedules, nested Runtime layout, per-install single-instance enforcement (including IPC window activation and real duplicate launch), and SelfUpdateApplier (payload replacement and preservation of Config, Logs, and Tools\\Activator).",
             new()));
 
     private static JsonObject Tool(string name, string description, JsonObject properties, string[]? required = null)

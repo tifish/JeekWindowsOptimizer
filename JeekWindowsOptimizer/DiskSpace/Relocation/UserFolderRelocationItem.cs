@@ -83,8 +83,16 @@ public class UserFolderRelocationItem(
         CancellationToken cancellationToken = default
     )
     {
-        var error = KnownFolders.ValidateRedirectTarget(FolderId, CurrentLocation, GetTargetPath(drive));
-        return Task.FromResult((error is null, error));
+        var current = CurrentLocation;
+        var target = GetTargetPath(drive);
+        return Task.Run(
+            () =>
+            {
+                var error = KnownFolders.ValidateRedirectTarget(FolderId, current, target);
+                return (error is null, error);
+            },
+            cancellationToken
+        );
     }
 
     protected override Task<(bool Succeeded, string? Error)> MoveCoreAsync(
@@ -110,8 +118,9 @@ public class UserFolderRelocationItem(
 
     /// <summary>
     ///     Redirects to an explicit path. Used by move, restore, and the debug surface.
-    ///     The shell's own redirect goes first; if it fails while the folder is still at the
-    ///     source, the move is redone step by step (<see cref="KnownFolderManualMove" />).
+    ///     Copies files in parallel via <see cref="KnownFolderManualMove" />, updates shell metadata
+    ///     via <c>IKnownFolderManager::Redirect</c> (with <c>SHSetKnownFolderPath</c> fallback), and
+    ///     cleans up the source files in parallel.
     /// </summary>
     public async Task<(bool Succeeded, string? Error)> RedirectToAsync(
         string target,
@@ -119,7 +128,8 @@ public class UserFolderRelocationItem(
     )
     {
         var source = KnownFolders.GetPath(FolderId) ?? CurrentLocation;
-        LogContext(source, target);
+        var sizeSnapshot = SizeBytes;
+        await Task.Run(() => LogContext(source, target, sizeSnapshot), CancellationToken.None);
 
         (bool Succeeded, string? Error) result;
         try
@@ -158,7 +168,7 @@ public class UserFolderRelocationItem(
         CancellationToken cancellationToken
     )
     {
-        if (KnownFolders.ValidateRedirectTarget(FolderId, CurrentLocation, target) is { } error)
+        if (KnownFolders.ValidateRedirectTarget(FolderId, source, target) is { } error)
             return (false, error);
 
         // Use high-speed parallel Win32 copy + metadata-only IKnownFolderManager::Redirect
@@ -201,7 +211,7 @@ public class UserFolderRelocationItem(
     ///     One log record with what a failure report usually lacks: the raw registry values,
     ///     the <c>Local*</c> twin, the target's state and drive, and the Windows build.
     /// </summary>
-    private void LogContext(string source, string target)
+    private void LogContext(string source, string target, long? sizeBytes)
     {
         try
         {
@@ -210,7 +220,7 @@ public class UserFolderRelocationItem(
                 ? $"{twinId:B} -> {KnownFolders.GetPath(twinId) ?? "(none)"} [{KnownFolders.GetRawUserShellFolderValue(twinId)}]"
                 : "none";
 
-            Log.ZLogInformation($"User folder move starting: {NameKey} id={FolderId:B}\n  source={source} exists={Directory.Exists(source)} attributes={Attributes(source)} size={SizeBytes?.ToString() ?? "?"}\n  target={target} exists={Directory.Exists(target)} entries={CountEntries(target)} attributes={Attributes(target)}\n  registry={KnownFolders.GetRawUserShellFolderValue(FolderId)}\n  twin={twinText}\n  targetDrive={DescribeDrive(target)}\n  windows={DescribeWindows()} elevated={Environment.IsPrivilegedProcess} user={Environment.UserDomainName}\\{Environment.UserName}");
+            Log.ZLogInformation($"User folder move starting: {NameKey} id={FolderId:B}\n  source={source} exists={Directory.Exists(source)} attributes={Attributes(source)} size={sizeBytes?.ToString() ?? "?"}\n  target={target} exists={Directory.Exists(target)} entries={CountEntries(target)} attributes={Attributes(target)}\n  registry={KnownFolders.GetRawUserShellFolderValue(FolderId)}\n  twin={twinText}\n  targetDrive={DescribeDrive(target)}\n  windows={DescribeWindows()} elevated={Environment.IsPrivilegedProcess} user={Environment.UserDomainName}\\{Environment.UserName}");
         }
         catch (Exception ex)
         {

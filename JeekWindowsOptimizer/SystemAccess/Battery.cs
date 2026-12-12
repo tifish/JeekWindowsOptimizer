@@ -14,8 +14,8 @@ public static class Battery
         public byte BatteryFlag;
         public byte BatteryLifePercent;
         public byte SystemStatusFlag;
-        public int BatteryLifeTime;
-        public int BatteryFullLifeTime;
+        public uint BatteryLifeTime;
+        public uint BatteryFullLifeTime;
     }
 
     [DllImport("kernel32.dll", SetLastError = true)]

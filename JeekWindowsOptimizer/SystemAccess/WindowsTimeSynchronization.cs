@@ -77,9 +77,19 @@ public static class WindowsTimeSynchronization
         if (!service.Exists())
             return false;
 
+        WindowsService.StartMode? currentStartMode = null;
+        try
+        {
+            currentStartMode = service.GetStartMode();
+        }
+        catch
+        {
+            // Fall through and attempt to set the target start mode anyway.
+        }
+
         if (enabled)
         {
-            if (service.GetStartMode() != WindowsService.StartMode.Automatic)
+            if (currentStartMode != WindowsService.StartMode.Automatic)
                 service.SetStartMode(WindowsService.StartMode.Automatic);
 
             var type = TypeValue.GetValue("") ?? "";
@@ -96,8 +106,10 @@ public static class WindowsTimeSynchronization
         }
 
         TypeValue.SetValue(TypeNoSync);
-        if (service.GetStartMode() != WindowsService.StartMode.Manual)
+        if (currentStartMode != WindowsService.StartMode.Manual)
             service.SetStartMode(WindowsService.StartMode.Manual);
+        RunW32Time("/config /update");
+        service.Stop();
 
         var status = GetStatus();
         return !status.IsEnabled
@@ -158,14 +170,18 @@ public static class WindowsTimeSynchronization
     {
         try
         {
+            var w32tmPath = Path.Join(Environment.SystemDirectory, "w32tm.exe");
             using var process = Process.Start(
-                new ProcessStartInfo("w32tm.exe", arguments)
+                new ProcessStartInfo(w32tmPath, arguments)
                 {
                     UseShellExecute = false,
                     CreateNoWindow = true,
                 }
             );
-            process?.WaitForExit(15_000);
+            if (process is not null && !process.WaitForExit(15_000))
+            {
+                try { process.Kill(entireProcessTree: true); } catch { }
+            }
         }
         catch
         {

@@ -344,7 +344,6 @@ public partial class StartupItem : ObservableObject
     public partial string? DecidedOnMachine { get; set; }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(DecidedOnText))]
     public partial DateTime? DecidedAtUtc { get; set; }
 
     /// <summary>Localization format key for <see cref="ErrorMessage" /> (defaults to StartupApplyFailed).</summary>
@@ -397,6 +396,7 @@ public partial class StartupItem : ObservableObject
         ErrorDetails = details;
         ErrorMessage = message;
         OnPropertyChanged(nameof(ErrorText));
+        OnPropertyChanged(nameof(StatusText));
     }
 
     public void ClearError()
@@ -444,11 +444,6 @@ public partial class StartupItem : ObservableObject
     public bool NeedsEnforcement => Decision == StartupDecision.Deny && IsEnabled && CanToggle;
 
     public bool IsWindowsEntry => SignerKind == StartupSignerKind.Windows;
-
-    public bool IsMicrosoftEntry =>
-        SignerKind is StartupSignerKind.Windows or StartupSignerKind.Microsoft;
-
-    public string KindNameKey => KindNameKeyOf(Kind);
 
     public static string KindNameKeyOf(StartupItemKind kind) =>
         kind switch

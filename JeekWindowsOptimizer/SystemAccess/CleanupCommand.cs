@@ -21,8 +21,9 @@ internal static class CleanupCommand
         try { await process.WaitForExitAsync(token); }
         catch (OperationCanceledException)
         {
-            if (!process.HasExited) process.Kill(true);
-            await process.WaitForExitAsync(CancellationToken.None);
+            try { process.Kill(entireProcessTree: true); } catch { }
+            try { await process.WaitForExitAsync(CancellationToken.None); } catch { }
+            try { await Task.WhenAll(output, error); } catch { }
             throw;
         }
         var text = Decode(await output) + Decode(await error);

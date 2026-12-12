@@ -6,18 +6,28 @@ namespace JeekWindowsOptimizer;
 
 public static class MicrosoftStore
 {
-    private static readonly ILogger Log = LogManager.CreateLogger<MainViewModel>();
+    private static readonly ILogger Log = LogManager.CreateLogger(nameof(MicrosoftStore));
+    private static readonly Lock InitLock = new();
 
     private static Task? _initialization;
-    private static HashSet<string>? _installedPackageNames;
+    private static volatile HashSet<string>? _installedPackageNames;
 
-    public static Task Initialize() => _initialization ??= InitializeCore(recordTiming: true);
+    public static Task Initialize()
+    {
+        lock (InitLock)
+            return _initialization ??= InitializeCore(recordTiming: true);
+    }
 
     public static async Task RefreshSnapshot()
     {
         await Initialize();
-        _initialization = InitializeCore(recordTiming: false);
-        await _initialization;
+        Task refreshTask;
+        lock (InitLock)
+        {
+            refreshTask = InitializeCore(recordTiming: false);
+            _initialization = refreshTask;
+        }
+        await refreshTask;
     }
 
     public static long InitializeMilliseconds { get; private set; }
@@ -42,7 +52,6 @@ public static class MicrosoftStore
             OptimizationExecutionAffinity.ExclusiveBackground,
             async () =>
             {
-                _installedPackageNames = null;
                 try
                 {
                     var result = await PowerShellRunner.RunAsync(
@@ -51,12 +60,18 @@ public static class MicrosoftStore
                     );
                     var names = PowerShellRunner.SplitLines(result.StdOut);
                     if (!result.Succeeded || names.Count == 0)
+                    {
+                        _installedPackageNames = null;
                         Log.ZLogWarning($"Package list unavailable, falling back to per-package queries");
+                    }
                     else
+                    {
                         _installedPackageNames = new HashSet<string>(names, StringComparer.OrdinalIgnoreCase);
+                    }
                 }
                 catch (Exception e)
                 {
+                    _installedPackageNames = null;
                     Log.ZLogError(e, $"Failed to list installed packages");
                 }
             }

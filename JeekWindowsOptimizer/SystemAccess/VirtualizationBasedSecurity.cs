@@ -188,12 +188,14 @@ public static class VirtualizationBasedSecurity
                 try
                 {
                     process.Kill(entireProcessTree: true);
+                    process.WaitForExit(2_000);
                 }
                 catch
                 {
                     // Best-effort cleanup on timeout.
                 }
 
+                try { Task.WhenAll(stdoutTask, stderrTask).Wait(1_000); } catch { }
                 return (-1, "");
             }
 

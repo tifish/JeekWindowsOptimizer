@@ -72,7 +72,7 @@ public static class DefenderProtection
 
         try
         {
-            Process.Start(
+            using var _ = Process.Start(
                 new ProcessStartInfo(TamperProtectionSettingsUri) { UseShellExecute = true }
             );
         }
@@ -82,9 +82,16 @@ public static class DefenderProtection
                 ex,
                 $"Failed to open '{TamperProtectionSettingsUri}'; falling back to '{FallbackDefenderSettingsUri}'"
             );
-            Process.Start(
-                new ProcessStartInfo(FallbackDefenderSettingsUri) { UseShellExecute = true }
-            );
+            try
+            {
+                using var _ = Process.Start(
+                    new ProcessStartInfo(FallbackDefenderSettingsUri) { UseShellExecute = true }
+                );
+            }
+            catch (Exception fallbackEx)
+            {
+                Log.ZLogWarning(fallbackEx, $"Failed to open '{FallbackDefenderSettingsUri}'");
+            }
         }
     }
 

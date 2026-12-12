@@ -106,11 +106,11 @@ public static class OptimizationExecutionScheduler
                     + "runs after the outer one releases the lock."
             );
 
-        await ExclusiveBackgroundLock.WaitAsync(cancellationToken);
+        await ExclusiveBackgroundLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         InExclusiveBackground.Value = true;
         try
         {
-            return await work();
+            return await work().ConfigureAwait(false);
         }
         finally
         {
@@ -122,7 +122,20 @@ public static class OptimizationExecutionScheduler
     private static Task<T> InvokeOnUiAsync<T>(Func<T> work, CancellationToken cancellationToken)
     {
         if (Dispatcher.UIThread.CheckAccess())
-            return Task.FromResult(work());
+        {
+            try
+            {
+                return Task.FromResult(work());
+            }
+            catch (OperationCanceledException oce)
+            {
+                return Task.FromCanceled<T>(oce.CancellationToken.IsCancellationRequested ? oce.CancellationToken : cancellationToken);
+            }
+            catch (Exception ex)
+            {
+                return Task.FromException<T>(ex);
+            }
+        }
 
         var completion = new TaskCompletionSource<T>(
             TaskCreationOptions.RunContinuationsAsynchronously
@@ -137,6 +150,10 @@ public static class OptimizationExecutionScheduler
             try
             {
                 completion.TrySetResult(work());
+            }
+            catch (OperationCanceledException oce)
+            {
+                completion.TrySetCanceled(oce.CancellationToken.IsCancellationRequested ? oce.CancellationToken : cancellationToken);
             }
             catch (Exception ex)
             {
@@ -153,7 +170,20 @@ public static class OptimizationExecutionScheduler
     )
     {
         if (Dispatcher.UIThread.CheckAccess())
-            return work();
+        {
+            try
+            {
+                return work();
+            }
+            catch (OperationCanceledException oce)
+            {
+                return Task.FromCanceled<T>(oce.CancellationToken.IsCancellationRequested ? oce.CancellationToken : cancellationToken);
+            }
+            catch (Exception ex)
+            {
+                return Task.FromException<T>(ex);
+            }
+        }
 
         var completion = new TaskCompletionSource<T>(
             TaskCreationOptions.RunContinuationsAsynchronously
@@ -168,6 +198,10 @@ public static class OptimizationExecutionScheduler
             try
             {
                 completion.TrySetResult(await work());
+            }
+            catch (OperationCanceledException oce)
+            {
+                completion.TrySetCanceled(oce.CancellationToken.IsCancellationRequested ? oce.CancellationToken : cancellationToken);
             }
             catch (Exception ex)
             {

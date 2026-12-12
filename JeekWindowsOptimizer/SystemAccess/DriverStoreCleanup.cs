@@ -44,15 +44,17 @@ internal static class DriverStoreCleanup
     {
         var packages = Parse(await CleanupCommand.Run("pnputil.exe", "/enum-drivers", token));
         var resolved = new List<Package>();
+        var infDir = Path.Join(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "INF");
+        var root = Path.Join(Environment.GetFolderPath(Environment.SpecialFolder.System), "DriverStore", "FileRepository") + Path.DirectorySeparatorChar;
+        var buffer = new StringBuilder(32768);
         foreach (var package in packages)
         {
             token.ThrowIfCancellationRequested();
-            var buffer = new StringBuilder(32768);
-            if (!SetupGetInfDriverStoreLocation(Path.Join(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "INF", package.Published),
+            buffer.Clear();
+            if (!SetupGetInfDriverStoreLocation(Path.Join(infDir, package.Published),
                 IntPtr.Zero, null, buffer, buffer.Capacity, out _))
                 throw new Win32Exception(Marshal.GetLastWin32Error());
             var directory = Path.GetDirectoryName(buffer.ToString())!;
-            var root = Path.Join(Environment.GetFolderPath(Environment.SpecialFolder.System), "DriverStore", "FileRepository") + Path.DirectorySeparatorChar;
             if (!Path.GetFullPath(directory).StartsWith(root, StringComparison.OrdinalIgnoreCase) || !FileSystemCleaner.IsPlainDirectoryPath(directory))
                 throw new IOException("Unexpected driver store path.");
             var architecture = Regex.Match(Path.GetFileName(directory), @"_(amd64|arm64|x86|arm|ia64)_", RegexOptions.IgnoreCase);

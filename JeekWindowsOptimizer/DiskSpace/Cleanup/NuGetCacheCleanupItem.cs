@@ -27,25 +27,22 @@ public sealed class NuGetCacheCleanupItem : DiskSpaceCleanupItem
     protected override async Task<long> ScanCore(CancellationToken cancellationToken)
     {
         _path = await _cache.GetPathAsync(Kind, cancellationToken);
-        _discovered = _path is not null && IsOnSystemDrive(_path) && Directory.Exists(_path);
-        if (_path is null || !IsOnSystemDrive(_path))
+        _discovered = _path is not null && DiskSpaceItemManager.IsOnSystemDrive(_path) && Directory.Exists(_path);
+        if (_path is null || !DiskSpaceItemManager.IsOnSystemDrive(_path))
             return 0;
         return NuGetCache.ValidateAndMeasurePath(_path, cancellationToken);
     }
 
     protected override Task<long> MeasureRemainingCore(CancellationToken cancellationToken)
     {
-        if (_path is null || !IsOnSystemDrive(_path))
+        if (_path is null || !DiskSpaceItemManager.IsOnSystemDrive(_path))
             return Task.FromResult(0L);
         return Task.FromResult(FileSystemCleaner.GetDirectorySize(_path, cancellationToken));
     }
 
-    private static bool IsOnSystemDrive(string path) => string.Equals(
-        Path.GetPathRoot(path), DiskSpaceItemManager.SystemDriveRoot, StringComparison.OrdinalIgnoreCase);
-
     protected override async Task<bool> CleanCore(CancellationToken cancellationToken)
     {
-        if (_path is null || !IsOnSystemDrive(_path))
+        if (_path is null || !DiskSpaceItemManager.IsOnSystemDrive(_path))
             return true;
         var initialEntries = CountTopLevelEntries(_path);
         using var pollCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);

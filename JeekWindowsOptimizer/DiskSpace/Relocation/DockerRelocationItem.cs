@@ -71,6 +71,10 @@ public sealed class DockerRelocationItem : DiskSpaceRelocationItem
                 WslStorage.RequireDockerStopped, progress, ct), ct);
             return (true, null);
         }
-        finally { CurrentLocation = DockerDiskStorage.Resolve(anchor); }
+        finally
+        {
+            CurrentLocation = await Task.Run(() => DockerDiskStorage.Resolve(anchor), CancellationToken.None);
+            IsOnSystemDrive = DiskSpaceItemManager.IsOnSystemDrive(CurrentLocation);
+        }
     }
 }

@@ -15,8 +15,7 @@ public sealed class UserCrashDumpsCleanupItem : DiskSpaceCleanupItem
     protected override bool DefaultChecked => true;
     protected override bool TracksFreedBytesDuringClean => true;
 
-    private bool CanAccessDirectory => string.Equals(Path.GetPathRoot(_directory),
-        DiskSpaceItemManager.SystemDriveRoot, StringComparison.OrdinalIgnoreCase)
+    private bool CanAccessDirectory => DiskSpaceItemManager.IsOnSystemDrive(_directory)
         && FileSystemCleaner.IsPlainDirectoryPath(_directory);
 
     protected override Task<long> ScanCore(CancellationToken cancellationToken) => Task.FromResult(

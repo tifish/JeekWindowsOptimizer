@@ -10,9 +10,15 @@ using AvBitmap = Avalonia.Media.Imaging.Bitmap;
 namespace JeekWindowsOptimizer;
 
 [SupportedOSPlatform("windows")]
-internal static class ToolIconExtractor
+internal static partial class ToolIconExtractor
 {
     private static readonly ILogger Log = LogManager.CreateLogger(nameof(ToolIconExtractor));
+    private static readonly Lock PathCacheLock = new();
+    private static string? _cachedPathValue;
+    private static string[] _cachedPathDirs = [];
+
+    [GeneratedRegex(@"^(?<path>.+),(?<index>-?\d+)$")]
+    private static partial Regex IconResourceRegex();
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     private struct SHFILEINFO
@@ -181,12 +187,7 @@ internal static class ToolIconExtractor
         if (File.Exists(systemFilePath))
             return systemFilePath;
 
-        foreach (
-            var directory in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(
-                Path.PathSeparator,
-                StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries
-            )
-        )
+        foreach (var directory in GetPathDirectories())
         {
             try
             {
@@ -203,9 +204,26 @@ internal static class ToolIconExtractor
         return null;
     }
 
+    private static string[] GetPathDirectories()
+    {
+        var raw = Environment.GetEnvironmentVariable("PATH") ?? "";
+        lock (PathCacheLock)
+        {
+            if (string.Equals(_cachedPathValue, raw, StringComparison.Ordinal))
+                return _cachedPathDirs;
+
+            _cachedPathValue = raw;
+            _cachedPathDirs = raw.Split(
+                Path.PathSeparator,
+                StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries
+            );
+            return _cachedPathDirs;
+        }
+    }
+
     private static bool TryParseIconResource(string iconPath, out string filePath, out int index)
     {
-        var match = Regex.Match(iconPath, @"^(?<path>.+),(?<index>-?\d+)$");
+        var match = IconResourceRegex().Match(iconPath);
         if (match.Success)
         {
             filePath = match.Groups["path"].Value.Trim().Trim('"');
@@ -289,8 +307,7 @@ internal static class ToolIconExtractor
         var smallIcons = new nint[1];
         var largeIcons = new nint[1];
 
-        if (ExtractIconEx(filePath, index, largeIcons, smallIcons, 1) == 0 && index < 0)
-            _ = ExtractIconEx(filePath, -index, largeIcons, smallIcons, 1);
+        _ = ExtractIconEx(filePath, index, largeIcons, smallIcons, 1);
 
         var iconHandle = smallIcons[0] != 0 ? smallIcons[0] : largeIcons[0];
         if (iconHandle == 0)

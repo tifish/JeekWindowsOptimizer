@@ -48,8 +48,6 @@ public partial class DiskSpaceGroup : ObservableObject
 
     public int ItemCount => Items.Count;
 
-    public string NavDisplayName => $"{Name} ({Items.Count})";
-
     public void SetTargetDriveSelectedHandler(Action<DiskSpaceGroup, DriveOption>? handler) =>
         _onTargetDriveUserSelected = handler;
 
@@ -99,7 +97,6 @@ public partial class DiskSpaceGroup : ObservableObject
     private void NotifyItemsChanged()
     {
         OnPropertyChanged(nameof(ItemCount));
-        OnPropertyChanged(nameof(NavDisplayName));
         OnPropertyChanged(nameof(RelocationItemCount));
         OnPropertyChanged(nameof(HasRelocationItems));
         OnPropertyChanged(nameof(ShowGroupTargetDrive));
@@ -124,7 +121,6 @@ public partial class DiskSpaceGroup : ObservableObject
     public void NotifyLanguageChanged()
     {
         OnPropertyChanged(nameof(Name));
-        OnPropertyChanged(nameof(NavDisplayName));
         if (GroupTargetDrives.Count > 0)
         {
             // DriveOption.Label reads the localizer on access; re-inserting makes the ComboBox refresh its text.

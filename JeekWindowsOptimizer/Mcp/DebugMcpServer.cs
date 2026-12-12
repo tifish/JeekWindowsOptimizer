@@ -16,15 +16,13 @@ namespace JeekWindowsOptimizer.Mcp;
 
 /// <summary>
 /// App-specific configuration over the generic <see cref="McpHost" /> in
-/// JeekTools: object-graph roots (App/Desktop/MainWindow/MainVm), '#Name'
-/// visual-tree lookup, the Avalonia tools (visual_tree, screenshot), and the
-/// optimization-item probe. Compiled into all configurations so Debug and
-/// Release behave identically, but the listener only starts in Debug builds.
-/// Agents reach it through the repo-root <c>JeekWindowsOptimizerDebugMcp.cmd</c>
-/// (or the fixed per-user adapter with <c>--surface debug --app</c>), which
-/// forwards stdio to this instance's named pipe — the pipe name carries the
-/// worktree's instance id, so parallel Debug builds never answer for each other
-/// and there is no port to collide over.
+/// JeekTools: '#Name' visual-tree lookup, Avalonia UI tools (visual_tree,
+/// screenshot, select_tab), and AOT-safe optimization/disk/startup tools and
+/// regression probes. Agents reach it through the repo-root
+/// <c>JeekWindowsOptimizerDebugMcp.cmd</c> (Debug) or the fixed per-user
+/// adapter, which forwards stdio to this instance's named pipe — Debug pipe
+/// names carry the worktree's instance id, so parallel Debug builds never
+/// answer for each other and there is no port to collide over.
 /// </summary>
 internal static class DebugMcpServer
 {
@@ -78,7 +76,8 @@ internal static class DebugMcpServer
         host.AddTool("defender_tamper_probe", async _ =>
         {
             var task = await OnUiAsync(() => DefenderTamperProbe.RunAsync(RequireMainVm()));
-            return ToolText(await task);
+            var text = await task;
+            return ToolText(text, isError: !text.Contains("RESULT: PASS", StringComparison.Ordinal));
         });
         host.AddTool("optimization_items", OptimizationItemsAsync);
         host.AddTool("catalog_reload_probe", async _ =>
@@ -114,7 +113,8 @@ internal static class DebugMcpServer
         {
             var includeLive = args["include_live_power_plan_toggle"]?.GetValue<bool>() ?? false;
             var task = await OnUiAsync(() => HardwarePowerProbe.RunProbeAsync(RequireMainVm(), includeLive));
-            return ToolText(await task);
+            var text = await task;
+            return ToolText(text, isError: !text.Contains("RESULT: PASS", StringComparison.Ordinal));
         });
         host.AddTool("vbs_status", async _ =>
         {
@@ -124,7 +124,8 @@ internal static class DebugMcpServer
         host.AddTool("vbs_probe", async _ =>
         {
             var task = await OnUiAsync(() => VbsProbe.RunProbeAsync(RequireMainVm()));
-            return ToolText(await task);
+            var text = await task;
+            return ToolText(text, isError: !text.Contains("RESULT: PASS", StringComparison.Ordinal));
         });
         host.AddTool("service_probe", ServiceProbeAsync);
         host.AddTool("service_delete", ServiceDeleteAsync);
@@ -132,13 +133,13 @@ internal static class DebugMcpServer
         host.AddTool("group_navigation_probe", async _ =>
         {
             var task = await OnUiAsync(() => GroupNavigationProbe.RunAsync(
-                (Views.MainWindow)Desktop!.MainWindow!, RequireMainVm()));
+                RequireMainWindow(), RequireMainVm()));
             return ToolText(await task);
         });
         host.AddTool("ui_layout_probe", async _ =>
         {
             var task = await OnUiAsync(() => UiLayoutProbe.RunAsync(
-                (Views.MainWindow)Desktop!.MainWindow!, RequireMainVm()));
+                RequireMainWindow(), RequireMainVm()));
             return ToolText(await task);
         });
         host.AddTool("disk_space_items", _ => DiskSpaceItemsAsync());
@@ -164,13 +165,13 @@ internal static class DebugMcpServer
             {
                 "queue" => DiskSpaceOperationQueueProbe.RunAsync(RequireMainVm()),
                 "pause" => DiskSpaceOperationQueueProbe.RunPauseAsync(
-                    (Views.MainWindow)Desktop!.MainWindow!, RequireMainVm()),
+                    RequireMainWindow(), RequireMainVm()),
                 "progress" => DiskSpaceOperationQueueProbe.RunProgressAsync(
-                    (Views.MainWindow)Desktop!.MainWindow!, RequireMainVm()),
+                    RequireMainWindow(), RequireMainVm()),
                 "exit_guard" => DiskSpaceOperationQueueProbe.RunExitGuardAsync(
-                    Desktop!, (Views.MainWindow)Desktop!.MainWindow!, RequireMainVm()),
+                    RequireDesktop(), RequireMainWindow(), RequireMainVm()),
                 "large_size" => DiskSpaceCleanupProbe.LargeSizeHighlightAsync(
-                    (Views.MainWindow)Desktop!.MainWindow!, RequireMainVm()),
+                    RequireMainWindow(), RequireMainVm()),
                 _ => DiskSpaceCleanupProbe.RunAsync(scenario),
             });
             return ToolText(await task);
@@ -184,12 +185,14 @@ internal static class DebugMcpServer
         host.AddTool("startup_details_probe", async _ =>
         {
             var task = await OnUiAsync(StartupDetailsProbe.RunAsync);
-            return ToolText(await task);
+            var text = await task;
+            return ToolText(text, isError: !text.TrimEnd().EndsWith("All checks passed.", StringComparison.Ordinal));
         });
         host.AddTool("startup_delete_probe", async _ =>
         {
             var task = await OnUiAsync(StartupDeleteProbe.RunAsync);
-            return ToolText(await task);
+            var text = await task;
+            return ToolText(text, isError: !text.TrimEnd().EndsWith("All checks passed.", StringComparison.Ordinal));
         });
         host.AddTool("startup_enforce", StartupEnforceAsync);
         host.AddTool("startup_baseline", StartupBaselineAsync);
@@ -197,17 +200,22 @@ internal static class DebugMcpServer
         host.AddTool("startup_auto_apply_probe", async _ =>
         {
             var task = await OnUiAsync(StartupAutoApplyProbe.RunAsync);
-            return ToolText(await task);
+            var text = await task;
+            return ToolText(text, isError: !text.TrimEnd().EndsWith("All checks passed.", StringComparison.Ordinal));
         });
         host.AddTool("startup_service_probe", async args =>
         {
             var task = await OnUiAsync(() => StartupServiceProbe.RunAsync(
                 RequireMainVm(), args["name"]?.GetValue<string>() ?? "W32Time"));
-            return ToolText(await task);
+            var text = await task;
+            return ToolText(text, isError: !text.TrimEnd().EndsWith("All checks passed.", StringComparison.Ordinal));
         });
         host.AddTool("startup_ledger_probe", async args =>
-            ToolText(await StartupLedgerProbe.RunAsync(
-                args["scenario"]?.GetValue<string>() ?? "all")));
+        {
+            var text = await StartupLedgerProbe.RunAsync(
+                args["scenario"]?.GetValue<string>() ?? "all");
+            return ToolText(text, isError: !text.TrimEnd().EndsWith("All checks passed.", StringComparison.Ordinal));
+        });
         host.AddTool("disk_space_scan", DiskSpaceScanAsync);
         host.AddTool("disk_space_clean", DiskSpaceCleanAsync);
         host.AddTool("disk_space_enqueue", DiskSpaceEnqueueAsync);
@@ -226,7 +234,7 @@ internal static class DebugMcpServer
         host.AddTool("auto_update_probe", async _ => ToolText(await AutoUpdateProbe.RunAsync()));
         host.AddTool("storage_move_probe", async _ =>
         {
-            var probe = await OnUiAsync(() => StorageMoveProbe.RunAsync(Desktop!));
+            var probe = await OnUiAsync(() => StorageMoveProbe.RunAsync(RequireDesktop()));
             return ToolText(await probe);
         });
         return host;
@@ -309,7 +317,12 @@ internal static class DebugMcpServer
         sb.AppendLine($"ProgramDir: {AppPaths.ProgramDir}");
         sb.AppendLine($"RuntimeDir: {AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)}");
         sb.AppendLine($@"Pipe: \\.\pipe\{Host.PipeName}");
-        sb.AppendLine($"Process uptime: {DateTime.Now - Process.GetCurrentProcess().StartTime:hh\\:mm\\:ss}.");
+        using var currentProcess = Process.GetCurrentProcess();
+        var uptime = DateTime.Now - currentProcess.StartTime;
+        var uptimeText = uptime.TotalDays >= 1
+            ? $"{(int)uptime.TotalDays}d {uptime:hh\\:mm\\:ss}"
+            : $"{uptime:hh\\:mm\\:ss}";
+        sb.AppendLine($"Process uptime: {uptimeText}.");
         sb.AppendLine($"Log file: {LogManager.CurrentRollingLogFile}");
         sb.AppendLine();
 
@@ -491,8 +504,7 @@ internal static class DebugMcpServer
 
         var text = await OnUiAsync(() =>
         {
-            if (Desktop?.MainWindow?.DataContext is not MainViewModel vm)
-                return "MainViewModel is not available yet.";
+            var vm = RequireMainVm();
 
             var items = vm.OptimizingGroups.Concat(vm.AntivirusGroups).Concat(vm.PersonalGroups)
                 .SelectMany(group => group.Items)
@@ -515,8 +527,7 @@ internal static class DebugMcpServer
     {
         var text = await OnUiAsync(() =>
         {
-            if (Desktop?.MainWindow?.DataContext is not MainViewModel vm)
-                return "MainViewModel is not available yet.";
+            var vm = RequireMainVm();
 
             var sb = new StringBuilder();
             foreach (var group in vm.AllToolGroups)
@@ -538,8 +549,7 @@ internal static class DebugMcpServer
 
         var text = await OnUiAsync(() =>
         {
-            if (Desktop?.MainWindow?.DataContext is not MainViewModel vm)
-                return "MainViewModel is not available yet.";
+            var vm = RequireMainVm();
 
             var categories = new (string Name, List<OptimizationGroup> Groups)[]
             {
@@ -711,10 +721,31 @@ internal static class DebugMcpServer
 
     #region Disk space tools
 
+    private static IClassicDesktopStyleApplicationLifetime RequireDesktop() =>
+        Desktop ?? throw new InvalidOperationException("Desktop lifetime is not available yet.");
+
+    private static Views.MainWindow RequireMainWindow() =>
+        Desktop?.MainWindow as Views.MainWindow
+            ?? throw new InvalidOperationException("MainWindow is not created yet.");
+
     private static MainViewModel RequireMainVm()
     {
         return Desktop?.MainWindow?.DataContext as MainViewModel
             ?? throw new InvalidOperationException("MainViewModel is not available yet.");
+    }
+
+    private static async Task<bool> WaitWithTimeoutAsync(Task work, TimeSpan timeout)
+    {
+        try
+        {
+            await work.WaitAsync(timeout);
+            return false;
+        }
+        catch (TimeoutException)
+        {
+            _ = ObserveQueueRequestAsync(work);
+            return true;
+        }
     }
 
     private static string DescribeDiskSpaceItems(MainViewModel vm)
@@ -809,7 +840,7 @@ internal static class DebugMcpServer
 
         // Start on the UI thread, wait off it: the UI invoker has its own short timeout.
         var scan = await OnUiAsync(() => RequireMainVm().ScanDiskSpaceAsync());
-        var timedOut = await Task.WhenAny(scan, Task.Delay(timeout)) != scan;
+        var timedOut = await WaitWithTimeoutAsync(scan, timeout);
 
         var text = await OnUiAsync(() => DescribeDiskSpaceItems(RequireMainVm()));
         return ToolText((timedOut ? "TIMED OUT waiting for the scan; it keeps running.\n" : "") + text, timedOut);
@@ -834,7 +865,7 @@ internal static class DebugMcpServer
             return (vm.CleanDiskSpaceItemsAsync(items, confirm: false), unknown);
         });
 
-        var timedOut = await Task.WhenAny(clean, Task.Delay(timeout)) != clean;
+        var timedOut = await WaitWithTimeoutAsync(clean, timeout);
         var freed = timedOut ? -1 : await clean;
 
         var text = await OnUiAsync(() => DescribeDiskSpaceItems(RequireMainVm()));
@@ -869,7 +900,7 @@ internal static class DebugMcpServer
         vm.EnsureDiskSpaceItems();
         var item = vm.DiskSpaceItems.FirstOrDefault(item => string.Equals(item.NameKey,
             args["item"]?.GetValue<string>(), StringComparison.OrdinalIgnoreCase));
-        var action = args["action"]?.GetValue<string>();
+        var action = args["action"]?.GetValue<string>()?.Trim().ToLowerInvariant();
         Task request;
         if (item is DiskSpaceCleanupItem cleanup && action == "clean"
             && vm.CleanDiskSpaceItemCommand.CanExecute(cleanup))
@@ -877,7 +908,8 @@ internal static class DebugMcpServer
         else if (item is DiskSpaceRelocationItem relocation && action == "move"
             && vm.MoveDiskSpaceItemCommand.CanExecute(relocation))
         {
-            var root = args["drive"]?.GetValue<string>()?.TrimEnd('\\', ':');
+            var driveArg = args["drive"]?.GetValue<string>();
+            var root = string.IsNullOrWhiteSpace(driveArg) ? null : driveArg.Trim().TrimEnd('\\', '/', ':');
             var drive = root is null ? relocation.SelectedTargetDrive : relocation.TargetDrives.FirstOrDefault(
                 drive => string.Equals(drive.Root.TrimEnd('\\', ':'), root, StringComparison.OrdinalIgnoreCase));
             if (drive is null)
@@ -939,7 +971,7 @@ internal static class DebugMcpServer
         var targetPath = await OnUiAsync(() => item.GetTargetPath(drive));
         var (ok, error) = await OnUiAsync(() => item.CheckAsync(drive)).Unwrap();
 
-        return ToolText(
+        var text = await OnUiAsync(() =>
             $"item={item.NameKey}\n"
             + $"currentLocation={item.CurrentLocation}\n"
             + $"onSystemDrive={item.IsOnSystemDrive}\n"
@@ -947,8 +979,8 @@ internal static class DebugMcpServer
             + $"targetPath={targetPath}\n"
             + $"requiresReboot={item.RequiresReboot}\n"
             + $"validationPassed={ok}\n"
-            + $"validationError={error ?? ""}"
-        );
+            + $"validationError={error ?? ""}");
+        return ToolText(text);
     }
 
     private static async Task<JsonObject> DiskSpaceRelocateAsync(JsonObject args)
@@ -980,7 +1012,7 @@ internal static class DebugMcpServer
             }).Unwrap();
         }
 
-        var timedOut = await Task.WhenAny(work, Task.Delay(timeout)) != work;
+        var timedOut = await WaitWithTimeoutAsync(work, timeout);
         var (succeeded, error) = timedOut ? (false, "TIMED OUT; the operation keeps running.") : await work;
 
         // Re-read so the report shows where the folder is now.
@@ -1006,7 +1038,7 @@ internal static class DebugMcpServer
 
         var (item, _) = await ResolveRelocationTargetAsync(key, null);
         var work = OnUiAsync(() => RequireMainVm().RestoreDiskSpaceItemDefaultAsync(item, confirm: false)).Unwrap();
-        var timedOut = await Task.WhenAny(work, Task.Delay(timeout)) != work;
+        var timedOut = await WaitWithTimeoutAsync(work, timeout);
         var succeeded = !timedOut && await work;
 
         var state = await OnUiAsync(() =>
@@ -1038,7 +1070,7 @@ internal static class DebugMcpServer
             return vm.MoveCheckedDiskSpaceItemsAsync(confirm: false);
         }).Unwrap();
 
-        var timedOut = await Task.WhenAny(work, Task.Delay(timeout)) != work;
+        var timedOut = await WaitWithTimeoutAsync(work, timeout);
         var (succeeded, failed) = timedOut ? (0, 0) : await work;
 
         var text = await OnUiAsync(() => DescribeDiskSpaceItems(RequireMainVm()));
@@ -1061,7 +1093,7 @@ internal static class DebugMcpServer
 
         // Start the scan on the UI thread but wait off it: the UI invoker has a short timeout.
         var scan = await OnUiAsync(() => RequireMainVm().EnsureStartupItemsAsync());
-        var timedOut = await Task.WhenAny(scan, Task.Delay(TimeSpan.FromSeconds(300))) != scan;
+        var timedOut = await WaitWithTimeoutAsync(scan, TimeSpan.FromSeconds(300));
 
         var text = await OnUiAsync(() =>
             DescribeStartupItems(RequireMainVm(), kind, onlyPending, includeHidden, limit));
@@ -1076,7 +1108,7 @@ internal static class DebugMcpServer
             Math.Clamp(args["timeout_seconds"]?.GetValue<int>() ?? 300, 1, 3600));
 
         var scan = await OnUiAsync(() => RequireMainVm().ScanStartupCommand.ExecuteAsync(null));
-        var timedOut = await Task.WhenAny(scan, Task.Delay(timeout)) != scan;
+        var timedOut = await WaitWithTimeoutAsync(scan, timeout);
 
         var text = await OnUiAsync(() =>
             DescribeStartupItems(RequireMainVm(), null, false, false, 200));
@@ -1138,25 +1170,23 @@ internal static class DebugMcpServer
 
         await (await OnUiAsync(() => RequireMainVm().EnsureStartupItemsAsync()));
 
-        var (work, item) = await OnUiAsync(() =>
+        var (work, item, validationError) = await OnUiAsync(() =>
         {
             var vm = RequireMainVm();
             var found = vm.StartupItems.FirstOrDefault(i =>
                 string.Equals(i.Key, key, StringComparison.Ordinal));
             if (found is null)
-                return (Task.FromResult(false), (StartupItem?)null);
+                return ((Task<bool>?)null, (StartupItem?)null, $"No startup item with key '{key}'.");
 
-            return (vm.DeleteStartupItemForDebugAsync(found), found);
+            if (!found.CanDelete)
+                return ((Task<bool>?)null, found,
+                    $"Startup item '{found.Name}' cannot be deleted (orphaned={found.IsOrphaned}, canDelete={found.CanDelete}).");
+
+            return (vm.DeleteStartupItemForDebugAsync(found), found, (string?)null);
         });
 
-        if (item is null)
-            return ToolText($"No startup item with key '{key}'.", isError: true);
-
-        if (!item.CanDelete)
-            return ToolText(
-                $"Startup item '{item.Name}' cannot be deleted (orphaned={item.IsOrphaned}, canDelete={item.CanDelete}).",
-                isError: true
-            );
+        if (validationError is not null || work is null || item is null)
+            return ToolText(validationError ?? $"No startup item with key '{key}'.", isError: true);
 
         var deleted = await work;
         var summary = await OnUiAsync(() =>
@@ -1176,25 +1206,23 @@ internal static class DebugMcpServer
 
         await (await OnUiAsync(() => RequireMainVm().EnsureStartupItemsAsync()));
 
-        var (work, item) = await OnUiAsync(() =>
+        var (work, item, validationError) = await OnUiAsync(() =>
         {
             var vm = RequireMainVm();
             var found = vm.StartupItems.FirstOrDefault(i =>
                 string.Equals(i.Key, key, StringComparison.Ordinal));
             if (found is null)
-                return (Task.FromResult(false), (StartupItem?)null);
+                return ((Task<bool>?)null, (StartupItem?)null, $"No startup item with key '{key}'.");
 
-            return (vm.RunOnceAndDeleteStartupItemForDebugAsync(found), found);
+            if (!found.CanRunOnceAndDelete)
+                return ((Task<bool>?)null, found,
+                    $"Startup item '{found.Name}' cannot be run and deleted (kind={found.Kind}, orphaned={found.IsOrphaned}, canRunOnceAndDelete={found.CanRunOnceAndDelete}).");
+
+            return (vm.RunOnceAndDeleteStartupItemForDebugAsync(found), found, (string?)null);
         });
 
-        if (item is null)
-            return ToolText($"No startup item with key '{key}'.", isError: true);
-
-        if (!item.CanRunOnceAndDelete)
-            return ToolText(
-                $"Startup item '{item.Name}' cannot be run and deleted (kind={item.Kind}, orphaned={item.IsOrphaned}, canRunOnceAndDelete={item.CanRunOnceAndDelete}).",
-                isError: true
-            );
+        if (validationError is not null || work is null || item is null)
+            return ToolText(validationError ?? $"No startup item with key '{key}'.", isError: true);
 
         var ok = await work;
         var summary = await OnUiAsync(() =>
@@ -1217,7 +1245,7 @@ internal static class DebugMcpServer
             RequireMainVm().StartupItems.Count(item => item.NeedsEnforcement));
 
         var work = await OnUiAsync(() => RequireMainVm().EnforceStartupDecisionsForDebugAsync());
-        var timedOut = await Task.WhenAny(work, Task.Delay(timeout)) != work;
+        var timedOut = await WaitWithTimeoutAsync(work, timeout);
 
         var after = await OnUiAsync(() =>
             RequireMainVm().StartupItems.Count(item => item.NeedsEnforcement));

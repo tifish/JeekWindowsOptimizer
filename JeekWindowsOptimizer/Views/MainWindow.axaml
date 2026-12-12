@@ -56,14 +56,8 @@
                     <SolidColorBrush x:Key="AccentTintBorderBrush" Color="#4D4CC2FF" />
                     <SolidColorBrush x:Key="NavSelectedBackgroundBrush" Color="#18FFFFFF" />
 
-                    <!-- Fluent AccentButton overrides -->
-                    <SolidColorBrush x:Key="AccentButtonBackground" Color="#FF4CC2FF" />
-                    <SolidColorBrush x:Key="AccentButtonBackgroundPointerOver" Color="#FF68CCFF" />
-                    <SolidColorBrush x:Key="AccentButtonBackgroundPressed" Color="#FF38B2F0" />
+                    <!-- Disabled CTA button resources -->
                     <SolidColorBrush x:Key="AccentButtonBackgroundDisabled" Color="#FF2F343D" />
-                    <SolidColorBrush x:Key="AccentButtonForeground" Color="#FF07131D" />
-                    <SolidColorBrush x:Key="AccentButtonForegroundPointerOver" Color="#FF07131D" />
-                    <SolidColorBrush x:Key="AccentButtonForegroundPressed" Color="#FF07131D" />
                     <SolidColorBrush x:Key="AccentButtonForegroundDisabled" Color="#FF6C7483" />
 
                     <!-- Semantic Badges & Status -->
@@ -155,19 +149,9 @@
                     <SolidColorBrush x:Key="AccentTintBorderBrush" Color="#3D0067C0" />
                     <SolidColorBrush x:Key="NavSelectedBackgroundBrush" Color="#120067C0" />
 
-                    <!-- Proper Win11 Primary Accent Button in Light Mode -->
-                    <SolidColorBrush x:Key="AccentButtonBackground" Color="#FF0067C0" />
-                    <SolidColorBrush x:Key="AccentButtonBackgroundPointerOver" Color="#FF005AA8" />
-                    <SolidColorBrush x:Key="AccentButtonBackgroundPressed" Color="#FF004B8D" />
+                    <!-- Disabled CTA button resources -->
                     <SolidColorBrush x:Key="AccentButtonBackgroundDisabled" Color="#FFE5E9F0" />
-                    <SolidColorBrush x:Key="AccentButtonForeground" Color="#FFFFFFFF" />
-                    <SolidColorBrush x:Key="AccentButtonForegroundPointerOver" Color="#FFFFFFFF" />
-                    <SolidColorBrush x:Key="AccentButtonForegroundPressed" Color="#FFFFFFFF" />
                     <SolidColorBrush x:Key="AccentButtonForegroundDisabled" Color="#FF9AA3B2" />
-                    <SolidColorBrush x:Key="AccentButtonBorderBrush" Color="#FF005FB0" />
-                    <SolidColorBrush x:Key="AccentButtonBorderBrushPointerOver" Color="#FF005299" />
-                    <SolidColorBrush x:Key="AccentButtonBorderBrushPressed" Color="#FF004582" />
-                    <SolidColorBrush x:Key="AccentButtonBorderBrushDisabled" Color="#FFDCE1EA" />
 
                     <!-- Semantic Badges & Status -->
                     <SolidColorBrush x:Key="SuccessTintBrush" Color="#FFECFDF5" />
@@ -1133,7 +1117,7 @@
                                 Grid.Row="0"
                                 VerticalAlignment="Center"
                                 Classes="cta-primary"
-                                Command="{Binding OptimizeCheckedItems}"
+                                Command="{Binding OptimizeCheckedItemsCommand}"
                                 IsEnabled="{Binding AreOptimizationItemControlsEnabled}">
                                 <StackPanel Orientation="Horizontal" Spacing="8">
                                     <TextBlock Classes="glyph" FontSize="14" Text="&#xE945;" />
@@ -1943,8 +1927,7 @@
                                                                         Classes="cta-compact"
                                                                         Command="{Binding $parent[Window].((local:MainViewModel)DataContext).MoveDiskSpaceItemCommand}"
                                                                         CommandParameter="{Binding}"
-                                                                        Content="{Binding MoveButtonText}"
-                                                                        IsEnabled="{Binding CanMove}" />
+                                                                        Content="{Binding MoveButtonText}" />
                                                                 </StackPanel>
                                                                 <TextBlock
                                                                     HorizontalAlignment="Right"

@@ -61,11 +61,11 @@ public static class PowerShellRunner
         using var process = Process.Start(psi)
             ?? throw new InvalidOperationException("Failed to start powershell.exe.");
 
-        var stdoutTask = process.StandardOutput.ReadToEndAsync(cancellationToken);
-        var stderrTask = process.StandardError.ReadToEndAsync(cancellationToken);
-
         using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeoutCts.CancelAfter(timeoutMs);
+
+        var stdoutTask = process.StandardOutput.ReadToEndAsync(timeoutCts.Token);
+        var stderrTask = process.StandardError.ReadToEndAsync(timeoutCts.Token);
 
         try
         {
@@ -74,6 +74,8 @@ public static class PowerShellRunner
         catch (OperationCanceledException)
         {
             try { process.Kill(entireProcessTree: true); } catch { }
+            try { await process.WaitForExitAsync(CancellationToken.None).ConfigureAwait(false); } catch { }
+            try { await Task.WhenAll(stdoutTask, stderrTask).ConfigureAwait(false); } catch { }
             if (cancellationToken.IsCancellationRequested)
                 throw;
             throw new TimeoutException($"powershell.exe timed out after {timeoutMs} ms.");

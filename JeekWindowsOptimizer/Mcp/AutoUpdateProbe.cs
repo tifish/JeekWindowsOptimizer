@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Text;
 using JeekTools;
 using JeekTools.Update;
 
@@ -214,20 +213,6 @@ internal static class AutoUpdateProbe
         }
     }
 
-    private static Process StartSleepProcess(string exePath, string workingDirectory)
-    {
-        return Process.Start(new ProcessStartInfo
-        {
-            FileName = exePath,
-            Arguments = "127.0.0.1 -n 60",
-            WorkingDirectory = workingDirectory,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-        }) ?? throw new InvalidOperationException($"Failed to start fixture process {exePath}");
-    }
-
     private static async Task WaitForConditionAsync(Func<bool> predicate, TimeSpan timeout, string message)
     {
         var deadline = Environment.TickCount64 + (long)timeout.TotalMilliseconds;
@@ -243,25 +228,6 @@ internal static class AutoUpdateProbe
     {
         if (!condition)
             throw new InvalidOperationException(message);
-    }
-
-    private static void TryKill(Process? proc)
-    {
-        if (proc is null)
-            return;
-        try
-        {
-            if (!proc.HasExited)
-            {
-                proc.Kill(entireProcessTree: true);
-                proc.WaitForExit(3000);
-            }
-        }
-        catch { }
-        finally
-        {
-            proc.Dispose();
-        }
     }
 
     private static void TryDeleteDirectory(string path)

@@ -21,7 +21,7 @@ public static class ShellLinkResolver
         var path = resolved.TargetPath ?? "";
         var args = resolved.Arguments ?? "";
 
-        if (path.Length == 0 && args.Length == 0)
+        if (path.Length == 0)
             return false;
 
         targetPath = path;

@@ -53,7 +53,7 @@ public class DisableSearchHistoryItem : OptimizationItem
             return false;
 
         await OptimizationExecutionScheduler.RunAsync(
-            OptimizationExecutionAffinity.Ui,
+            OptimizationExecutionAffinity.Background,
             OpenSearchPermissionsSettings
         );
 
@@ -65,12 +65,13 @@ public class DisableSearchHistoryItem : OptimizationItem
                     .GetMessageBoxStandard(
                         new MessageBoxStandardParams
                         {
+                            ContentTitle = MessageTitle,
                             ContentMessage = Localizer.Get("DisableSearchHistoryUcpdMessage"),
                             ButtonDefinitions = ButtonEnum.Ok,
                             Icon = Icon.Info,
                             WindowStartupLocation = WindowStartupLocation.CenterScreen,
                             Topmost = true,
-                            FontFamily = "Microsoft YaHei",
+                            FontFamily = Localizer.Get("DefaultFontName"),
                         }
                     )
                     .ShowAsync();
@@ -135,15 +136,27 @@ public class DisableSearchHistoryItem : OptimizationItem
                     Arguments = args,
                     UseShellExecute = false,
                     CreateNoWindow = true,
-                    RedirectStandardOutput = true,
-                    RedirectStandardError = true,
                 }
             );
 
             if (process is null)
                 return false;
 
-            process.WaitForExit(10_000);
+            if (!process.WaitForExit(10_000))
+            {
+                try
+                {
+                    process.Kill(entireProcessTree: true);
+                    process.WaitForExit(2_000);
+                }
+                catch
+                {
+                    // Best-effort cleanup on timeout.
+                }
+
+                return false;
+            }
+
             return process.ExitCode == 0;
         }
         catch
@@ -190,7 +203,7 @@ public class DisableSearchHistoryItem : OptimizationItem
     {
         try
         {
-            Process.Start(
+            using var _ = Process.Start(
                 new ProcessStartInfo("ms-settings:searchpermissions")
                 {
                     UseShellExecute = true,

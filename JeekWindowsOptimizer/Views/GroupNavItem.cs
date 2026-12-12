@@ -1,5 +1,4 @@
 using CommunityToolkit.Mvvm.ComponentModel;
-using Jeek.Avalonia.Localization;
 using JeekWindowsOptimizer.Startup;
 
 namespace JeekWindowsOptimizer;
@@ -46,19 +45,6 @@ public partial class GroupNavItem : ObservableObject
     public string PendingBadgeText =>
         PendingCount < ItemCount ? $"{PendingCount}/{ItemCount}" : PendingCount.ToString();
 
-    public string DisplayText
-    {
-        get
-        {
-            // The Startup group renders its own text: it also carries the count of items still
-            // waiting for a decision, which is the number the user is actually navigating by.
-            if (StartupGroup is { } startupGroup)
-                return startupGroup.NavDisplayName;
-
-            return $"{DisplayName} ({ItemCount})";
-        }
-    }
-
     public static GroupNavItem FromOptimizationGroup(OptimizationGroup group) =>
         new()
         {
@@ -96,6 +82,5 @@ public partial class GroupNavItem : ObservableObject
         OnPropertyChanged(nameof(HasPending));
         OnPropertyChanged(nameof(ShowNeutralCount));
         OnPropertyChanged(nameof(PendingBadgeText));
-        OnPropertyChanged(nameof(DisplayText));
     }
 }

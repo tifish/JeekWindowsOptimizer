@@ -82,7 +82,52 @@ public class DriverItem(string groupNameKey, string nameKey, string descriptionK
 
     public bool IsProductPresent()
     {
-        return GetDriverPaths().Count > 0 || GetExistingServiceNames().Count > 0;
+        foreach (var pattern in DriverPathPatterns)
+        {
+            try
+            {
+                if (pattern.Contains('*') || pattern.Contains('?'))
+                {
+                    var folderPath = Path.GetDirectoryName(pattern);
+                    var namePattern = Path.GetFileName(pattern);
+
+                    if (string.IsNullOrEmpty(folderPath) || string.IsNullOrEmpty(namePattern))
+                        continue;
+                    if (
+                        Directory.Exists(folderPath)
+                        && Directory.EnumerateFileSystemEntries(folderPath, namePattern).Any()
+                    )
+                        return true;
+                }
+                else if (Directory.Exists(pattern) || File.Exists(pattern))
+                {
+                    return true;
+                }
+            }
+            catch
+            {
+                // Ignore inaccessible or invalid patterns.
+            }
+        }
+
+        foreach (var serviceName in ServiceNames)
+        {
+            if (string.IsNullOrWhiteSpace(serviceName))
+                continue;
+
+            try
+            {
+                using var service = new WindowsService(serviceName);
+                if (service.Exists())
+                    return true;
+            }
+            catch
+            {
+                // Ignore individual service probe failures.
+            }
+        }
+
+        return false;
     }
 
     public override async Task Initialize()
@@ -117,6 +162,7 @@ public class DriverItem(string groupNameKey, string nameKey, string descriptionK
                         .GetMessageBoxStandard(
                             new MessageBoxStandardParams
                             {
+                                ContentTitle = MessageTitle,
                                 ContentMessage = string.Format(
                                         Localizer.Get("PleaseUninstallDriver"),
                                         Name
@@ -126,7 +172,7 @@ public class DriverItem(string groupNameKey, string nameKey, string descriptionK
                                 Icon = Icon.Info,
                                 WindowStartupLocation = WindowStartupLocation.CenterScreen,
                                 Topmost = true,
-                                FontFamily = "Microsoft YaHei",
+                                FontFamily = Localizer.Get("DefaultFontName"),
                             }
                         )
                         .ShowAsync();
@@ -137,12 +183,14 @@ public class DriverItem(string groupNameKey, string nameKey, string descriptionK
             await OptimizationExecutionScheduler.RunAsync(
                 OptimizationExecutionAffinity.Background,
                 () =>
-                    Process.Start(
+                {
+                    using var _ = Process.Start(
                         new ProcessStartInfo("ms-settings:appsfeatures-app")
                         {
                             UseShellExecute = true,
                         }
-                    )
+                    );
+                }
             );
         }
 

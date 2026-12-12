@@ -83,6 +83,11 @@ public static class StartupRegistryScanner
                 if (key is null)
                     continue;
 
+                using var approvedBaseKey = location.ApprovedSubKey is not null
+                    ? RegistryKey.OpenBaseKey(location.Hive, RegistryView.Registry64)
+                    : null;
+                using var approvedKey = TryOpenApprovedKey(approvedBaseKey, location);
+
                 foreach (var valueName in key.GetValueNames())
                 {
                     if (string.IsNullOrEmpty(valueName))
@@ -92,11 +97,13 @@ public static class StartupRegistryScanner
                     if (string.IsNullOrWhiteSpace(command))
                         continue;
 
-                    // The 64-bit and 32-bit views return the same values on a 64-bit-only key.
-                    if (!seen.Add($"{location.Hive}|{location.SubKey}|{valueName}|{command}"))
+                    // HKCU\...\Run is shared between 64-bit and 32-bit views, whereas
+                    // HKLM\...\Run and HKLM\...\WOW6432Node\...\Run are distinct keys that both run.
+                    var viewTag = location.Hive == RegistryHive.LocalMachine ? location.View.ToString() : "";
+                    if (!seen.Add($"{location.Hive}|{viewTag}|{location.SubKey}|{valueName}|{command}"))
                         continue;
 
-                    var approved = ReadApprovedState(location, valueName);
+                    var enabled = ReadApprovedEnabled(approvedKey, location, valueName);
 
                     entries.Add(
                         new RawStartupEntry
@@ -106,7 +113,7 @@ public static class StartupRegistryScanner
                             Location = location.DisplayPath,
                             Command = command,
                             ImagePath = StartupIdentity.ExtractImagePath(command),
-                            IsEnabled = approved.Enabled,
+                            IsEnabled = enabled,
                             CanToggle = !location.PolicyManaged && location.ApprovedSubKey is not null,
                             ReadOnlyReasonKey = location.PolicyManaged
                                 ? "StartupStatusPolicyManaged"
@@ -153,7 +160,7 @@ public static class StartupRegistryScanner
         approvedSubKey = "";
         valueName = "";
 
-        var parts = handle?.Split('|');
+        var parts = handle?.Split('|', 4);
         if (parts is not { Length: 4 })
             return false;
         if (!Enum.TryParse(parts[0], out hive) || !Enum.TryParse(parts[1], out view))
@@ -166,24 +173,39 @@ public static class StartupRegistryScanner
         return valueName.Length > 0;
     }
 
+    private static RegistryKey? TryOpenApprovedKey(RegistryKey? baseKey, RunLocation location)
+    {
+        if (baseKey is null || location.ApprovedSubKey is null)
+            return null;
+
+        try
+        {
+            return baseKey.OpenSubKey($@"{ApprovedRoot}\{location.ApprovedSubKey}");
+        }
+        catch (Exception ex)
+        {
+            Log.ZLogWarning(ex, $"Failed to open StartupApproved key {location.ApprovedSubKey}");
+            StartupScanIssues.Report(ApprovedDisplayPath(location.Hive, location.ApprovedSubKey, ""), ex);
+            return null;
+        }
+    }
+
     /// <summary>
     ///     Reads the StartupApproved switch. The value is a 12-byte blob whose first byte carries the
     ///     state: bit 0 set means disabled. A missing value means the entry has never been switched
     ///     off, so it is enabled.
     /// </summary>
-    private static (bool Enabled, byte[]? Raw) ReadApprovedState(RunLocation location, string valueName)
+    private static bool ReadApprovedEnabled(RegistryKey? key, RunLocation location, string valueName)
     {
-        if (location.ApprovedSubKey is null)
-            return (true, null);
+        if (location.ApprovedSubKey is null || key is null)
+            return true;
 
         try
         {
-            using var baseKey = RegistryKey.OpenBaseKey(location.Hive, RegistryView.Registry64);
-            using var key = baseKey.OpenSubKey($@"{ApprovedRoot}\{location.ApprovedSubKey}");
-            if (key?.GetValue(valueName) is not byte[] { Length: > 0 } raw)
-                return (true, null);
+            if (key.GetValue(valueName) is not byte[] { Length: > 0 } raw)
+                return true;
 
-            return ((raw[0] & 1) == 0, raw);
+            return (raw[0] & 1) == 0;
         }
         catch (Exception ex)
         {
@@ -191,7 +213,7 @@ public static class StartupRegistryScanner
             // Unreadable reads as enabled, which can make a denied entry look switched on again,
             // so the tab must say so.
             StartupScanIssues.Report(ApprovedDisplayPath(location.Hive, location.ApprovedSubKey, valueName), ex);
-            return (true, null);
+            return true;
         }
     }
 
@@ -271,19 +293,6 @@ public static class StartupRegistryScanner
         }
     }
 
-    /// <summary>Sets a Startup folder shortcut's StartupApproved switch, keyed by file name.</summary>
-    public static bool SetStartupFolderEnabled(
-        bool perUser,
-        string fileName,
-        bool enabled,
-        out string? error
-    ) =>
-        SetEnabled(
-            $"{(perUser ? RegistryHive.CurrentUser : RegistryHive.LocalMachine)}|{RegistryView.Registry64}|StartupFolder|{fileName}",
-            enabled,
-            out error
-        );
-
     /// <summary>Reads a Startup folder shortcut's StartupApproved switch.</summary>
     public static bool IsStartupFolderEnabled(bool perUser, string fileName)
     {
@@ -294,7 +303,9 @@ public static class StartupRegistryScanner
             "StartupFolder",
             false
         );
-        return ReadApprovedState(location, fileName).Enabled;
+        using var baseKey = RegistryKey.OpenBaseKey(location.Hive, RegistryView.Registry64);
+        using var approvedKey = TryOpenApprovedKey(baseKey, location);
+        return ReadApprovedEnabled(approvedKey, location, fileName);
     }
 
     /// <summary>The handle <see cref="SetEnabled" /> expects for a Startup folder shortcut.</summary>

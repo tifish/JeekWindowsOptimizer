@@ -23,11 +23,8 @@ public partial class ToolGroup : ObservableObject
 
     public int ItemCount => Items.Count;
 
-    public string NavDisplayName => $"{Name} ({Items.Count})";
-
     public void NotifyLanguageChanged()
     {
         OnPropertyChanged(nameof(Name));
-        OnPropertyChanged(nameof(NavDisplayName));
     }
 }

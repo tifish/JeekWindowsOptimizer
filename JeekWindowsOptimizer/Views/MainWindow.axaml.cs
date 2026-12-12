@@ -18,7 +18,7 @@ namespace JeekWindowsOptimizer.Views;
 
 public partial class MainWindow : Window
 {
-    private static readonly ILogger Log = LogManager.CreateLogger<MainViewModel>();
+    private static readonly ILogger Log = LogManager.CreateLogger<MainWindow>();
 
     private MainViewModel? _subscribedViewModel;
     private bool _allowCloseWithoutPrompt;
@@ -114,6 +114,7 @@ public partial class MainWindow : Window
         }
 
         SaveUncheckedOptimizationItemsIfChanged();
+        Localizer.LanguageChanged -= OnLanguageChanged;
         if (_subscribedViewModel is not null)
         {
             _subscribedViewModel.ScrollToGroupRequested -= OnScrollToGroupRequested;
@@ -389,23 +390,13 @@ public partial class MainWindow : Window
         e.Handled = true;
     }
 
-    private void SearchButton_OnClick(object? sender, RoutedEventArgs e)
-    {
-        if (DataContext is not MainViewModel vm)
-            return;
-
-        vm.ToggleSearchCommand.Execute(null);
-        if (vm.IsSearchVisible)
-            FocusSearchTextBox();
-    }
-
     private void SearchTextBox_OnKeyDown(object? sender, KeyEventArgs e)
     {
         if (e.Key != Key.Escape)
             return;
 
         if (DataContext is MainViewModel vm)
-            vm.ExitSearchCommand.Execute(null);
+            vm.SearchText = "";
 
         Focus();
         e.Handled = true;
@@ -413,10 +404,6 @@ public partial class MainWindow : Window
 
     private void ShowSearchAndFocus()
     {
-        if (DataContext is not MainViewModel vm)
-            return;
-
-        vm.ShowSearchCommand.Execute(null);
         FocusSearchTextBox();
     }
 
@@ -435,15 +422,22 @@ public partial class MainWindow : Window
     // ReSharper disable once AsyncVoidMethod
     private async void ToggleButton_OnIsCheckedChanged(object? sender, RoutedEventArgs e)
     {
-        var toggleButton = (ToggleButton)sender!;
-        if (toggleButton.DataContext is not OptimizationItem optimizationItem)
+        if (sender is not ToggleButton { DataContext: OptimizationItem optimizationItem } toggleButton)
             return;
+        if (DataContext is not MainViewModel model)
+            return;
+
         var isOptimized = toggleButton.IsChecked ?? false;
 
         if (optimizationItem.IsOptimized == isOptimized)
             return;
 
-        var model = (MainViewModel)DataContext!;
+        if (model.IsBusy)
+        {
+            Dispatcher.UIThread.Post(() => toggleButton.IsChecked = optimizationItem.IsOptimized);
+            return;
+        }
+
         model.IsBusy = true;
         model.StatusMessage = string.Format(Localizer.Get("OperatingItem"), optimizationItem.Name);
 
@@ -469,13 +463,7 @@ public partial class MainWindow : Window
 
             if (toggleButton.IsChecked != optimizationItem.IsOptimized)
                 // Changing the toggle immediately can leave a stale visual state, so delay it.
-                SynchronizationContext.Current!.Post(
-                    _ =>
-                    {
-                        toggleButton.IsChecked = optimizationItem.IsOptimized;
-                    },
-                    null
-                );
+                Dispatcher.UIThread.Post(() => toggleButton.IsChecked = optimizationItem.IsOptimized);
 
             model.IsBusy = false;
             model.StatusMessage = string.Format(

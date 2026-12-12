@@ -19,7 +19,7 @@ public sealed class LcuCleanupItem : FixedDirectoryCleanupItem
     internal LcuCleanupItem(string windowsDirectory, Func<bool> pending, Func<bool> busy, Func<DateTime> boot)
         : base(Path.Join(windowsDirectory, "servicing", "LCU")) { _pending = pending; _busy = busy; _boot = boot; }
 
-    private bool ChangedSinceBoot()
+    private bool ChangedSinceBoot(CancellationToken cancellationToken)
     {
         if (!Directory.Exists(DirectoryPath) || !FileSystemCleaner.IsPlainDirectoryPath(DirectoryPath)) return false;
         var boot = _boot();
@@ -27,7 +27,8 @@ public sealed class LcuCleanupItem : FixedDirectoryCleanupItem
             AttributesToSkip = FileAttributes.ReparsePoint };
         foreach (var entry in new DirectoryInfo(DirectoryPath).EnumerateFileSystemInfos("*", options))
         {
-            PauseGate.WaitCurrentIfPaused(CancellationToken.None);
+            cancellationToken.ThrowIfCancellationRequested();
+            PauseGate.WaitCurrentIfPaused(cancellationToken);
             CleanupProgress.ReportPreparingItem("DiskSpacePreparingValidating");
             if (entry.CreationTimeUtc >= boot || entry.LastWriteTimeUtc >= boot)
                 return true;
@@ -37,20 +38,22 @@ public sealed class LcuCleanupItem : FixedDirectoryCleanupItem
 
     protected override async Task<long> ScanCore(CancellationToken cancellationToken)
     {
-        NeedsReboot = _pending() || ChangedSinceBoot();
+        NeedsReboot = _pending() || ChangedSinceBoot(cancellationToken);
         ServicingBusy = _busy();
         return await base.ScanCore(cancellationToken);
     }
 
-    protected override void ValidateCleanup()
+    protected override void ValidateCleanup() => ValidateCleanup(CancellationToken.None);
+
+    private void ValidateCleanup(CancellationToken cancellationToken)
     {
-        if (_pending() || ChangedSinceBoot()) throw new IOException(Localizer.Get("LcuNeedsReboot"));
+        if (_pending() || ChangedSinceBoot(cancellationToken)) throw new IOException(Localizer.Get("LcuNeedsReboot"));
         if (_busy()) throw new IOException(Localizer.Get("LcuServicingBusy"));
     }
 
     protected override Task<bool> CleanCore(CancellationToken cancellationToken)
     {
-        ValidateCleanup();
+        ValidateCleanup(cancellationToken);
         if (!FileSystemCleaner.IsPlainDirectoryPath(DirectoryPath)) throw new IOException("LCU path contains a reparse point.");
         if (!Directory.Exists(DirectoryPath)) return Task.FromResult(true);
         foreach (var entry in new DirectoryInfo(DirectoryPath).EnumerateFileSystemInfos())

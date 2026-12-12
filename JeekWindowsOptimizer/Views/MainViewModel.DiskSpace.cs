@@ -370,6 +370,13 @@ public partial class MainViewModel
         RefreshDisplayedDiskSpaceGroups();
     }
 
+    private void DetachDiskSpaceHandlers()
+    {
+        if (_diskSpaceItemsCreated)
+            OperationQueue.Changed -= OnOperationQueueChanged;
+        UpdateTrackedQueueItem(null);
+    }
+
     private void AddDiskSpaceItem(DiskSpaceItem item, bool insertBeforeDeveloperCaches = false)
     {
         if (item is DiskSpaceCleanupItem cleanupItem
@@ -541,7 +548,6 @@ public partial class MainViewModel
             IsDiskSpaceScanning = false;
             RefreshDisplayedDiskSpaceGroups();
             RefreshDiskSpaceGroupTargetDrives();
-            NotifyDiskSpaceProgressChanged();
             UpdateDiskSpaceSummary();
             if (!IsDiskSpaceBusy)
             {
@@ -553,8 +559,6 @@ public partial class MainViewModel
             }
         }
     }
-
-    private long TotalReclaimableBytes => DiskSpaceCleanupItems.Sum(item => item.ReclaimableBytes);
 
     /// <summary>
     ///     Items whose size is only an upper bound (shadow storage keeps the newest snapshot, a
@@ -747,7 +751,6 @@ public partial class MainViewModel
         UpdateTrackedQueueItem(OperationQueue.CurrentItem);
         IsDiskSpaceBusy = OperationQueue.IsRunning;
         UpdateOperationQueueStatusMessage();
-        NotifyDiskSpaceProgressChanged();
         UpdateDiskSpaceSummary();
         if (!OperationQueue.IsRunning && OperationQueue.RequiresReboot)
         {
@@ -772,9 +775,6 @@ public partial class MainViewModel
         if (e.PropertyName is nameof(DiskSpaceCleanupItem.ProgressPercent)
             or nameof(DiskSpaceCleanupItem.HasDeterminateProgress)
             or nameof(DiskSpaceCleanupItem.ProgressText)
-            or nameof(DiskSpaceRelocationItem.ProgressPercent)
-            or nameof(DiskSpaceRelocationItem.HasDeterminateProgress)
-            or nameof(DiskSpaceRelocationItem.ProgressText)
             or nameof(DiskSpaceItem.IsPaused))
         {
             UpdateOperationQueueStatusMessage();
@@ -983,7 +983,9 @@ public partial class MainViewModel
             );
             if (moves.Any(m => m.Item.TargetHasContent(m.Drive)))
                 message += "\n" + Localizer.Get("DiskSpaceMoveTargetExistsNote");
-            message += "\n\n" + string.Join("\n", moves.Select(m => m.Item.MoveNotice).Where(n => n.Length > 0).Distinct());
+            var notices = string.Join("\n", moves.Select(m => m.Item.MoveNotice).Where(n => n.Length > 0).Distinct());
+            if (notices.Length > 0)
+                message += "\n\n" + notices;
 
             var result = await ShowUpdateDialogAsync(
                 Localizer.Get("DiskSpaceBatchMoveConfirmTitle"),
@@ -1066,10 +1068,13 @@ public partial class MainViewModel
             return false;
         if (confirm)
         {
+            var message = string.Format(Localizer.Get("DiskSpaceRestoreDefaultConfirmMessage"),
+                item.Name, item.CurrentLocation, item.DefaultLocationText, item.SizeText);
+            if (item.MoveNotice.Length > 0)
+                message += "\n\n" + item.MoveNotice;
             var result = await ShowUpdateDialogAsync(
                 Localizer.Get("DiskSpaceRestoreDefaultConfirmTitle"),
-                string.Format(Localizer.Get("DiskSpaceRestoreDefaultConfirmMessage"),
-                    item.Name, item.CurrentLocation, item.DefaultLocationText, item.SizeText) + "\n\n" + item.MoveNotice,
+                message,
                 ButtonEnum.YesNo, MsBox.Avalonia.Enums.Icon.Question);
             if (result != ButtonResult.Yes)
                 return false;

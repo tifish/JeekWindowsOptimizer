@@ -52,13 +52,33 @@ public sealed class DeveloperCacheCleanupItem : DiskSpaceCleanupItem
             "PackageManagers" => ["choco"],
             _ => [],
         };
-        foreach (var name in names)
+        if (names.Length == 0)
+            return false;
+        if (names.Length <= 2)
         {
-            var processes = Process.GetProcessesByName(name);
-            try { if (processes.Length > 0) return true; }
-            finally { foreach (var process in processes) process.Dispose(); }
+            foreach (var name in names)
+            {
+                var processes = Process.GetProcessesByName(name);
+                try { if (processes.Length > 0) return true; }
+                finally { foreach (var process in processes) process.Dispose(); }
+            }
+            return false;
         }
-        return false;
+        var targets = new HashSet<string>(names, StringComparer.OrdinalIgnoreCase);
+        var allProcesses = Process.GetProcesses();
+        try
+        {
+            foreach (var process in allProcesses)
+            {
+                if (targets.Contains(process.ProcessName))
+                    return true;
+            }
+            return false;
+        }
+        finally
+        {
+            foreach (var process in allProcesses) process.Dispose();
+        }
     }
 
     private string[] Resolve() => _paths.Resolve(Kind).Select(Path.GetFullPath)
@@ -92,12 +112,6 @@ public sealed class DeveloperCacheCleanupItem : DiskSpaceCleanupItem
         catch (IOException) { throw new IOException(Localizer.Get("DeveloperCacheUnsafePath")); }
     }
 
-    private void ValidateRootOnly(string path)
-    {
-        try { _paths.ValidateRoot(path); }
-        catch (IOException) { throw new IOException(Localizer.Get("DeveloperCacheUnsafePath")); }
-    }
-
     protected override Task<long> ScanCore(CancellationToken cancellationToken)
     {
         CachePaths = Resolve();
@@ -122,7 +136,6 @@ public sealed class DeveloperCacheCleanupItem : DiskSpaceCleanupItem
         {
             PauseGate.WaitCurrentIfPaused(cancellationToken);
             if (!SkipsInUseFiles && _busy()) throw new IOException(Localizer.Get("DeveloperCacheBusy"));
-            ValidateRootOnly(path);
             if (AllowsInternalSymlinks)
                 FileSystemCleaner.DeleteDirectoryContentsRemovingLinks(path, cancellationToken);
             else

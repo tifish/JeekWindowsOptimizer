@@ -81,21 +81,42 @@ internal sealed class StartupDecisionShardStore
     /// <summary>Legacy single-file path (<c>Config/StartupDecisions.json</c>), read as a fallback layer when present.</summary>
     public string LegacyFilePath => Path.Combine(ConfigDir, StartupDecisionStore.LegacyFileName);
 
+    private bool _isPoisoned;
+    private string? _poisonReason;
+    private string? _lastSaveError;
+    private DateTime? _lastSavedUtc;
+
     /// <summary>
     ///     True when this machine's own shard (or a sole legacy file, or a future-version shard)
     ///     could not be read safely. While poisoned the store refuses to write.
     /// </summary>
-    public bool IsPoisoned { get; private set; }
+    public bool IsPoisoned
+    {
+        get { lock (_gate) return _isPoisoned; }
+        private set { lock (_gate) _isPoisoned = value; }
+    }
 
-    public string? PoisonReason { get; private set; }
+    public string? PoisonReason
+    {
+        get { lock (_gate) return _poisonReason; }
+        private set { lock (_gate) _poisonReason = value; }
+    }
 
     /// <summary>
     ///     Why the last write of this machine's shard failed, with the path and the exception; null
     ///     once a write succeeds. Background saves have no caller to report to, so the tab shows this.
     /// </summary>
-    public string? LastSaveError { get; private set; }
+    public string? LastSaveError
+    {
+        get { lock (_gate) return _lastSaveError; }
+        private set { lock (_gate) _lastSaveError = value; }
+    }
 
-    public DateTime? LastSavedUtc { get; private set; }
+    public DateTime? LastSavedUtc
+    {
+        get { lock (_gate) return _lastSavedUtc; }
+        private set { lock (_gate) _lastSavedUtc = value; }
+    }
 
     /// <summary>Raised on a worker thread when <see cref="LastSaveError" /> changes.</summary>
     public event Action? SaveStateChanged;
@@ -167,7 +188,7 @@ internal sealed class StartupDecisionShardStore
             _pendingForgetAllMinEpoch = 0;
 
             var disk = LoadMergedFromDisk(ConfigDir, OwnShardPath);
-            ApplyDiskReadLocked(disk, replaceInMemory: true);
+            ApplyDiskReadLocked(disk);
         }
     }
 
@@ -182,7 +203,7 @@ internal sealed class StartupDecisionShardStore
         {
             var before = SerializeCanonical(_ledger);
             var disk = LoadMergedFromDisk(ConfigDir, OwnShardPath);
-            ApplyDiskReadLocked(disk, replaceInMemory: true);
+            ApplyDiskReadLocked(disk);
 
             var after = SerializeCanonical(_ledger);
             changed = !string.Equals(before, after, StringComparison.Ordinal);
@@ -214,7 +235,7 @@ internal sealed class StartupDecisionShardStore
             if (!hasCarryOver)
             {
                 var disk = LoadMergedFromDisk(ConfigDir, OwnShardPath);
-                ApplyDiskReadLocked(disk, replaceInMemory: true);
+                ApplyDiskReadLocked(disk);
             }
             else
             {
@@ -341,41 +362,39 @@ internal sealed class StartupDecisionShardStore
     /// </summary>
     public string? SaveAndVerify(string key, StartupDecision decision)
     {
-        string shardPath;
-        string configDir;
         lock (_gate)
         {
             _saveTimer?.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
             if (!FlushLocked(forceWrite: false, carryOver: null))
                 return LastSaveError
                     ?? (IsPoisoned ? $"{OwnShardPath}: {PoisonReason}" : $"{OwnShardPath}: save failed");
-            shardPath = OwnShardPath;
-            configDir = ConfigDir;
+            var shardPath = OwnShardPath;
+            var configDir = ConfigDir;
+
+            if (!TryReadLedgerFile(shardPath, out var own, out var readError))
+                return string.Format(
+                    Jeek.Avalonia.Localization.Localizer.Get("StartupSaveVerifyUnreadable"),
+                    shardPath,
+                    readError ?? "file not found after writing it"
+                );
+            if (!own!.Entries.TryGetValue(key, out var written) || written.Decision != decision)
+                return string.Format(
+                    Jeek.Avalonia.Localization.Localizer.Get("StartupSaveVerifyMissing"),
+                    shardPath,
+                    written?.Decision.ToString() ?? "(none)"
+                );
+
+            var merged = LoadMergedFromDisk(configDir, shardPath);
+            if (!merged.Merged.Entries.TryGetValue(key, out var effective) || effective.Decision != decision)
+                return string.Format(
+                    Jeek.Avalonia.Localization.Localizer.Get("StartupSaveVerifyOverridden"),
+                    effective?.Decision.ToString() ?? "(none)",
+                    $"epoch {merged.Merged.Epoch} vs {own.Epoch}, clock {effective?.Clock} on {effective?.Machine}",
+                    string.Join("\n", merged.LoadedFiles)
+                );
+
+            return null;
         }
-
-        if (!TryReadLedgerFile(shardPath, out var own, out var readError))
-            return string.Format(
-                Jeek.Avalonia.Localization.Localizer.Get("StartupSaveVerifyUnreadable"),
-                shardPath,
-                readError ?? "file not found after writing it"
-            );
-        if (!own!.Entries.TryGetValue(key, out var written) || written.Decision != decision)
-            return string.Format(
-                Jeek.Avalonia.Localization.Localizer.Get("StartupSaveVerifyMissing"),
-                shardPath,
-                written?.Decision.ToString() ?? "(none)"
-            );
-
-        var merged = LoadMergedFromDisk(configDir, shardPath);
-        if (!merged.Merged.Entries.TryGetValue(key, out var effective) || effective.Decision != decision)
-            return string.Format(
-                Jeek.Avalonia.Localization.Localizer.Get("StartupSaveVerifyOverridden"),
-                effective?.Decision.ToString() ?? "(none)",
-                $"epoch {merged.Merged.Epoch} vs {own.Epoch}, clock {effective?.Clock} on {effective?.Machine}",
-                string.Join("\n", merged.LoadedFiles)
-            );
-
-        return null;
     }
 
     /// <summary>Writes any pending changes immediately to this machine's own shard.</summary>
@@ -441,7 +460,7 @@ internal sealed class StartupDecisionShardStore
 
             // Local edits performed right now must strictly beat any remote shard that
             // arrived on disk before the watcher debounced a reload (handles clock skew too).
-            foreach (var (key, edit) in _pendingLocalEdits)
+            foreach (var (key, edit) in _pendingLocalEdits.OrderBy(p => p.Value.Clock))
             {
                 var toApply = edit.Clone();
                 var nowMs = nowUtcMsOverride ?? DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
@@ -605,7 +624,7 @@ internal sealed class StartupDecisionShardStore
 
     // ---------- Disk loading & merge ----------
 
-    private void ApplyDiskReadLocked(DiskLoadResult disk, bool replaceInMemory)
+    private void ApplyDiskReadLocked(DiskLoadResult disk)
     {
         if (TryCheckPoison(disk, out var poisonReason))
         {
@@ -617,8 +636,6 @@ internal sealed class StartupDecisionShardStore
         }
 
         var next = disk.HasAnyReadableFile ? disk.Merged.Clone() : new StartupDecisionLedger();
-        if (!replaceInMemory)
-            next = StartupDecisionLedger.Merge(_ledger, next);
 
         // Preserve any unsaved local reset or edits if a reload raced with a pending save.
         if (_pendingForgetAll)
@@ -888,15 +905,13 @@ internal sealed class StartupDecisionShardStore
                 error = null;
                 return false;
             }
-            catch (IOException ex) when (attempt + 1 < maxAttempts)
+            catch (IOException) when (attempt + 1 < maxAttempts)
             {
                 Thread.Sleep(50 * (attempt + 1));
-                error = ex.Message;
             }
-            catch (UnauthorizedAccessException ex) when (attempt + 1 < maxAttempts)
+            catch (UnauthorizedAccessException) when (attempt + 1 < maxAttempts)
             {
                 Thread.Sleep(50 * (attempt + 1));
-                error = ex.Message;
             }
             catch (Exception ex)
             {
@@ -1052,17 +1067,6 @@ internal sealed class StartupDecisionShardStore
                 or "LPT9";
     }
 
-    // ---------- Test seam ----------
-
-    internal void ReplaceForTesting(StartupDecisionLedger ledger)
-    {
-        lock (_gate)
-        {
-            ledger.Normalize();
-            _ledger = ledger;
-        }
-    }
-
     internal sealed record DiskLoadResult(
         StartupDecisionLedger Merged,
         bool HasAnyReadableFile,
@@ -1160,8 +1164,6 @@ public static partial class StartupDecisionStore
             Live.SyncWithCurrentLocation(notify: true);
     }
 
-    public static StartupDecisionEntry? Find(string key) => Live.Find(key);
-
     public static Dictionary<string, StartupDecisionEntry> Snapshot() => Live.Snapshot();
 
     public static int Count => Live.Count;
@@ -1199,8 +1201,4 @@ public static partial class StartupDecisionStore
 
     internal static string SanitizeMachineName(string? rawName) =>
         StartupDecisionShardStore.SanitizeMachineName(rawName);
-
-    /// <summary>Replaces the in-memory ledger without touching disk. Debug probes only.</summary>
-    internal static void ReplaceForTesting(StartupDecisionLedger ledger) =>
-        Live.ReplaceForTesting(ledger);
 }

@@ -17,7 +17,11 @@ public class SetIdleTimeItem : OptimizationItem
     {
         IsOptimized = await OptimizationExecutionScheduler.RunAsync(
             OptimizationExecutionAffinity.Background,
-            () => SleepTime == 0 && HibernateTime == 0
+            () =>
+            {
+                var plan = PowerManager.GetActivePlan();
+                return GetSleepTime(plan) == 0 && GetHibernateTime(plan) == 0;
+            }
         );
     }
 
@@ -30,51 +34,60 @@ public class SetIdleTimeItem : OptimizationItem
                 if (!value)
                     return false;
 
-                SleepTime = 0;
-                HibernateTime = 0;
-                return true;
+                var plan = PowerManager.GetActivePlan();
+                SetSleepTime(plan, 0);
+                SetHibernateTime(plan, 0);
+                return GetSleepTime(plan) == 0 && GetHibernateTime(plan) == 0;
             }
         );
     }
 
     public static int SleepTime
     {
-        get =>
-            (int)
-                PowerManager.GetPlanSetting(
-                    PowerManager.GetActivePlan(),
-                    SettingSubgroup.SLEEP_SUBGROUP,
-                    Setting.STANDBYIDLE,
-                    PowerSource.AC
-                );
-        set =>
-            PowerManager.SetPlanSetting(
-                PowerManager.GetActivePlan(),
-                SettingSubgroup.SLEEP_SUBGROUP,
-                Setting.STANDBYIDLE,
-                PowerSource.AC,
-                (uint)value
-            );
+        get => GetSleepTime(PowerManager.GetActivePlan());
+        set => SetSleepTime(PowerManager.GetActivePlan(), value);
     }
 
     public static int HibernateTime
     {
-        get =>
-            (int)
-                PowerManager.GetPlanSetting(
-                    PowerManager.GetActivePlan(),
-                    SettingSubgroup.SLEEP_SUBGROUP,
-                    Setting.HIBERNATEIDLE,
-                    PowerSource.AC
-                );
-        set =>
-            PowerManager.SetPlanSetting(
-                PowerManager.GetActivePlan(),
+        get => GetHibernateTime(PowerManager.GetActivePlan());
+        set => SetHibernateTime(PowerManager.GetActivePlan(), value);
+    }
+
+    private static int GetSleepTime(Guid plan) =>
+        (int)
+            PowerManager.GetPlanSetting(
+                plan,
+                SettingSubgroup.SLEEP_SUBGROUP,
+                Setting.STANDBYIDLE,
+                PowerSource.AC
+            );
+
+    private static void SetSleepTime(Guid plan, int value) =>
+        PowerManager.SetPlanSetting(
+            plan,
+            SettingSubgroup.SLEEP_SUBGROUP,
+            Setting.STANDBYIDLE,
+            PowerSource.AC,
+            (uint)value
+        );
+
+    private static int GetHibernateTime(Guid plan) =>
+        (int)
+            PowerManager.GetPlanSetting(
+                plan,
                 SettingSubgroup.SLEEP_SUBGROUP,
                 Setting.HIBERNATEIDLE,
-                PowerSource.AC,
-                (uint)value
+                PowerSource.AC
             );
-    }
+
+    private static void SetHibernateTime(Guid plan, int value) =>
+        PowerManager.SetPlanSetting(
+            plan,
+            SettingSubgroup.SLEEP_SUBGROUP,
+            Setting.HIBERNATEIDLE,
+            PowerSource.AC,
+            (uint)value
+        );
 }
 

@@ -43,8 +43,9 @@ public static class StartupFolderScanner
                     if (Path.GetExtension(file).Equals(".lnk", StringComparison.OrdinalIgnoreCase)
                         && ShellLinkResolver.TryResolve(file, out var target, out var arguments))
                     {
-                        imagePath = target;
                         command = arguments.Length > 0 ? $"\"{target}\" {arguments}" : target;
+                        var extracted = StartupIdentity.ExtractImagePath(command);
+                        imagePath = extracted.Length > 0 ? extracted : target;
                     }
 
                     entries.Add(

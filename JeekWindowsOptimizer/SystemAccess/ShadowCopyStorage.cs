@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 
 namespace JeekWindowsOptimizer;
@@ -9,8 +10,9 @@ internal sealed class ShadowCopyStorage
     internal static List<Snapshot> KeepNewest(IEnumerable<Snapshot> snapshots) =>
         snapshots.OrderByDescending(s => s.Created).ThenBy(s => s.Id, StringComparer.Ordinal).Skip(1).ToList();
 
-    internal static List<Snapshot> List()
+    internal static List<Snapshot> List(CancellationToken token = default)
     {
+        token.ThrowIfCancellationRequested();
         var letter = DiskSpaceItemManager.SystemDriveLetter + ":";
         var script =
             "$ErrorActionPreference = 'Stop'; "
@@ -19,7 +21,7 @@ internal sealed class ShadowCopyStorage
             + "ForEach-Object { [pscustomobject]@{ Id = [string]$_.ID; Created = ([datetime]$_.InstallDate).ToString('O') } }); "
             + "$items | ConvertTo-Json -Compress";
 
-        var result = PowerShellRunner.Run(script, timeoutMs: 30_000);
+        var result = PowerShellRunner.RunAsync(script, timeoutMs: 30_000, cancellationToken: token).GetAwaiter().GetResult();
         if (!result.Succeeded)
             throw new IOException("Failed to list shadow copies: " + result.StdErr.Trim());
 
@@ -46,7 +48,7 @@ internal sealed class ShadowCopyStorage
         if (el.TryGetProperty("Id", out var idEl)
             && el.TryGetProperty("Created", out var crEl)
             && Guid.TryParse(idEl.GetString(), out var id)
-            && DateTime.TryParse(crEl.GetString(), out var created))
+            && DateTime.TryParse(crEl.GetString(), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var created))
         {
             list.Add(new Snapshot(id.ToString("B"), created));
         }

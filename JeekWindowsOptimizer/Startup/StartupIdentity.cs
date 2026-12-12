@@ -16,16 +16,22 @@ namespace JeekWindowsOptimizer.Startup;
 public static partial class StartupIdentity
 {
     /// <summary>Longest first: %LocalAppData% must win over %UserProfile%.</summary>
-    private static readonly (string Token, string Path)[] PathTokens = BuildPathTokens();
+    private static readonly (string Token, string LowerPath, string LowerPrefix)[] PathTokens = BuildPathTokens();
+    private static readonly Lock PathEnvLock = new();
+    private static string? _cachedPathEnv;
+    private static string[] _cachedPathDirs = [];
 
-    private static (string, string)[] BuildPathTokens()
+    private static (string, string, string)[] BuildPathTokens()
     {
-        var tokens = new List<(string Token, string Path)>();
+        var tokens = new List<(string Token, string LowerPath, string LowerPrefix)>();
 
         void Add(string token, string path)
         {
             if (!string.IsNullOrWhiteSpace(path))
-                tokens.Add((token, path.TrimEnd('\\')));
+            {
+                var lower = path.TrimEnd('\\').ToLowerInvariant();
+                tokens.Add((token, lower, lower + "\\"));
+            }
         }
 
         Add("%localappdata%", Folder(Environment.SpecialFolder.LocalApplicationData));
@@ -40,7 +46,7 @@ public static partial class StartupIdentity
         Add("%userprofile%", Folder(Environment.SpecialFolder.UserProfile));
         Add("%systemdrive%", Environment.GetEnvironmentVariable("SystemDrive") ?? "C:");
 
-        return [.. tokens.OrderByDescending(t => t.Path.Length)];
+        return [.. tokens.OrderByDescending(t => t.LowerPath.Length)];
     }
 
     private static string Folder(Environment.SpecialFolder folder)
@@ -130,26 +136,58 @@ public static partial class StartupIdentity
     /// <summary>Looks a bare executable name up the way the shell would: System32, then PATH.</summary>
     private static string ResolveBareName(string name, string systemRoot)
     {
-        try
-        {
-            var system32 = Path.Combine(systemRoot, "System32", name);
-            if (File.Exists(system32))
-                return system32;
+        var hasExtension = Path.GetExtension(name).Length > 0;
+        var exeName = hasExtension ? null : name + ".exe";
 
-            foreach (var dir in (Environment.GetEnvironmentVariable("PATH") ?? "")
-                     .Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        static string? TryDirectory(string dir, string name, string? exeName)
+        {
+            try
             {
                 var candidate = Path.Combine(dir, name);
                 if (File.Exists(candidate))
                     return candidate;
+                if (exeName is not null)
+                {
+                    var exeCandidate = Path.Combine(dir, exeName);
+                    if (File.Exists(exeCandidate))
+                        return exeCandidate;
+                }
             }
+            catch
+            {
+                // Ignore invalid PATH entries.
+            }
+            return null;
         }
-        catch
+
+        if (TryDirectory(Path.Combine(systemRoot, "System32"), name, exeName) is { } inSystem32)
+            return inSystem32;
+
+        foreach (var dir in GetPathDirectories())
         {
-            // Fall through and keep the bare name.
+            if (TryDirectory(dir, name, exeName) is { } found)
+                return found;
         }
 
         return name;
+    }
+
+    private static string[] GetPathDirectories()
+    {
+        var raw = Environment.GetEnvironmentVariable("PATH") ?? "";
+        lock (PathEnvLock)
+        {
+            if (string.Equals(_cachedPathEnv, raw, StringComparison.Ordinal))
+                return _cachedPathDirs;
+
+            _cachedPathEnv = raw;
+            _cachedPathDirs = raw
+                .Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Select(d => d.Trim('"'))
+                .Where(d => d.Length > 0)
+                .ToArray();
+            return _cachedPathDirs;
+        }
     }
 
     /// <summary>
@@ -166,12 +204,11 @@ public static partial class StartupIdentity
 
         value = value.Replace('/', '\\').TrimEnd('\\').ToLowerInvariant();
 
-        foreach (var (token, tokenPath) in PathTokens)
+        foreach (var (token, lower, lowerPrefix) in PathTokens)
         {
-            var lower = tokenPath.ToLowerInvariant();
             if (value.Equals(lower, StringComparison.Ordinal))
                 return token;
-            if (value.StartsWith(lower + "\\", StringComparison.Ordinal))
+            if (value.StartsWith(lowerPrefix, StringComparison.Ordinal))
             {
                 value = token + value[lower.Length..];
                 break;
@@ -259,18 +296,73 @@ public static partial class StartupIdentity
                 return Sane(target) ? target : head;
             }
             case "regsvr32.exe":
+            case "regsvr32":
             case "mshta.exe":
+            case "mshta":
             case "wscript.exe":
+            case "wscript":
             case "cscript.exe":
-            case "powershell.exe":
-            case "pwsh.exe":
+            case "cscript":
             {
                 var (target, _) = SplitFirstArgument(SkipSwitches(rest));
                 return Sane(target) ? target : head;
             }
+            case "powershell.exe":
+            case "powershell":
+            case "pwsh.exe":
+            case "pwsh":
+                return ExtractPowerShellTarget(head, rest);
             default:
                 return head;
         }
+    }
+
+    private static string ExtractPowerShellTarget(string head, string arguments)
+    {
+        var remaining = arguments.TrimStart();
+        while (remaining.StartsWith('-') || remaining.StartsWith('/'))
+        {
+            var (flag, afterFlag) = SplitFirstArgument(remaining);
+            if (afterFlag.Length == remaining.Length)
+                break;
+
+            var name = flag.TrimStart('-', '/').ToLowerInvariant();
+            if (name is "c" or "command" or "e" or "ec" or "encodedcommand")
+                return head;
+
+            if (name is "f" or "file")
+            {
+                var (script, _) = SplitFirstArgument(afterFlag);
+                return Sane(script) ? script : head;
+            }
+
+            remaining = afterFlag.TrimStart();
+            if (
+                name
+                is "ep"
+                    or "executionpolicy"
+                    or "w"
+                    or "windowstyle"
+                    or "if"
+                    or "inputformat"
+                    or "of"
+                    or "outputformat"
+                    or "v"
+                    or "version"
+                    or "wd"
+                    or "workingdirectory"
+                    or "configurationname"
+                    or "custompipename"
+                    or "settingsfile"
+            )
+            {
+                var (_, afterValue) = SplitFirstArgument(remaining);
+                remaining = afterValue.TrimStart();
+            }
+        }
+
+        var (target, _) = SplitFirstArgument(remaining);
+        return Sane(target) ? target : head;
     }
 
     /// <summary>

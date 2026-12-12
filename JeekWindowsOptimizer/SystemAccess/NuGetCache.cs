@@ -53,12 +53,23 @@ internal sealed class NuGetCache
     internal static long ValidateAndMeasurePath(string path, CancellationToken cancellationToken = default)
     {
         var full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
-        var protectedPaths = new[] { Path.GetPathRoot(full)!, AppPaths.ProgramDir,
+        var protectedTrees = new[] { AppPaths.ProgramDir,
+            Environment.GetFolderPath(Environment.SpecialFolder.Windows),
+            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86) };
+        foreach (var rawTree in protectedTrees)
+        {
+            if (string.IsNullOrEmpty(rawTree)) continue;
+            var tree = Path.TrimEndingDirectorySeparator(Path.GetFullPath(rawTree));
+            if (full.Equals(tree, StringComparison.OrdinalIgnoreCase)
+                || full.StartsWith(tree + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
+                || tree.StartsWith(full + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+                throw new IOException(Localizer.Get("NuGetCacheUnsafePath"));
+        }
+        var protectedPaths = new[] { Path.GetPathRoot(full)!,
             Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-            Environment.GetFolderPath(Environment.SpecialFolder.Windows),
-            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles) };
+            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData) };
         if (protectedPaths.Any(value => Path.TrimEndingDirectorySeparator(value).Equals(full, StringComparison.OrdinalIgnoreCase)
                 || value.StartsWith(full + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
             || !FileSystemCleaner.IsPlainDirectoryPath(full))
@@ -115,8 +126,11 @@ internal sealed class NuGetCache
         }
         catch (OperationCanceledException)
         {
-            try { process.Kill(entireProcessTree: true); }
-            catch (InvalidOperationException) { }
+            try { process.Kill(entireProcessTree: true); } catch { }
+            try { await process.WaitForExitAsync(CancellationToken.None); } catch { }
+            try { await Task.WhenAll(stdout, stderr); } catch { }
+            if (!cancellationToken.IsCancellationRequested)
+                throw new TimeoutException($"dotnet nuget locals {kind} {operation} timed out.");
             throw;
         }
         var output = await stdout;

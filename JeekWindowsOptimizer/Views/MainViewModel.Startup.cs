@@ -32,6 +32,7 @@ public partial class MainViewModel
     private readonly Dictionary<string, bool> _startupGroupExpanded = new(StringComparer.Ordinal);
     private string? _selectedStartupNavKey;
     private bool _startupScannedOnce;
+    private Task? _startupScanTask;
     private bool _startupHandlersAttached;
     private bool _isLoadingStartupSettings;
 
@@ -176,10 +177,16 @@ public partial class MainViewModel
         AllStartupGroups.SelectMany(group => group.Items);
 
     /// <summary>Items the current filters let through. Decisions still cover the hidden ones.</summary>
-    public IEnumerable<StartupItem> VisibleStartupItems =>
-        StartupItems.Where(IsStartupItemVisible);
+    public IEnumerable<StartupItem> VisibleStartupItems
+    {
+        get
+        {
+            var terms = IsSearchActive ? GetSearchTerms() : null;
+            return StartupItems.Where(item => IsStartupItemVisible(item, terms));
+        }
+    }
 
-    private bool IsStartupItemVisible(StartupItem item)
+    private bool IsStartupItemVisible(StartupItem item, string[]? searchTerms)
     {
         // Windows' own components are hidden by default. There are several hundred of them, they
         // are replaced on every cumulative update, and asking about each would drown the handful of
@@ -194,18 +201,14 @@ public partial class MainViewModel
         if (ShowOnlyPendingStartupItems && !item.IsPending)
             return false;
 
-        if (!IsSearchActive)
+        if (searchTerms is null || searchTerms.Length == 0)
             return true;
 
-        return MatchesStartupSearch(item);
+        return MatchesStartupSearch(item, searchTerms);
     }
 
-    private bool MatchesStartupSearch(StartupItem item)
+    private static bool MatchesStartupSearch(StartupItem item, string[] terms)
     {
-        var terms = SearchText.Split(SearchTermSeparators, StringSplitOptions.RemoveEmptyEntries);
-        if (terms.Length == 0)
-            return true;
-
         return terms.All(term =>
             item.DisplayName.Contains(term, StringComparison.CurrentCultureIgnoreCase)
             || item.Name.Contains(term, StringComparison.CurrentCultureIgnoreCase)
@@ -260,6 +263,15 @@ public partial class MainViewModel
         StartupDecisionStore.SaveStateChanged += OnStartupSaveStateChanged;
     }
 
+    private void DetachStartupHandlers()
+    {
+        if (!_startupHandlersAttached)
+            return;
+        _startupHandlersAttached = false;
+        StartupDecisionStore.ExternallyChanged -= OnStartupDecisionsExternallyChanged;
+        StartupDecisionStore.SaveStateChanged -= OnStartupSaveStateChanged;
+    }
+
     private void OnStartupSaveStateChanged() => Dispatcher.UIThread.Post(UpdateStartupSummary);
 
     private void OnStartupDecisionsExternallyChanged()
@@ -288,7 +300,16 @@ public partial class MainViewModel
     private bool CanScanStartup => !IsStartupActive;
 
     [RelayCommand(CanExecute = nameof(CanScanStartup))]
-    private async Task ScanStartup()
+    private Task ScanStartup()
+    {
+        if (_startupScanTask is { IsCompleted: false } inFlight)
+            return inFlight;
+
+        _startupScanTask = ScanStartupCoreAsync();
+        return _startupScanTask;
+    }
+
+    private async Task ScanStartupCoreAsync()
     {
         AttachStartupHandlers();
 
@@ -349,7 +370,7 @@ public partial class MainViewModel
 
     private void CaptureStartupExpandedState()
     {
-        foreach (var group in AllStartupGroups)
+        foreach (var group in StartupGroups)
             _startupGroupExpanded[group.NameKey] = group.IsExpanded;
     }
 
@@ -357,33 +378,34 @@ public partial class MainViewModel
     {
         CaptureStartupExpandedState();
 
+        var terms = IsSearchActive ? GetSearchTerms() : null;
         var displayed = new List<StartupGroup>();
         foreach (var group in AllStartupGroups)
         {
-            var visible = group.Items.Where(IsStartupItemVisible).ToList();
+            var visible = group.Items.Where(item => IsStartupItemVisible(item, terms)).ToList();
             if (visible.Count == 0)
                 continue;
 
-            // Rebuild the group's visible collection in place so the nav entry, the expander state
-            // and the scroll target all keep pointing at the same object.
+            var expanded = !_startupGroupExpanded.TryGetValue(group.NameKey, out var saved) || saved;
             if (!visible.SequenceEqual(group.Items))
             {
                 var filtered = new StartupGroup(group.Kind, visible)
                 {
-                    IsExpanded = group.IsExpanded,
+                    IsExpanded = expanded,
                 };
                 displayed.Add(filtered);
             }
             else
             {
+                group.IsExpanded = expanded;
                 displayed.Add(group);
             }
         }
 
         StartupGroups.Replace(displayed);
-        StartupGroupNavItems.Replace(displayed.Select(GroupNavItem.FromStartupGroup));
 
         _suppressGroupNavSelection = true;
+        StartupGroupNavItems.Replace(displayed.Select(GroupNavItem.FromStartupGroup));
         SelectedStartupGroupNavItem =
             StartupGroupNavItems.FirstOrDefault(nav => nav.NameKey == _selectedStartupNavKey)
             ?? StartupGroupNavItems.FirstOrDefault();
@@ -628,7 +650,6 @@ public partial class MainViewModel
             {
                 RemoveStartupItemFromGroups(item);
                 RefreshDisplayedStartupGroups();
-                UpdateStartupSummary();
                 StatusMessage = string.Format(
                     Localizer.Get("StartupDeleteSucceeded"),
                     item.DisplayName
@@ -695,7 +716,6 @@ public partial class MainViewModel
             {
                 RemoveStartupItemFromGroups(item);
                 RefreshDisplayedStartupGroups();
-                UpdateStartupSummary();
                 StatusMessage = string.Format(
                     Localizer.Get("StartupRunOnceSucceeded"),
                     item.DisplayName
@@ -865,7 +885,6 @@ public partial class MainViewModel
             var recorded = await Task.Run(() => StartupItemManager.AcceptBaseline(items));
             ReapplyStartupDecisions();
             IsStartupBaselinePending = false;
-            UpdateStartupSummary();
             RefreshDisplayedStartupGroups();
 
             StartupLog.ZLogInformation($"Accepted the startup baseline with {recorded} decisions");
@@ -938,7 +957,7 @@ public partial class MainViewModel
                 return;
             }
 
-            System.Diagnostics.Process.Start(
+            using var _ = System.Diagnostics.Process.Start(
                 new System.Diagnostics.ProcessStartInfo
                 {
                     FileName = "explorer.exe",
@@ -987,6 +1006,11 @@ public partial class MainViewModel
     public async Task EnsureStartupItemsAsync()
     {
         AttachStartupHandlers();
+        if (_startupScanTask is { IsCompleted: false } inFlight)
+        {
+            await inFlight;
+            return;
+        }
         if (_startupScannedOnce)
             return;
         _startupScannedOnce = true;

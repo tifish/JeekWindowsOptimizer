@@ -15,7 +15,7 @@ namespace JeekWindowsOptimizer;
 ///     size-stratified copying (thread-local buffers for small files, 4 MiB double-buffered
 ///     pipelined I/O with NTFS pre-allocation for large files), and handle-based <c>SetFileTime</c>.
 /// </summary>
-internal static partial class FastFileOperations
+internal static class FastFileOperations
 {
     private const uint GenericRead = 0x80000000;
     private const uint GenericWrite = 0x40000000;
@@ -161,10 +161,20 @@ internal static partial class FastFileOperations
     ///     For read-only files, uses <c>FILE_DISPOSITION_INFO_EX</c> (POSIX + ignore read-only)
     ///     so no separate <c>SetFileAttributesW</c> round-trip is needed.
     /// </summary>
-    internal static bool TryDeleteFileFast(string extendedPath, uint knownAttributes, out int win32Error)
+    internal static bool TryDeleteFileFast(
+        string extendedPath,
+        uint knownAttributes,
+        out int win32Error,
+        bool preserveReadOnlyHardlinks = false
+    )
     {
         if ((knownAttributes & FileAttributeReadOnly) != 0)
         {
+            if (preserveReadOnlyHardlinks && !HasSingleHardlink(extendedPath))
+            {
+                win32Error = ErrorAccessDenied;
+                return false;
+            }
             if (TryDeleteWithDispositionEx(extendedPath, out win32Error))
                 return true;
             if (win32Error is ErrorFileNotFound or ErrorPathNotFound)
@@ -199,6 +209,10 @@ internal static partial class FastFileOperations
             var attrs = GetFileAttributesW(extendedPath);
             if (attrs != uint.MaxValue && (attrs & FileAttributeReadOnly) != 0)
             {
+                // Directory-entry attributes from FindFirstFileExW can lag behind MFT attributes
+                // when ReadOnly was set via a sibling hardlink; re-check link count before deleting.
+                if (preserveReadOnlyHardlinks && !HasSingleHardlink(extendedPath))
+                    return false;
                 if (TryDeleteWithDispositionEx(extendedPath, out win32Error))
                     return true;
                 SetFileAttributesW(extendedPath, FileAttributeNormal);
@@ -379,14 +393,7 @@ internal static partial class FastFileOperations
                     CheckPauseOrCancel(pauseGate, cancellationToken);
 
                 var item = batch[i];
-                if (previousInstallSafeMode && (item.Attributes & FileAttributeReadOnly) != 0)
-                {
-                    // Never strip ReadOnly on hardlinked files (e.g. Windows.old\Windows\WinSxS).
-                    if (!HasSingleHardlink(item.ExtendedPath))
-                        continue;
-                }
-
-                if (TryDeleteFileFast(item.ExtendedPath, item.Attributes, out _))
+                if (TryDeleteFileFast(item.ExtendedPath, item.Attributes, out _, preserveReadOnlyHardlinks: previousInstallSafeMode))
                 {
                     localFreedTotal += item.Length;
                     pendingProcessed += item.Length;
@@ -458,7 +465,7 @@ internal static partial class FastFileOperations
                         if (removeLinks && !previousInstallSafeMode)
                         {
                             if (isDir)
-                                RemoveDirectoryW(childExt);
+                                TryDeleteEmptyDirectoryFast(childExt, attrs, out _);
                             else
                                 TryDeleteFileFast(childExt, attrs, out _);
                         }
@@ -1560,7 +1567,8 @@ internal static partial class FastFileOperations
             if (!overwritingExisting)
                 createdFiles.Add(file.TargetExt);
 
-            if (file.Length > PreallocateThresholdBytes)
+            var preallocated = file.Length > PreallocateThresholdBytes;
+            if (preallocated)
                 TryPreallocate(dstHandle, file.Length);
 
             long written = 0;
@@ -1581,6 +1589,8 @@ internal static partial class FastFileOperations
 
             if (verifyExactLength && written != file.Length)
                 throw new IOException(verificationFailedMessage ?? "File length changed during copy.");
+            if (preallocated && written < file.Length)
+                TryPreallocate(dstHandle, written);
 
             var creation = file.CreationTimeFt;
             var lastWrite = file.LastWriteTimeFt;
@@ -1705,6 +1715,8 @@ internal static partial class FastFileOperations
 
             if (verifyExactLength && totalWritten != file.Length)
                 throw new IOException(verificationFailedMessage ?? "File length changed during copy.");
+            if (totalWritten < file.Length)
+                TryPreallocate(dstHandle, totalWritten);
 
             var creation = file.CreationTimeFt;
             var lastWrite = file.LastWriteTimeFt;
@@ -1865,7 +1877,7 @@ internal static partial class FastFileOperations
         if (deleteSourceRoot)
         {
             var rootExt = ToExtendedPath(sourceRoot);
-            if (!TryDeleteEmptyDirectoryFast(rootExt, FileAttributeReadOnly, out var rootErr) && rootErr != ErrorDirNotEmpty)
+            if (!TryDeleteEmptyDirectoryFast(rootExt, knownAttributes: 0, out var rootErr) && rootErr != ErrorDirNotEmpty)
                 leftovers.Add($"{sourceRoot} ({DescribeWin32(rootErr)})");
         }
 
@@ -1889,7 +1901,7 @@ internal static partial class FastFileOperations
             foreach (var (linkExt, isDir) in createdLinks)
             {
                 if (isDir)
-                    RemoveDirectoryW(linkExt);
+                    TryDeleteEmptyDirectoryFast(linkExt, knownAttributes: 0, out _);
                 else
                     TryDeleteFileFast(linkExt, FileAttributeReparsePoint, out _);
             }
@@ -1933,14 +1945,14 @@ internal static partial class FastFileOperations
                 if (level.Count <= 8 || concurrency == 1)
                 {
                     foreach (var d in level)
-                        TryDeleteEmptyDirectoryFast(d, FileAttributeReadOnly, out _);
+                        TryDeleteEmptyDirectoryFast(d, knownAttributes: 0, out _);
                 }
                 else
                 {
                     Parallel.ForEach(
                         level,
                         new ParallelOptions { MaxDegreeOfParallelism = concurrency },
-                        d => TryDeleteEmptyDirectoryFast(d, FileAttributeReadOnly, out _)
+                        d => TryDeleteEmptyDirectoryFast(d, knownAttributes: 0, out _)
                     );
                 }
             }

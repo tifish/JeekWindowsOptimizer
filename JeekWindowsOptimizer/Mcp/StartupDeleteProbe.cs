@@ -1,5 +1,3 @@
-using System.Reflection;
-using System.Runtime.InteropServices;
 using System.Text;
 using Avalonia.Threading;
 using Jeek.Avalonia.Localization;

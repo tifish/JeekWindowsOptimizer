@@ -78,7 +78,6 @@ public abstract partial class OptimizationItem : ObservableObject
                 if (!await TurnOffTamperProtection())
                 {
                     await OnTamperProtectionCheckFailedAsync();
-                    IsOptimized = !value;
                     return false;
                 }
             }
@@ -86,10 +85,7 @@ public abstract partial class OptimizationItem : ObservableObject
             if (value && ShouldTurnOffOnAccessProtection)
             {
                 if (!await TurnOffOnAccessProtection())
-                {
-                    IsOptimized = !value;
                     return false;
-                }
             }
         }
 
@@ -230,7 +226,8 @@ public abstract partial class OptimizationItem : ObservableObject
                     new ProcessStartInfo { FileName = "gpupdate.exe", Arguments = "/force" }
                 )
         );
-        await proc!.WaitForExitAsync();
+        if (proc is not null)
+            await proc.WaitForExitAsync();
     }
 
     public static Task RestartExplorer()

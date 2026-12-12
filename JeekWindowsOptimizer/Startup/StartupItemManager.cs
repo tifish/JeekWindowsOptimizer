@@ -71,7 +71,16 @@ public static class StartupItemManager
         // catalog-signed majority under the Windows folder, searches the catalog store. Results are
         // cached by path plus write time, so only the first sweep on a machine pays in full.
         var signatures = new Dictionary<string, FileSignature>(StringComparer.OrdinalIgnoreCase);
-        var paths = raw.Select(entry => Expand(entry.ImagePath))
+        var expandedByRaw = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var fileDescriptions = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var entry in raw)
+        {
+            if (entry.ImagePath.Length > 0 && !expandedByRaw.ContainsKey(entry.ImagePath))
+                expandedByRaw[entry.ImagePath] = Expand(entry.ImagePath);
+        }
+
+        var paths = expandedByRaw.Values
             .Where(path => path.Length > 0)
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
@@ -86,8 +95,12 @@ public static class StartupItemManager
             path =>
             {
                 var signature = FileSignatureInfo.Get(path);
+                var description = ReadFileDescription(path);
                 lock (signatures)
+                {
                     signatures[path] = signature;
+                    fileDescriptions[path] = description;
+                }
             }
         );
 
@@ -99,7 +112,9 @@ public static class StartupItemManager
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            var expanded = Expand(entry.ImagePath);
+            var expanded = entry.ImagePath.Length > 0 && expandedByRaw.TryGetValue(entry.ImagePath, out var exp)
+                ? exp
+                : "";
             var signature = expanded.Length > 0 && signatures.TryGetValue(expanded, out var found)
                 ? found
                 : FileSignature.None;
@@ -117,12 +132,12 @@ public static class StartupItemManager
                 entry.Kind,
                 entry.Location,
                 entry.Name,
-                entry.ImagePath
+                expanded
             );
             var looseKey = StartupIdentity.ComputeLooseKey(
                 entry.Kind,
                 entry.Name,
-                entry.ImagePath,
+                expanded,
                 signature.SignerName
             );
 
@@ -137,7 +152,7 @@ public static class StartupItemManager
                 ImagePath = expanded,
                 Description = !string.IsNullOrWhiteSpace(entry.DisplayName)
                     ? entry.DisplayName
-                    : ReadFileDescription(expanded),
+                    : (expanded.Length > 0 && fileDescriptions.TryGetValue(expanded, out var desc) ? desc : null),
                 HookPoints = entry.HookPoints,
                 Handles = entry.Handles,
                 Publisher = signature.SignerName,
@@ -268,6 +283,8 @@ public static class StartupItemManager
         }
 
         item.Decision = null;
+        item.DecidedOnMachine = null;
+        item.DecidedAtUtc = null;
         item.DecisionSource = StartupDecisionSource.None;
     }
 

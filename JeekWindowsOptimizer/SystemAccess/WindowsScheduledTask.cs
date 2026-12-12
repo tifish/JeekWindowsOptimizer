@@ -106,11 +106,6 @@ public static partial class WindowsScheduledTask
         return SddlAllowsCurrentUserWrite(sddl);
     }
 
-    public static bool SetEnabled(string fullTaskPath, bool enabled)
-    {
-        return TrySetEnabled(fullTaskPath, enabled) == SetEnabledResult.Success;
-    }
-
     public static SetEnabledResult TrySetEnabled(string fullTaskPath, bool enabled)
     {
         if (!TryGetTask(fullTaskPath, out var task) || task is null)
@@ -276,13 +271,16 @@ public static partial class WindowsScheduledTask
                 if (!principal.IsInRole(common.SecurityIdentifier))
                     continue;
 
-                // FILE_WRITE_DATA / GENERIC_WRITE / GENERIC_ALL / WRITE_DAC roughly.
+                // Only write/modify rights (never read/execute bits like FRFX).
                 const int writeMask =
                     unchecked((int)0x40000000) // GENERIC_WRITE
                     | unchecked((int)0x10000000) // GENERIC_ALL
                     | 0x00000002 // FILE_WRITE_DATA
+                    | 0x00000004 // FILE_APPEND_DATA
+                    | 0x00000010 // FILE_WRITE_EA
+                    | 0x00000100 // FILE_WRITE_ATTRIBUTES
                     | 0x00040000 // WRITE_DAC
-                    | 0x000F01FF; // FILE_ALL_ACCESS
+                    | 0x00080000; // WRITE_OWNER
 
                 var hasWrite = (common.AccessMask & writeMask) != 0;
                 if (!hasWrite)
@@ -475,7 +473,6 @@ public static partial class WindowsScheduledTask
             Data1 = data1;
         }
 
-        public static RawVariant Empty => default;
         public static RawVariant FromInt32(int value) => new(VtI4, value);
     }
 

@@ -17,7 +17,7 @@ namespace JeekWindowsOptimizer;
 
 public class App : Application
 {
-    private static readonly ILogger Log = LogManager.CreateLogger<MainViewModel>();
+    private static readonly ILogger Log = LogManager.CreateLogger<App>();
 
     private static int _activationRequestCount;
 
@@ -76,6 +76,7 @@ public class App : Application
             desktop.Exit += (_, _) =>
             {
                 SingleInstance?.StopListener();
+                AppSettingsStore.StopWatcher();
                 DebugMcpServer.Stop();
             };
         }
@@ -133,8 +134,8 @@ public class App : Application
 
         // Center window in screen.WorkingArea
         mainWindow.Position = new PixelPoint(
-            (int)((workAreaWidth - mainWindow.Width) / 2 * screen.Scaling),
-            (int)((workAreaHeight - mainWindow.Height) / 2 * screen.Scaling)
+            screen.WorkingArea.X + (int)((workAreaWidth - mainWindow.Width) / 2 * screen.Scaling),
+            screen.WorkingArea.Y + (int)((workAreaHeight - mainWindow.Height) / 2 * screen.Scaling)
         );
     }
 

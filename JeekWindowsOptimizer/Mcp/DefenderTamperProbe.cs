@@ -208,7 +208,9 @@ internal static class DefenderTamperProbe
             };
 
             var retrySuccess = await sampleItem.SetIsOptimized(true);
-            var writtenSampleValue = Registry.CurrentUser.OpenSubKey(runSubPath)?.GetValue("SubmitSamplesConsent");
+            object? writtenSampleValue;
+            using (var writtenKey = Registry.CurrentUser.OpenSubKey(runSubPath))
+                writtenSampleValue = writtenKey?.GetValue("SubmitSamplesConsent");
             Check(
                 "Sample submission SetIsOptimized(true) retries while Tamper ON, writes SubmitSamplesConsent=2 once OFF",
                 retrySuccess
@@ -229,7 +231,9 @@ internal static class DefenderTamperProbe
             prompts.Clear();
             simulatedStatus = new DefenderTamperProtectionStatus(true, 5, true, "Normal", false);
             var revertResult = await sampleItem.SetIsOptimized(false);
-            var revertedSampleValue = Registry.CurrentUser.OpenSubKey(runSubPath)?.GetValue("SubmitSamplesConsent");
+            object? revertedSampleValue;
+            using (var revertedKey = Registry.CurrentUser.OpenSubKey(runSubPath))
+                revertedSampleValue = revertedKey?.GetValue("SubmitSamplesConsent");
             Check(
                 "Sample submission SetIsOptimized(false) deletes SubmitSamplesConsent without prompting and refreshes blocked state",
                 revertResult

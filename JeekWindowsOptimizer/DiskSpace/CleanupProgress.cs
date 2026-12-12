@@ -1,5 +1,3 @@
-using System.Diagnostics;
-
 namespace JeekWindowsOptimizer;
 
 public enum CleanupPhase
@@ -48,17 +46,11 @@ public static class CleanupProgress
     public static void ReportMeasuredFile(long fileLength) =>
         Ambient.Value?.ReportMeasuredFile(fileLength);
 
-    public static void SetMeasuredBytes(long totalBytes) =>
-        Ambient.Value?.SetMeasuredBytes(totalBytes);
-
     public static void SetPreparingDetail(string detailKey) =>
         Ambient.Value?.SetPreparingDetail(detailKey);
 
     public static void ReportPreparingItem(string? detailKey = null) =>
         Ambient.Value?.ReportPreparingItem(detailKey);
-
-    public static void ReportPreparingBytes(long bytes, string? detailKey = null) =>
-        Ambient.Value?.ReportPreparingBytes(bytes, detailKey);
 
     public static void BeginActiveCleaning() =>
         Ambient.Value?.BeginActiveCleaning();
@@ -304,7 +296,7 @@ public sealed class CleanupProgressTracker : IDisposable
         if (!force)
         {
             var last = Interlocked.Read(ref _lastEmitTick);
-            if (now - last < MinEmitIntervalMs)
+            if (last != long.MinValue && now - last < MinEmitIntervalMs)
                 return;
             if (Interlocked.CompareExchange(ref _lastEmitTick, now, last) != last)
                 return;

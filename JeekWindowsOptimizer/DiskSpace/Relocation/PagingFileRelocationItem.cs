@@ -21,7 +21,11 @@ public class PagingFileRelocationItem : DiskSpaceRelocationItem
     {
         var state = await Task.Run(PagingFile.GetState, cancellationToken);
         LastState = state;
+        ApplyState(state);
+    }
 
+    private void ApplyState(PagingFile.State state)
+    {
         var systemRoot = DiskSpaceItemManager.SystemDriveRoot;
         var onSystemDrive = state.Usages.Where(u => DiskSpaceItemManager.IsOnSystemDrive(u.Path)).ToList();
         var configuredOnSystemDrive = state.Settings.Any(s =>
@@ -58,6 +62,14 @@ public class PagingFileRelocationItem : DiskSpaceRelocationItem
 
         OnPropertyChanged(nameof(IsAtDefaultLocation));
         OnPropertyChanged(nameof(CanRestoreDefault));
+    }
+
+    public override void NotifyLanguageChanged()
+    {
+        if (LastState is { } state)
+            ApplyState(state);
+        base.NotifyLanguageChanged();
+        OnPropertyChanged(nameof(DefaultLocationText));
     }
 
     /// <summary>

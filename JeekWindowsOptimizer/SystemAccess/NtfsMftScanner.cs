@@ -67,7 +67,8 @@ public static class NtfsMftScanner
     public static bool TryGetDirectorySizeFromActiveScope(
         string directoryPath,
         out long sizeBytes,
-        bool excludeExternalHardlinks = false
+        bool excludeExternalHardlinks = false,
+        CancellationToken cancellationToken = default
     )
     {
         sizeBytes = 0;
@@ -79,7 +80,7 @@ public static class NtfsMftScanner
         if (string.IsNullOrEmpty(root))
             return false;
 
-        var snapshot = scope.GetOrScanVolume(root);
+        var snapshot = scope.GetOrScanVolume(root, cancellationToken);
         return snapshot is not null
             && snapshot.TryGetDirectorySize(directoryPath, out sizeBytes, excludeExternalHardlinks);
     }
@@ -87,7 +88,8 @@ public static class NtfsMftScanner
     public static bool TryGetDirectoriesSizeFromActiveScope(
         IReadOnlyList<string> directoryPaths,
         out long sizeBytes,
-        bool excludeExternalHardlinks = false
+        bool excludeExternalHardlinks = false,
+        CancellationToken cancellationToken = default
     )
     {
         sizeBytes = 0;
@@ -106,7 +108,7 @@ public static class NtfsMftScanner
                 return false;
         }
 
-        var snapshot = scope.GetOrScanVolume(firstRoot);
+        var snapshot = scope.GetOrScanVolume(firstRoot, cancellationToken);
         return snapshot is not null
             && snapshot.TryGetDirectoriesSize(directoryPaths, out sizeBytes, excludeExternalHardlinks);
     }
@@ -829,7 +831,7 @@ public static class NtfsMftScanner
 
         internal sealed class WorkerLocalState
         {
-            public readonly List<(int Frn, string Name, byte Ns)> DirNames = [];
+            public readonly List<(int Frn, string Name)> DirNames = [];
             public readonly List<(int Frn, int ParentFrn)> ExtraParents = [];
             public readonly List<(int BaseFrn, byte FlagsOr, long Size, bool HasSize)> ExtensionUpdates = [];
             public readonly List<(int BaseFrn, int ParentFrn, string? DirName, byte Ns, bool IsDir)> ExtensionNames = [];
@@ -868,7 +870,6 @@ public static class NtfsMftScanner
             var baseFirstParent = 0;
             var baseHasWin32Name = false;
             string? baseDirName = null;
-            byte baseDirNs = 0;
 
             var attrOff = (int)MemoryMarshal.Read<ushort>(rec.Slice(20, 2));
             while (attrOff + 16 <= rec.Length)
@@ -957,7 +958,6 @@ public static class NtfsMftScanner
                                 if (ns is 1 or 3 || !baseHasWin32Name)
                                 {
                                     baseDirName = Encoding.Unicode.GetString(fn.Slice(66, fnNameLen * 2));
-                                    baseDirNs = ns;
                                     if (ns is 1 or 3)
                                         baseHasWin32Name = true;
                                 }
@@ -1023,7 +1023,7 @@ public static class NtfsMftScanner
                     _fileSizes[targetFrn] = extSize;
                 _flags[targetFrn] = baseFlags;
                 if (baseDirName is not null)
-                    local.DirNames.Add((targetFrn, baseDirName, baseDirNs));
+                    local.DirNames.Add((targetFrn, baseDirName));
             }
         }
 
@@ -1035,7 +1035,7 @@ public static class NtfsMftScanner
 
         private void MergeWorker(WorkerLocalState w)
         {
-            foreach (var (frn, name, ns) in w.DirNames)
+            foreach (var (frn, name) in w.DirNames)
                 _dirNames[frn] = name;
 
             foreach (var (frn, parentFrn) in w.ExtraParents)
@@ -1101,6 +1101,7 @@ public static class NtfsMftScanner
             Array.Fill(nextSibling, -1);
 
             var directFileBytes = new long[recordCount];
+            var directHardlinkBytes = new long[recordCount];
             var hardlinks = new List<NtfsHardlink>(_hardlinkParents.Count);
             var dirCount = 0;
             var fileCount = 0;
@@ -1141,7 +1142,13 @@ public static class NtfsMftScanner
 
                     if ((f & FlagHasMultipleParents) != 0 && _hardlinkParents.TryGetValue(frn, out var parents))
                     {
-                        hardlinks.Add(new NtfsHardlink(size, [.. parents]));
+                        var parentArr = parents.ToArray();
+                        hardlinks.Add(new NtfsHardlink(size, parentArr));
+                        foreach (var p in parentArr)
+                        {
+                            if ((uint)p < (uint)recordCount)
+                                directHardlinkBytes[p] += size;
+                        }
                     }
                     else
                     {
@@ -1155,6 +1162,7 @@ public static class NtfsMftScanner
             var tin = new int[recordCount];
             var tout = new int[recordCount];
             var subtreeBytes = new long[recordCount];
+            var subtreeAllBytes = new long[recordCount];
             var timer = 0;
 
             if (RootDirectoryFrn < recordCount && (_flags[RootDirectoryFrn] & (FlagInUse | FlagDirectory)) == (FlagInUse | FlagDirectory))
@@ -1172,6 +1180,7 @@ public static class NtfsMftScanner
                     }
                     tin[node] = ++timer;
                     subtreeBytes[node] = directFileBytes[node];
+                    subtreeAllBytes[node] = directFileBytes[node] + directHardlinkBytes[node];
                     stackNode[top] = node;
                     stackNextChild[top] = isReparse[node] ? -1 : firstChild[node];
                     top++;
@@ -1194,7 +1203,11 @@ public static class NtfsMftScanner
                         tout[u] = timer;
                         top--;
                         if (top > 0)
-                            subtreeBytes[stackNode[top - 1]] += subtreeBytes[u];
+                        {
+                            var parent = stackNode[top - 1];
+                            subtreeBytes[parent] += subtreeBytes[u];
+                            subtreeAllBytes[parent] += subtreeAllBytes[u];
+                        }
                     }
                 }
             }
@@ -1212,6 +1225,7 @@ public static class NtfsMftScanner
                 tin,
                 tout,
                 subtreeBytes,
+                subtreeAllBytes,
                 _dirNames
             );
         }
@@ -1305,7 +1319,15 @@ public sealed class NtfsScanScope : IDisposable
                 LazyThreadSafetyMode.ExecutionAndPublication
             )
         );
-        return lazy.Value;
+        try
+        {
+            return lazy.Value;
+        }
+        catch (OperationCanceledException)
+        {
+            _volumes.TryRemove(new KeyValuePair<string, Lazy<NtfsVolumeSnapshot?>>(normalized, lazy));
+            throw;
+        }
     }
 
     public void Dispose()
@@ -1329,6 +1351,7 @@ public sealed class NtfsVolumeSnapshot
     private readonly int[] _tin;
     private readonly int[] _tout;
     private readonly long[] _subtreeBytes;
+    private readonly long[] _subtreeAllBytes;
     private readonly Dictionary<int, string> _dirNames;
     private readonly NtfsHardlink[] _hardlinks;
 
@@ -1352,6 +1375,7 @@ public sealed class NtfsVolumeSnapshot
         int[] tin,
         int[] tout,
         long[] subtreeBytes,
+        long[] subtreeAllBytes,
         Dictionary<int, string> dirNames
     )
     {
@@ -1367,6 +1391,7 @@ public sealed class NtfsVolumeSnapshot
         _tin = tin;
         _tout = tout;
         _subtreeBytes = subtreeBytes;
+        _subtreeAllBytes = subtreeAllBytes;
         _dirNames = dirNames;
     }
 
@@ -1398,7 +1423,11 @@ public sealed class NtfsVolumeSnapshot
                 return false;
 
             if (!TryResolveDirectoryFrn(full, out var frn))
+            {
+                if (Directory.Exists(full))
+                    return false;
                 continue;
+            }
 
             if (!resolvedFrns.Contains(frn))
                 resolvedFrns.Add(frn);
@@ -1424,6 +1453,14 @@ public sealed class NtfsVolumeSnapshot
         }
 
         long total = 0;
+        if (!excludeExternalHardlinks)
+        {
+            foreach (var rootFrn in roots)
+                total += _subtreeAllBytes[rootFrn];
+            sizeBytes = total;
+            return true;
+        }
+
         foreach (var rootFrn in roots)
             total += _subtreeBytes[rootFrn];
 
@@ -1447,18 +1484,8 @@ public sealed class NtfsVolumeSnapshot
                     }
                 }
 
-                if (insideCount == 0)
-                    continue;
-
-                if (excludeExternalHardlinks)
-                {
-                    if (insideCount == hl.Parents.Length)
-                        total += hl.Size;
-                }
-                else
-                {
-                    total += hl.Size * insideCount;
-                }
+                if (insideCount == hl.Parents.Length)
+                    total += hl.Size;
             }
         }
 

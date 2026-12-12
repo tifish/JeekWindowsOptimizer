@@ -38,8 +38,6 @@ public static partial class KnownFolders
         @"Software\Microsoft\Windows\CurrentVersion\Explorer\Shell Folders";
 
     private const uint KF_FLAG_DONT_VERIFY = 0x00004000;
-    private const uint KF_REDIRECT_COPY_CONTENTS = 0x00000200;
-    private const uint KF_REDIRECT_DEL_SOURCE_CONTENTS = 0x00000400;
     private const uint ClsctxInprocServer = 0x1;
 
     private static readonly Guid ClsidKnownFolderManager = new("4df0c730-df9d-4ae3-9153-aa6b82e9795a");
@@ -81,12 +79,6 @@ public static partial class KnownFolders
             Marshal.FreeCoTaskMem(pathPtr);
         }
     }
-
-    public static Task<(bool Succeeded, string? Error)> Redirect(
-        Guid folderId,
-        string targetPath,
-        IntPtr ownerWindow = default
-    ) => RedirectWithFlags(folderId, targetPath, ownerWindow, KF_REDIRECT_COPY_CONTENTS | KF_REDIRECT_DEL_SOURCE_CONTENTS);
 
     /// <summary>
     ///     Updates the shell's known-folder registration (registry, Explorer pins, libraries, and
@@ -154,8 +146,10 @@ public static partial class KnownFolders
             return ex.Message;
         }
 
-        var normalizedTarget = Path.TrimEndingDirectorySeparator(Path.GetFullPath(targetPath));
-        if (string.Equals(normalizedTarget, root.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))
+        var fullTarget = Path.GetFullPath(targetPath);
+        var normalizedTarget = Path.TrimEndingDirectorySeparator(fullTarget);
+        var normalizedRoot = Path.GetPathRoot(fullTarget);
+        if (string.Equals(normalizedTarget, normalizedRoot, StringComparison.OrdinalIgnoreCase))
             return "A drive root cannot be a known folder.";
 
         if (!string.IsNullOrEmpty(currentPath))

@@ -78,12 +78,6 @@ public static partial class DiskCleanupTool
         "Previous Installations",
     ];
 
-    public static bool HandlerExists(string handlerName)
-    {
-        using var key = Registry.LocalMachine.OpenSubKey($@"{VolumeCachesKeyPath}\{handlerName}");
-        return key is not null;
-    }
-
     /// <summary>Runs the requested VolumeCaches handlers on the system drive. Returns false when none exist or any fails.</summary>
     public static Task<bool> Run(
         IEnumerable<string> handlerNames,
@@ -290,37 +284,6 @@ public static partial class DiskCleanupTool
         thread.Start();
 
         return completion.Task;
-    }
-
-    /// <summary>
-    ///     Initializes and scans the requested VolumeCaches handlers on a dedicated STA thread,
-    ///     keeping handlers with reclaimable bytes alive so <see cref="DiskCleanupSession.PurgeAsync" />
-    ///     can purge them immediately without scanning again.
-    /// </summary>
-    public static Task<DiskCleanupSession> PrepareSessionAsync(
-        IEnumerable<string> handlerNames,
-        CancellationToken cancellationToken = default
-    )
-    {
-        return PrepareSessionOnVolumeAsync(
-            handlerNames,
-            DiskSpaceItemManager.SystemDriveRoot,
-            cancellationToken
-        );
-    }
-
-    internal static Task<DiskCleanupSession> PrepareSessionOnVolumeAsync(
-        IEnumerable<string> handlerNames,
-        string volumeRoot,
-        CancellationToken cancellationToken = default
-    )
-    {
-        var names = handlerNames.ToList();
-        return PrepareSessionCoreAsync(
-            names.Select(name => new HandlerSpec(name, null)),
-            NormalizeVolumeRoot(volumeRoot),
-            cancellationToken
-        );
     }
 
     internal static Task<DiskCleanupSession> PrepareSessionFromFactoriesAsync(
@@ -1158,7 +1121,6 @@ public sealed class DiskCleanupSession : IDisposable
 
     public long TotalBytes { get; }
     public bool HasHandlers { get; }
-    internal int StaThreadId => _staThreadId;
 
     internal DiskCleanupSession(long totalBytes, int staThreadId, int executedCount, bool allSucceeded)
     {

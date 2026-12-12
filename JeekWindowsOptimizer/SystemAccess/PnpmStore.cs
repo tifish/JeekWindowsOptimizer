@@ -149,8 +149,11 @@ internal sealed class PnpmStore : IPnpmStore
         try { await process.WaitForExitAsync(timeout.Token); }
         catch (OperationCanceledException)
         {
-            if (!process.HasExited) process.Kill(true);
-            await process.WaitForExitAsync(CancellationToken.None);
+            try { process.Kill(entireProcessTree: true); } catch { }
+            try { await process.WaitForExitAsync(CancellationToken.None); } catch { }
+            try { await Task.WhenAll(stdout, stderr); } catch { }
+            if (!token.IsCancellationRequested)
+                throw new TimeoutException($"pnpm store {operation} timed out.");
             throw;
         }
         var output = await stdout;

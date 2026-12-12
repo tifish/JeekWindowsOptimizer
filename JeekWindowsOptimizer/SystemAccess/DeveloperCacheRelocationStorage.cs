@@ -347,11 +347,10 @@ internal sealed class DeveloperCacheRelocationStorage
                 var linkSource = FastFileOperations.StripExtendedPrefix(link.SourceExt);
                 var linkTargetPath = FastFileOperations.StripExtendedPrefix(link.TargetExt);
                 var currentSource = Path.GetDirectoryName(linkSource) ?? source;
-                var currentTarget = Path.GetDirectoryName(linkTargetPath) ?? target;
                 FileSystemInfo linkInfo = link.IsDirectory
                     ? new DirectoryInfo(linkSource)
                     : new FileInfo(linkSource);
-                var resolvedTarget = ResolveInternalLinkTarget(source, currentSource, currentTarget, linkInfo);
+                var resolvedTarget = ResolveInternalLinkTarget(source, currentSource, target, linkInfo);
                 symlinks.Add(new SymlinkEntry(linkSource, linkTargetPath, resolvedTarget, link.IsDirectory));
             }
 
@@ -491,7 +490,7 @@ internal sealed class DeveloperCacheRelocationStorage
     private static string ResolveInternalLinkTarget(
         string rootSource,
         string currentSource,
-        string currentTarget,
+        string rootTarget,
         FileSystemInfo linkInfo
     )
     {
@@ -512,20 +511,7 @@ internal sealed class DeveloperCacheRelocationStorage
 
         // Rewrite an internal absolute link so it points into the relocated root.
         var relativeToRoot = Path.GetRelativePath(rootSource, normalizedResolved);
-        var rootTarget = ComputeRootTarget(rootSource, currentSource, currentTarget);
         return Normalize(Path.Join(rootTarget, relativeToRoot));
-    }
-
-    private static string ComputeRootTarget(string rootSource, string currentSource, string currentTarget)
-    {
-        if (PathsEqual(rootSource, currentSource))
-            return currentTarget;
-        var relative = Path.GetRelativePath(rootSource, currentSource);
-        var depth = relative.Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar], StringSplitOptions.RemoveEmptyEntries).Length;
-        var root = currentTarget;
-        for (var i = 0; i < depth; i++)
-            root = Path.GetDirectoryName(root) ?? root;
-        return root;
     }
 
     private void ApplyConfiguration(string kind, string target)
@@ -667,7 +653,7 @@ internal sealed class DeveloperCacheRelocationStorage
         {
             using var reader = XmlReader.Create(settings, new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null });
             var doc = XDocument.Load(reader);
-            var value = doc.Root?.Elements().SingleOrDefault(e => e.Name.LocalName == "localRepository")?.Value;
+            var value = doc.Root?.Elements().LastOrDefault(e => e.Name.LocalName == "localRepository")?.Value;
             return TryExpandConfiguredPath(value);
         }
         catch

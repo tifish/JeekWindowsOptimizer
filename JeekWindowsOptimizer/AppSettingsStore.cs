@@ -100,6 +100,7 @@ internal static class AppSettingsStore
     /// </summary>
     public static event Action<bool>? RoamingConfigLocationChanged;
 
+    private static readonly Lock SettingsLock = new();
     private static MachineSettings _baseMachine = new();
     private static RoamingSettings _baseRoaming = new();
     private static string _lastSavedRoamingJson = "";
@@ -221,20 +222,23 @@ internal static class AppSettingsStore
 
     public static void SaveMachine()
     {
-        if (
-            JsonSettingsFile.TryMergeAndWrite<MachineSettings>(
-                Storage.MachineSettingsPath,
-                _baseMachine,
-                Machine,
-                NormalizeMachine,
-                forceAllLocal: false,
-                OptimizerJsonContext.Default.MachineSettings,
-                out var merged
-            )
-        )
+        lock (SettingsLock)
         {
-            Machine = merged;
-            _baseMachine = JsonSettingsFile.Clone(merged, OptimizerJsonContext.Default.MachineSettings);
+            if (
+                JsonSettingsFile.TryMergeAndWrite<MachineSettings>(
+                    Storage.MachineSettingsPath,
+                    _baseMachine,
+                    Machine,
+                    NormalizeMachine,
+                    forceAllLocal: false,
+                    OptimizerJsonContext.Default.MachineSettings,
+                    out var merged
+                )
+            )
+            {
+                Machine = merged;
+                _baseMachine = JsonSettingsFile.Clone(merged, OptimizerJsonContext.Default.MachineSettings);
+            }
         }
     }
 
@@ -258,21 +262,24 @@ internal static class AppSettingsStore
 
     public static void SaveRoaming(bool forceAllLocal = false)
     {
-        if (
-            JsonSettingsFile.TryMergeAndWrite<RoamingSettings>(
-                RoamingSettingsPath,
-                _baseRoaming,
-                Roaming,
-                NormalizeRoaming,
-                forceAllLocal,
-                OptimizerJsonContext.Default.RoamingSettings,
-                out var merged
-            )
-        )
+        lock (SettingsLock)
         {
-            Roaming = merged;
-            _baseRoaming = JsonSettingsFile.Clone(merged, OptimizerJsonContext.Default.RoamingSettings);
-            _lastSavedRoamingJson = JsonSettingsFile.Serialize(merged, OptimizerJsonContext.Default.RoamingSettings);
+            if (
+                JsonSettingsFile.TryMergeAndWrite<RoamingSettings>(
+                    RoamingSettingsPath,
+                    _baseRoaming,
+                    Roaming,
+                    NormalizeRoaming,
+                    forceAllLocal,
+                    OptimizerJsonContext.Default.RoamingSettings,
+                    out var merged
+                )
+            )
+            {
+                Roaming = merged;
+                _baseRoaming = JsonSettingsFile.Clone(merged, OptimizerJsonContext.Default.RoamingSettings);
+                _lastSavedRoamingJson = JsonSettingsFile.Serialize(merged, OptimizerJsonContext.Default.RoamingSettings);
+            }
         }
     }
 
@@ -390,7 +397,7 @@ internal static class AppSettingsStore
         }
     }
 
-    private static void StopWatcher()
+    internal static void StopWatcher()
     {
         _watcher?.Dispose();
         _watcher = null;
@@ -447,24 +454,31 @@ internal static class AppSettingsStore
         if (!overflow && !targets.Contains(RoamingSettingsFileName))
             return;
 
+        var reloaded = false;
         try
         {
-            if (!JsonSettingsFile.TryLoad(RoamingSettingsPath, OptimizerJsonContext.Default.RoamingSettings, out RoamingSettings disk))
-                return;
-            NormalizeRoaming(disk);
-            var diskJson = JsonSettingsFile.Serialize(disk, OptimizerJsonContext.Default.RoamingSettings);
-            if (string.Equals(diskJson, _lastSavedRoamingJson, StringComparison.Ordinal))
-                return; // Our own save; nothing new.
+            lock (SettingsLock)
+            {
+                if (!JsonSettingsFile.TryLoad(RoamingSettingsPath, OptimizerJsonContext.Default.RoamingSettings, out RoamingSettings disk))
+                    return;
+                NormalizeRoaming(disk);
+                var diskJson = JsonSettingsFile.Serialize(disk, OptimizerJsonContext.Default.RoamingSettings);
+                if (string.Equals(diskJson, _lastSavedRoamingJson, StringComparison.Ordinal))
+                    return; // Our own save; nothing new.
 
-            Roaming = disk;
-            _baseRoaming = JsonSettingsFile.Clone(disk, OptimizerJsonContext.Default.RoamingSettings);
-            _lastSavedRoamingJson = diskJson;
-            RoamingSettingsReloaded?.Invoke();
+                Roaming = disk;
+                _baseRoaming = JsonSettingsFile.Clone(disk, OptimizerJsonContext.Default.RoamingSettings);
+                _lastSavedRoamingJson = diskJson;
+                reloaded = true;
+            }
         }
         catch
         {
             // Keep the current in-memory settings on any reload failure.
         }
+
+        if (reloaded)
+            RoamingSettingsReloaded?.Invoke();
     }
 
     // ---------- Language ----------

@@ -44,7 +44,17 @@ internal static class WslStorage
         var stdout = process.StandardOutput.ReadToEndAsync();
         var stderr = process.StandardError.ReadToEndAsync();
         // A started move must be allowed to finish. Killing the client can leave the service moving data.
-        await process.WaitForExitAsync(ct);
+        try
+        {
+            await process.WaitForExitAsync(ct);
+        }
+        catch (OperationCanceledException)
+        {
+            try { process.Kill(entireProcessTree: true); } catch { }
+            try { await process.WaitForExitAsync(CancellationToken.None); } catch { }
+            try { await Task.WhenAll(stdout, stderr); } catch { }
+            throw;
+        }
         return (process.ExitCode, ((await stdout) + "\n" + (await stderr)).Trim().Replace("\0", ""));
     }
 
@@ -52,7 +62,15 @@ internal static class WslStorage
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(20));
-        var help = await RunAsync(["--help"], timeout.Token);
+        (int ExitCode, string Output) help;
+        try
+        {
+            help = await RunAsync(["--help"], timeout.Token);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            throw new TimeoutException("wsl --help timed out.");
+        }
         if (!help.Output.Contains("--move", StringComparison.Ordinal))
             throw new IOException(Localizer.Get("WslMigrationUpdateRequired"));
     }
@@ -75,14 +93,14 @@ internal static class WslStorage
         if (source.Equals(target, StringComparison.OrdinalIgnoreCase)
             || target.StartsWith(source + "\\", StringComparison.OrdinalIgnoreCase)
             || source.StartsWith(target + "\\", StringComparison.OrdinalIgnoreCase)
-            || Path.GetPathRoot(target) == target
+            || string.Equals(Path.GetPathRoot(target), target, StringComparison.OrdinalIgnoreCase)
             || !FileSystemCleaner.IsPlainDirectoryPath(source)
             || !FileSystemCleaner.IsPlainDirectoryPath(target))
             throw new IOException(Localizer.Get("VirtualDiskMigrationInvalidPath"));
         if (File.Exists(target) || Directory.Exists(target))
             throw new IOException(Localizer.Get("VirtualDiskMigrationTargetExists"));
         var drive = new DriveInfo(Path.GetPathRoot(target)!);
-        if (!drive.IsReady || drive.DriveType != DriveType.Fixed || drive.DriveFormat != "NTFS")
+        if (!drive.IsReady || drive.DriveType != DriveType.Fixed || !string.Equals(drive.DriveFormat, "NTFS", StringComparison.OrdinalIgnoreCase))
             throw new IOException(Localizer.Get("VirtualDiskMigrationInvalidPath"));
         if (drive.AvailableFreeSpace < bytes)
             throw new IOException(Localizer.Get("VirtualDiskMigrationNoSpace"));

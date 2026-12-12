@@ -25,7 +25,7 @@
 
 `MainViewModel` 负责创建和组织所有优化项：
 
-1. 加载 `RegistryItemManager`、`DriverItemManager`、`ServiceItemManager`、`MicrosoftStoreItemManager` 生成的数据驱动项。
+1. 加载 `RegistryItemManager`、`DriverItemManager`、`ServiceItemManager`、`ScheduledTaskItemManager`、`MicrosoftStoreItemManager` 生成的数据驱动项。
 2. 手动注册 `BuiltIn` 下的内置优化项。
 3. 按 `OptimizationItemCategory` 分配到不同页签。
 4. 按 `GroupNameKey` 合并为 `OptimizationGroup`。
@@ -60,9 +60,9 @@ UI 只绑定分组、名称、描述、勾选状态和优化状态，不直接�
 取舍与检测成本（Win10 和 Win11 都要考虑）：
 
 - 只收录对性能或体验有实际收益的项。商店卸载项只保留会常驻后台或开机自启的应用；平时不运行的按需服务、很少触发的计划任务不收录。
-- 商店项的检测读取 `MicrosoftStore.Initialize()` 拍下的已安装包快照：在 Windows PowerShell 兼容会话里只取包名，避免每项单独调用 `Get-AppxPackage`（每次约 0.2 秒）；快照拿不到时退回逐项查询。卸载后的校验仍然实时查询。
+- 商店项的检测读取 `MicrosoftStore.Initialize()` 拍下的已安装包快照：通过 `PowerShellService` 一次性只取包名，避免每项单独调用 `Get-AppxPackage`（每次约 0.2 秒）；快照拿不到时退回逐项查询。卸载后的校验仍然实时查询。
 - 商店项的检测和卸载都只针对当前用户，两边范围一致。不用 `-AllUsers`：它还会列出卸载后 Windows 留给新账户的暂存副本（系统账户 S-1-5-18、状态 Staged），卸载后重启仍会显示需要卸载；其他账户和预配副本也不替用户处理。已知限制：以另一个管理员账户提权运行时，“当前用户”是那个管理员。Debug MCP `store_package_probe` 可查看单个包的检测结果和各账户状态。
-- 服务是否存在先查注册表，再查 WMI：查不到的服务走 WMI 每次要 100 毫秒以上，杀软检测会查几十个这样的服务。
+- 服务是否存在直接查注册表和服务控制管理器（SCM），避免旧版 WMI 查询的高延迟。
 - `ShouldUpdateGroupPolicy`（`gpupdate /force`，常常要 10–30 秒）只给真正需要刷新策略的项（Defender、电源策略）。直接写入 `Policies` 键、由组件自己读取的项不需要。
 - 启动检测并行执行：6 个数据表并行加载，服务 / 计划任务的存在性检查并行，所有项的 `Initialize()` 通过 `Task.WhenAll` 一起跑。商店快照在 `App` 创建主窗口前就开始，和窗口布局、其他检测重叠；商店项检测时等待快照完成。
 - `Initialize()` 只读，默认用 `Background`。`ExclusiveBackground` 是一把全局锁，只留给修改系统的操作和使用共享 `PowerShellService`（非线程安全）的代码；只读检测占用它会让其他检测排队等商店快照。

@@ -278,8 +278,10 @@ internal static class DockerDiskStorage
                     if (verified >= total || now - lastTick >= 100)
                     {
                         lastTick = now;
-                        var percent = Math.Clamp(basePercent + verified * spanPercent / total, 0, 98);
-                        var verifyPct = (int)Math.Round(Math.Clamp((percent - 60.0) * 100.0 / 38.0, 0, 100));
+                        var percent = Math.Clamp(basePercent + verified * spanPercent / total, 0, basePercent + spanPercent);
+                        var verifyPct = spanPercent > 0
+                            ? (int)Math.Round(Math.Clamp((percent - basePercent) * 100.0 / spanPercent, 0, 100))
+                            : 100;
                         progress.Report(new ProgressUpdate(
                             string.Format(Localizer.Get("DockerMigrationVerifyingProgress"), verifyPct),
                             percent

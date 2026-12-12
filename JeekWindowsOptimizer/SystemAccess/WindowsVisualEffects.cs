@@ -39,7 +39,7 @@ public static class WindowsVisualEffects
         public int iMinAnimate;
     }
 
-    [DllImport("user32.dll", SetLastError = true)]
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool SystemParametersInfo(
         uint uiAction,
@@ -48,7 +48,7 @@ public static class WindowsVisualEffects
         uint fWinIni
     );
 
-    [DllImport("user32.dll", SetLastError = true)]
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool SystemParametersInfo(
         uint uiAction,
@@ -57,7 +57,7 @@ public static class WindowsVisualEffects
         uint fWinIni
     );
 
-    [DllImport("user32.dll", SetLastError = true)]
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool SystemParametersInfo(
         uint uiAction,
@@ -90,7 +90,8 @@ public static class WindowsVisualEffects
             var ai = CreateAnimationInfo();
             CheckSystemParametersInfo(
                 SystemParametersInfo(SPI_GETANIMATION, AnimationInfoSize, ref ai, 0),
-                nameof(WindowAnimation)
+                nameof(WindowAnimation),
+                isRead: true
             );
             return ai.iMinAnimate != 0;
         }
@@ -250,23 +251,6 @@ public static class WindowsVisualEffects
         set => ListviewShadowValue.SetValue(value ? 1 : 0);
     }
 
-    public static void ApplyOptimizedPreset()
-    {
-        CustomSetting = true;
-        ApplyPreset(item => item.OptimizedValue);
-    }
-
-    public static void ApplyDefaultPreset()
-    {
-        CustomSetting = true;
-        ApplyPreset(item => item.DefaultValue);
-    }
-
-    public static bool IsOptimizedPresetApplied()
-    {
-        return CustomSetting && PresetItems.All(item => item.GetValue() == item.OptimizedValue);
-    }
-
     private static uint AnimationInfoSize => (uint)Marshal.SizeOf<ANIMATIONINFO>();
 
     private static ANIMATIONINFO CreateAnimationInfo()
@@ -276,7 +260,7 @@ public static class WindowsVisualEffects
 
     private static bool GetBoolParameter(uint action, string effectName)
     {
-        CheckSystemParametersInfo(SystemParametersInfo(action, 0, out var isEnabled, 0), effectName);
+        CheckSystemParametersInfo(SystemParametersInfo(action, 0, out var isEnabled, 0), effectName, isRead: true);
         return isEnabled != 0;
     }
 
@@ -296,150 +280,15 @@ public static class WindowsVisualEffects
         );
     }
 
-    private static void CheckSystemParametersInfo(bool succeeded, string effectName)
+    private static void CheckSystemParametersInfo(bool succeeded, string effectName, bool isRead = false)
     {
         if (succeeded)
             return;
 
         var errorCode = Marshal.GetLastPInvokeError();
+        var verb = isRead ? "read" : "update";
         throw new InvalidOperationException(
-            $"Failed to update Windows visual effect '{effectName}'. Win32 error: {errorCode}."
+            $"Failed to {verb} Windows visual effect '{effectName}'. Win32 error: {errorCode}."
         );
     }
-
-    private static void ApplyPreset(Func<VisualEffectPresetItem, bool> getTargetValue)
-    {
-        foreach (var item in PresetItems)
-        {
-            try
-            {
-                item.SetValue(getTargetValue(item));
-            }
-            catch (Exception ex)
-            {
-                throw new InvalidOperationException(
-                    $"Failed to set Windows visual effect '{item.Name}'.",
-                    ex
-                );
-            }
-        }
-    }
-
-    private readonly record struct VisualEffectPresetItem(
-        string Name,
-        Func<bool> GetValue,
-        Action<bool> SetValue,
-        bool OptimizedValue,
-        bool DefaultValue
-    );
-
-    private static readonly VisualEffectPresetItem[] PresetItems =
-    [
-        new(
-            nameof(ClientAreaAnimation),
-            () => ClientAreaAnimation,
-            value => ClientAreaAnimation = value,
-            false,
-            true
-        ),
-        new(
-            nameof(WindowAnimation),
-            () => WindowAnimation,
-            value => WindowAnimation = value,
-            false,
-            true
-        ),
-        new(
-            nameof(TaskBarAnimation),
-            () => TaskBarAnimation,
-            value => TaskBarAnimation = value,
-            false,
-            true
-        ),
-        new(nameof(AeroPeek), () => AeroPeek, value => AeroPeek = value, false, true),
-        new(
-            nameof(FadeOrSlideMenusIntoView),
-            () => FadeOrSlideMenusIntoView,
-            value => FadeOrSlideMenusIntoView = value,
-            false,
-            true
-        ),
-        new(
-            nameof(FadeOrSlideToolTipsIntoView),
-            () => FadeOrSlideToolTipsIntoView,
-            value => FadeOrSlideToolTipsIntoView = value,
-            false,
-            true
-        ),
-        new(
-            nameof(FadeOutMenuItemsAfterClicking),
-            () => FadeOutMenuItemsAfterClicking,
-            value => FadeOutMenuItemsAfterClicking = value,
-            false,
-            true
-        ),
-        new(
-            "SaveTaskbarThumbnailPreviews",
-            () => SaveTaskbarThumbnail,
-            value => SaveTaskbarThumbnail = value,
-            false,
-            true
-        ),
-        new(
-            nameof(ShowShadowsUnderMousePointer),
-            () => ShowShadowsUnderMousePointer,
-            value => ShowShadowsUnderMousePointer = value,
-            true,
-            true
-        ),
-        new(
-            nameof(ShowShadowsUnderWindows),
-            () => ShowShadowsUnderWindows,
-            value => ShowShadowsUnderWindows = value,
-            true,
-            true
-        ),
-        new(
-            nameof(ShowTranslucentSelectionRectangle),
-            () => ShowTranslucentSelectionRectangle,
-            value => ShowTranslucentSelectionRectangle = value,
-            true,
-            true
-        ),
-        new(
-            nameof(ShowWindowContentWhileDragging),
-            () => ShowWindowContentWhileDragging,
-            value => ShowWindowContentWhileDragging = value,
-            true,
-            true
-        ),
-        new(
-            nameof(SlideOpenComboBoxes),
-            () => SlideOpenComboBoxes,
-            value => SlideOpenComboBoxes = value,
-            false,
-            true
-        ),
-        new(
-            nameof(SmoothingFonts),
-            () => SmoothingFonts,
-            value => SmoothingFonts = value,
-            true,
-            true
-        ),
-        new(
-            nameof(SmoothScrollListBoxes),
-            () => SmoothScrollListBoxes,
-            value => SmoothScrollListBoxes = value,
-            false,
-            true
-        ),
-        new(
-            nameof(UseDropShadowForIconLabels),
-            () => UseDropShadowForIconLabels,
-            value => UseDropShadowForIconLabels = value,
-            true,
-            true
-        ),
-    ];
 }

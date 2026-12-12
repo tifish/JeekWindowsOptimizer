@@ -13,14 +13,14 @@ public sealed class ShadowCopiesCleanupItem : DiskSpaceCleanupItem
 
     protected override Task<long> ScanCore(CancellationToken cancellationToken)
     {
-        SnapshotCount = ShadowCopyStorage.List().Count;
+        SnapshotCount = ShadowCopyStorage.List(cancellationToken).Count;
         return Task.FromResult(ShadowCopyStorage.UsedBytes(cancellationToken));
     }
 
     protected override async Task<bool> CleanCore(CancellationToken cancellationToken)
     {
         CleanupProgress.SetPreparingDetail("DiskSpacePreparingSnapshots");
-        var candidates = ShadowCopyStorage.KeepNewest(ShadowCopyStorage.List());
+        var candidates = ShadowCopyStorage.KeepNewest(ShadowCopyStorage.List(cancellationToken));
         var complete = true;
         var total = candidates.Count;
         if (total > 0)
@@ -30,7 +30,7 @@ public sealed class ShadowCopiesCleanupItem : DiskSpaceCleanupItem
             var snapshot = candidates[i];
             await PauseGate.WaitCurrentIfPausedAsync(cancellationToken);
             // Revalidate each ID: another process may have removed the latest snapshot meanwhile.
-            if (!ShadowCopyStorage.KeepNewest(ShadowCopyStorage.List()).Any(s => s.Id == snapshot.Id))
+            if (!ShadowCopyStorage.KeepNewest(ShadowCopyStorage.List(cancellationToken)).Any(s => s.Id == snapshot.Id))
             {
                 CleanupProgress.SetStepProgress(i + 1, total);
                 continue;
@@ -46,6 +46,6 @@ public sealed class ShadowCopiesCleanupItem : DiskSpaceCleanupItem
             }
             CleanupProgress.SetStepProgress(i + 1, total);
         }
-        return complete && ShadowCopyStorage.List().Count <= 1;
+        return complete && ShadowCopyStorage.List(cancellationToken).Count <= 1;
     }
 }

@@ -36,15 +36,15 @@ public static class RegistryItemManager
             var defaultValue = row[++index];
             var optimizingValue = row[++index];
             var deleteDefaultValue = row[++index]
-                .Equals("true", StringComparison.CurrentCultureIgnoreCase);
+                .Equals("true", StringComparison.OrdinalIgnoreCase);
             var shouldTurnOffTamperProtection = row[++index]
-                .Equals("true", StringComparison.CurrentCultureIgnoreCase);
+                .Equals("true", StringComparison.OrdinalIgnoreCase);
             var shouldUpdateGroupPolicy = row[++index]
-                .Equals("true", StringComparison.CurrentCultureIgnoreCase);
+                .Equals("true", StringComparison.OrdinalIgnoreCase);
             var shouldReboot = row[++index]
-                .Equals("true", StringComparison.CurrentCultureIgnoreCase);
+                .Equals("true", StringComparison.OrdinalIgnoreCase);
             var shouldRestartExplorer = row[++index]
-                .Equals("true", StringComparison.CurrentCultureIgnoreCase);
+                .Equals("true", StringComparison.OrdinalIgnoreCase);
 
             OptimizationRegistryValue value = type switch
             {
@@ -78,12 +78,13 @@ public static class RegistryItemManager
                     ? new DefenderTamperProtectedRegistryItem(groupNameKey, nameKey, descriptionKey)
                     : new RegistryItem(groupNameKey, nameKey, descriptionKey);
                 item.Category = category;
-                item.ShouldTurnOffTamperProtection = shouldTurnOffTamperProtection;
-                item.ShouldUpdateGroupPolicy = shouldUpdateGroupPolicy;
-                item.ShouldReboot = shouldReboot;
-                item.ShouldRestartExplorer = shouldRestartExplorer;
                 itemsDict[nameKey] = item;
             }
+
+            item.ShouldTurnOffTamperProtection |= shouldTurnOffTamperProtection;
+            item.ShouldUpdateGroupPolicy |= shouldUpdateGroupPolicy;
+            item.ShouldReboot |= shouldReboot;
+            item.ShouldRestartExplorer |= shouldRestartExplorer;
 
             item.RegistryValues.Add(value);
         }

@@ -12,9 +12,12 @@ public sealed class BrowserCacheCleanupItem : DiskSpaceCleanupItem
     private bool _discovered;
 
     public BrowserCacheCleanupItem(string browser)
-        : this(browser, Path.Join(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            browser == "Edge" ? @"Microsoft\Edge\User Data" : @"Google\Chrome\User Data"),
-            () => IsBrowserRunning(browser == "Edge" ? "msedge" : "chrome")) { }
+        : this(
+            browser is "Edge" or "Chrome" ? browser : throw new ArgumentException("Unsupported browser.", nameof(browser)),
+            Path.Join(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                browser == "Edge" ? @"Microsoft\Edge\User Data" : @"Google\Chrome\User Data"),
+            () => IsBrowserRunning(browser == "Edge" ? "msedge" : "chrome")
+        ) { }
 
     internal BrowserCacheCleanupItem(string browser, string root, Func<bool> isRunning)
     {
@@ -29,8 +32,7 @@ public sealed class BrowserCacheCleanupItem : DiskSpaceCleanupItem
     protected override bool TracksFreedBytesDuringClean => true;
     protected override bool IsDiscoveredAfterScan => _discovered;
 
-    public IReadOnlyList<string> CachePaths => string.Equals(Path.GetPathRoot(_root),
-        DiskSpaceItemManager.SystemDriveRoot, StringComparison.OrdinalIgnoreCase)
+    public IReadOnlyList<string> CachePaths => DiskSpaceItemManager.IsOnSystemDrive(_root)
         ? FindCachePaths(_root) : [];
 
     private static IReadOnlyList<string> FindCachePaths(string root)

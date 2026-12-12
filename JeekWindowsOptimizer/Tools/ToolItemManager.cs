@@ -49,10 +49,10 @@ public static class ToolItemManager
 
         var executionKind = Enum.Parse<ToolExecutionKind>(row[++index], true);
         var target = row[++index];
-        var expandedArguments = row[++index];
+        var arguments = row[++index];
         var iconPath = row[++index];
-        var expandedRunAsAdministrator = ParseBool(row[++index]);
-        var expandedWaitForExit = ParseBool(row[++index]);
+        var runAsAdministrator = ParseBool(row[++index]);
+        var waitForExit = ParseBool(row[++index]);
         var confirmBeforeRun = ParseBool(row[++index]);
         var openInTerminal = ParseBool(row[++index]);
 
@@ -62,9 +62,9 @@ public static class ToolItemManager
             descriptionKey,
             executionKind,
             target,
-            expandedArguments,
-            expandedRunAsAdministrator,
-            expandedWaitForExit,
+            arguments,
+            runAsAdministrator,
+            waitForExit,
             confirmBeforeRun,
             openInTerminal,
             iconPath
@@ -73,6 +73,6 @@ public static class ToolItemManager
 
     private static bool ParseBool(string value)
     {
-        return value.Equals("true", StringComparison.CurrentCultureIgnoreCase);
+        return value.Equals("true", StringComparison.OrdinalIgnoreCase);
     }
 }

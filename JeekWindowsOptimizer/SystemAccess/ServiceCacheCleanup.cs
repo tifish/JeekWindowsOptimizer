@@ -38,6 +38,7 @@ internal static class ServiceCacheCleanup
         PauseGate.WaitCurrentIfPaused(token);
         using var _ = PauseGate.Suppress();
         var restore = new Stack<string>();
+        Exception? cleanException = null;
         try
         {
             var stoppedAny = false;
@@ -64,13 +65,27 @@ internal static class ServiceCacheCleanup
             CleanupProgress.BeginActiveCleaning();
             return clean();
         }
+        catch (Exception ex)
+        {
+            cleanException = ex;
+            throw;
+        }
         finally
         {
             var failed = new List<string>();
             foreach (var name in restore)
-                if (!start(name))
+            {
+                try
+                {
+                    if (!start(name))
+                        failed.Add(name);
+                }
+                catch
+                {
                     failed.Add(name);
-            if (failed.Count > 0)
+                }
+            }
+            if (failed.Count > 0 && cleanException is null)
                 throw new IOException($"Could not restart {string.Join(", ", failed)}.");
         }
     }

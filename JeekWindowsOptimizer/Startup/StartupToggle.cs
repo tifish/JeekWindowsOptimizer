@@ -222,10 +222,13 @@ public static class StartupToggle
             if (isDriver)
                 return StartupToggleResult.Ok(warning: Localizer.Get("StartupWarningDriverReboot"));
 
+            var isUserTemplate = ServiceRegistryScanner.IsUserServiceTemplate(item.Name);
+
             // The mirror of stopping on deny: an automatic service that was stopped because it was
             // denied would otherwise stay down until the next reboot. Manual services are left for
-            // whatever triggers them, which is what Manual means.
+            // whatever triggers them, and user-service templates never run themselves.
             if (start == StartAutomatic
+                && !isUserTemplate
                 && !ServiceRuntime.Start(item.Name, ServiceRuntime.DefaultTimeout, out var startError))
                 return StartupToggleResult.Ok(
                     warning: string.Format(Localizer.Get("StartupWarningServiceStartFailed"), startError),
@@ -250,7 +253,7 @@ public static class StartupToggle
         if (isDriver)
             return StartupToggleResult.Ok(warning: Localizer.Get("StartupWarningDriverReboot"));
 
-        var stopWarning = StopServiceAndInstances(item.Name);
+        var stopWarning = StopServiceAndInstances(item.Name, ServiceRegistryScanner.IsUserServiceTemplate(item.Name));
         return StartupToggleResult.Ok(
             warning: stopWarning,
             serviceState: ServiceRegistryScanner.ReadRuntimeSnapshot(item.Name)
@@ -261,15 +264,18 @@ public static class StartupToggle
     ///     Stops a denied service and, for a user-service template, the per-logon instances that are
     ///     what actually run. Returns a warning for whatever is still running, or null.
     /// </summary>
-    private static string? StopServiceAndInstances(string serviceName)
+    private static string? StopServiceAndInstances(string serviceName, bool isUserTemplate)
     {
         var results = new List<ServiceStopResult>
         {
             ServiceRuntime.Stop(serviceName, ServiceRuntime.DefaultTimeout),
         };
 
-        foreach (var instance in ServiceRuntime.FindUserServiceInstances(serviceName))
-            results.Add(ServiceRuntime.Stop(instance, ServiceRuntime.DefaultTimeout));
+        if (isUserTemplate)
+        {
+            foreach (var instance in ServiceRuntime.FindUserServiceInstances(serviceName))
+                results.Add(ServiceRuntime.Stop(instance, ServiceRuntime.DefaultTimeout));
+        }
 
         var problem = results.FirstOrDefault(result => !result.IsStopped);
         if (problem is null)

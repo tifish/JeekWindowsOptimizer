@@ -57,17 +57,15 @@ public class ServiceItem : OptimizationItem
 
     public override async Task Initialize()
     {
-        await OptimizationExecutionScheduler.RunAsync(
+        IsOptimized = await OptimizationExecutionScheduler.RunAsync(
             OptimizationExecutionAffinity.Background,
             () =>
             {
                 var names = ResolveServiceNames();
                 if (names.Count == 0)
-                {
-                    IsOptimized = false;
-                    return;
-                }
+                    return false;
 
+                var anyExisting = false;
                 var allDisabled = true;
                 foreach (var name in names)
                 {
@@ -75,6 +73,7 @@ public class ServiceItem : OptimizationItem
                     if (!service.Exists())
                         continue;
 
+                    anyExisting = true;
                     var startMode = service.GetStartMode();
                     if (startMode == WindowsService.StartMode.Disabled)
                     {
@@ -88,7 +87,7 @@ public class ServiceItem : OptimizationItem
                     }
                 }
 
-                IsOptimized = allDisabled;
+                return anyExisting && allDisabled;
             }
         );
     }
@@ -103,6 +102,7 @@ public class ServiceItem : OptimizationItem
                 if (names.Count == 0)
                     return false;
 
+                var anyExisting = false;
                 var ok = true;
                 foreach (var name in names)
                 {
@@ -110,6 +110,7 @@ public class ServiceItem : OptimizationItem
                     if (!service.Exists())
                         continue;
 
+                    anyExisting = true;
                     if (value)
                     {
                         var current = service.GetStartMode();
@@ -127,11 +128,12 @@ public class ServiceItem : OptimizationItem
 
                         if (!service.SetStartMode(restoreMode))
                             ok = false;
-                        service.Start(); // best-effort
+                        if (restoreMode == WindowsService.StartMode.Automatic)
+                            service.Start(); // best-effort
                     }
                 }
 
-                return ok;
+                return anyExisting && ok;
             }
         );
     }

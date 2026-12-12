@@ -16,13 +16,10 @@ public class WindowsService(string serviceName) : IDisposable
     private const uint ServiceQueryStatus = 0x0004;
     private const uint ServiceStart = 0x0010;
     private const uint ServiceStop = 0x0020;
-    private const uint ServicePauseContinue = 0x0040;
     private const uint ServiceDelete = 0x00010000;
 
     private const uint ServiceNoChange = 0xFFFFFFFF;
     private const uint ServiceControlStop = 0x00000001;
-    private const uint ServiceControlPause = 0x00000002;
-    private const uint ServiceControlContinue = 0x00000003;
 
     private readonly string _serviceName = serviceName;
 
@@ -37,25 +34,6 @@ public class WindowsService(string serviceName) : IDisposable
             return [];
 
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
-        if (RegistryKeyExists(prefix))
-            names.Add(prefix);
-
-        try
-        {
-            foreach (var sc in ServiceController.GetServices())
-            {
-                using (sc)
-                {
-                    if (sc.ServiceName.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
-                        names.Add(sc.ServiceName);
-                }
-            }
-        }
-        catch
-        {
-            // Fall through to registry enumeration.
-        }
 
         try
         {
@@ -73,7 +51,26 @@ public class WindowsService(string serviceName) : IDisposable
         }
         catch
         {
-            // Ignore registry enumeration failures.
+            // Fall through to SCM enumeration.
+        }
+
+        if (names.Count == 0)
+        {
+            try
+            {
+                foreach (var sc in ServiceController.GetServices())
+                {
+                    using (sc)
+                    {
+                        if (sc.ServiceName.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                            names.Add(sc.ServiceName);
+                    }
+                }
+            }
+            catch
+            {
+                // Ignore SCM enumeration failures.
+            }
         }
 
         var list = names.ToList();
@@ -134,18 +131,6 @@ public class WindowsService(string serviceName) : IDisposable
             // ERROR_SERVICE_NOT_ACTIVE = 1062
             return Marshal.GetLastWin32Error() == 1062;
         });
-    }
-
-    public bool Pause() =>
-        WithServiceHandle(ServicePauseContinue, svc => ControlService(svc, ServiceControlPause, out _));
-
-    public bool Resume() =>
-        WithServiceHandle(ServicePauseContinue, svc => ControlService(svc, ServiceControlContinue, out _));
-
-    public void Restart()
-    {
-        Stop();
-        Start();
     }
 
     public bool Delete()

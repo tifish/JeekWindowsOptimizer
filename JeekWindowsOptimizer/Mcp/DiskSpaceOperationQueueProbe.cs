@@ -107,12 +107,17 @@ internal static class DiskSpaceOperationQueueProbe
         var tempDir = Path.Join(Path.GetTempPath(), "JeekCleanupPauseProbe-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(tempDir);
 
+        var steppedItems = new List<SteppedCleanup>();
+        DelayedCancelCleanup? slowCancel = null;
+        var activeTasks = new List<Task>();
+
         try
         {
             // 1. Verify "Clean checked" button enable/disable rules and re-click prevention.
             var checkedItem = new SteppedCleanup("StepA", stepCount: 2) { IsChecked = true };
             var secondChecked = new SteppedCleanup("StepB", stepCount: 1) { IsChecked = true };
             var uncheckedItem = new SteppedCleanup("UncheckedC", stepCount: 1) { IsChecked = false };
+            steppedItems.AddRange([checkedItem, secondChecked, uncheckedItem]);
 
             vm.AllDiskSpaceGroups.Clear();
             vm.AllDiskSpaceGroups.Add(new DiskSpaceGroup("DiskSpaceCleanup", [checkedItem, secondChecked, uncheckedItem]));
@@ -149,6 +154,7 @@ internal static class DiskSpaceOperationQueueProbe
 
             // 2. Mid-item pause and resume.
             var batchTask = vm.CleanDiskSpaceItemsAsync([checkedItem, secondChecked], confirm: false);
+            activeTasks.Add(batchTask);
             await checkedItem.WaitForStepEnteredAsync(1);
             await Layout();
 
@@ -202,7 +208,9 @@ internal static class DiskSpaceOperationQueueProbe
             // 3. Between-item pause (when current item completes without hitting a mid-item pause).
             var firstBetween = new SteppedCleanup("BetweenA", stepCount: 1) { SuppressPauseInside = true };
             var secondBetween = new SteppedCleanup("BetweenB", stepCount: 1);
+            steppedItems.AddRange([firstBetween, secondBetween]);
             var betweenTask = vm.CleanDiskSpaceItemsAsync([firstBetween, secondBetween], confirm: false);
+            activeTasks.Add(betweenTask);
             await firstBetween.WaitForStepEnteredAsync(1);
             vm.TogglePauseDiskSpaceCleanupCommand.Execute(null);
             firstBetween.ReleaseStep(1);
@@ -224,7 +232,9 @@ internal static class DiskSpaceOperationQueueProbe
             File.WriteAllBytes(file2, new byte[240]);
             var cancelA = new SteppedCleanup("CancelA", stepCount: 2, partialDeleteFile: file1, remainingBytesAfterPartial: 240);
             var cancelB = new SteppedCleanup("CancelB", stepCount: 1);
+            steppedItems.AddRange([cancelA, cancelB]);
             var cancelTask = vm.CleanDiskSpaceItemsAsync([cancelA, cancelB], confirm: false);
+            activeTasks.Add(cancelTask);
             await cancelA.WaitForStepEnteredAsync(1);
             vm.TogglePauseDiskSpaceCleanupCommand.Execute(null);
             cancelA.ReleaseStep(1);
@@ -245,9 +255,11 @@ internal static class DiskSpaceOperationQueueProbe
                 "queue reports cancelled counts");
 
             // 4b. Cancel while actively unwinding shows immediate Stopping UI state and disables Stop/Pause.
-            var slowCancel = new DelayedCancelCleanup("SlowCancel");
+            slowCancel = new DelayedCancelCleanup("SlowCancel");
             var pendingAfterSlow = new SteppedCleanup("PendingAfterSlow", stepCount: 1);
+            steppedItems.Add(pendingAfterSlow);
             var slowCancelTask = vm.CleanDiskSpaceItemsAsync([slowCancel, pendingAfterSlow], confirm: false);
+            activeTasks.Add(slowCancelTask);
             await slowCancel.Started.Task.WaitAsync(TimeSpan.FromSeconds(10));
             await Layout();
             Check(vm.OperationQueue.CanCancelCleanup && !vm.OperationQueue.IsCancelling && !slowCancel.IsCancelling,
@@ -309,6 +321,14 @@ internal static class DiskSpaceOperationQueueProbe
         {
             vm.OperationQueue.CancelCleanup();
             vm.OperationQueue.Resume();
+            foreach (var item in steppedItems)
+                item.ReleaseAll();
+            slowCancel?.FinishUnwind.TrySetResult();
+            if (activeTasks.Count > 0)
+            {
+                try { await Task.WhenAll(activeTasks).WaitAsync(TimeSpan.FromSeconds(10)); }
+                catch { /* best-effort drain before restoring groups and tempDir */ }
+            }
             vm.AllDiskSpaceGroups.Clear();
             vm.AllDiskSpaceGroups.AddRange(savedAllGroups);
             vm.DiskSpaceGroups.Replace(savedDisplayedGroups);
@@ -354,13 +374,19 @@ internal static class DiskSpaceOperationQueueProbe
         var tempDir = Path.Join(Path.GetTempPath(), "JeekCleanupProgressProbe-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(tempDir);
 
+        ByteProgressCleanup? byteItem = null;
+        StepProgressCleanup? stepItem = null;
+        ElapsedOnlyCleanup? elapsedItem = null;
+        ProgressRelocation? relocItem = null;
+        var activeTasks = new List<Task>();
+
         try
         {
-            var byteItem = new ByteProgressCleanup("ByteItem", tempDir);
-            var stepItem = new StepProgressCleanup("StepItem", totalSteps: 4);
-            var elapsedItem = new ElapsedOnlyCleanup("ElapsedItem");
+            byteItem = new ByteProgressCleanup("ByteItem", tempDir);
+            stepItem = new StepProgressCleanup("StepItem", totalSteps: 4);
+            elapsedItem = new ElapsedOnlyCleanup("ElapsedItem");
             var drive = new DriveOption(Path.GetPathRoot(AppPaths.ProgramDir)!, long.MaxValue, true);
-            var relocItem = new ProgressRelocation("RelocItem", drive);
+            relocItem = new ProgressRelocation("RelocItem", drive);
 
             vm.AllDiskSpaceGroups.Clear();
             vm.AllDiskSpaceGroups.Add(new DiskSpaceGroup("DiskSpaceCleanup", [byteItem, stepItem, elapsedItem]));
@@ -390,6 +416,7 @@ internal static class DiskSpaceOperationQueueProbe
 
             // 1. Byte-based progress via real FileSystemCleaner + batch progress across 2 items + pause freeze.
             var batchTask = vm.CleanDiskSpaceItemsAsync([byteItem, stepItem], confirm: false);
+            activeTasks.Add(batchTask);
             await byteItem.MidPointReached.Task.WaitAsync(TimeSpan.FromSeconds(10));
             await WaitUntilAsync(() => byteItem.HasDeterminateProgress && byteItem.ProgressPercent >= 45,
                 "byte-based cleanup reports determinate progress");
@@ -439,6 +466,7 @@ internal static class DiskSpaceOperationQueueProbe
 
             // 3. Indeterminate cleanup shows live elapsed time and hides pulsing bar on pause.
             var elapsedTask = vm.CleanDiskSpaceItemsAsync([elapsedItem], confirm: false);
+            activeTasks.Add(elapsedTask);
             await elapsedItem.Started.Task.WaitAsync(TimeSpan.FromSeconds(10));
             await WaitUntilAsync(() => !elapsedItem.HasDeterminateProgress && elapsedItem.ProgressText.Contains("0:0"),
                 "indeterminate cleanup displays live elapsed time");
@@ -488,6 +516,7 @@ internal static class DiskSpaceOperationQueueProbe
 
             // 6. Relocation row and toolbar progress bars: indeterminate -> determinate % -> indeterminate -> cleared.
             var relocTask = vm.MoveDiskSpaceItemAsync(relocItem, drive, confirm: false);
+            activeTasks.Add(relocTask);
             await relocItem.Started.Task.WaitAsync(TimeSpan.FromSeconds(10));
             await Layout();
             var relocCard = itemsControl.GetVisualDescendants().OfType<Border>()
@@ -528,6 +557,15 @@ internal static class DiskSpaceOperationQueueProbe
         {
             vm.OperationQueue.CancelCleanup();
             vm.OperationQueue.Resume();
+            byteItem?.ContinueGate.TrySetResult();
+            stepItem?.ReleaseAll();
+            elapsedItem?.FinishGate.TrySetResult();
+            relocItem?.FinishGate.TrySetResult();
+            if (activeTasks.Count > 0)
+            {
+                try { await Task.WhenAll(activeTasks).WaitAsync(TimeSpan.FromSeconds(10)); }
+                catch { /* best-effort drain before restoring groups and tempDir */ }
+            }
             vm.AllDiskSpaceGroups.Clear();
             vm.AllDiskSpaceGroups.AddRange(savedAllGroups);
             vm.DiskSpaceGroups.Replace(savedDisplayedGroups);
@@ -861,6 +899,12 @@ internal static class DiskSpaceOperationQueueProbe
         public bool HasEnteredStep(int stepOneBased) => _entered[stepOneBased - 1].Task.IsCompleted;
 
         public void ReleaseStep(int stepOneBased) => _gates[stepOneBased - 1].TrySetResult();
+
+        public void ReleaseAll()
+        {
+            foreach (var gate in _gates)
+                gate.TrySetResult();
+        }
 
         protected override Task<long> ScanCore(CancellationToken cancellationToken) => Task.FromResult(_bytes);
 
