@@ -8,7 +8,7 @@ namespace JeekWindowsOptimizer;
 /// AOT-safe Windows service controller using Win32 Service Control Manager (advapi32.dll)
 /// and Registry directly, without System.Management/WMI.
 /// </summary>
-public class WindowsService(string serviceName) : IDisposable
+public class WindowsService(string serviceName)
 {
     private const uint ScManagerConnect = 0x0001;
     private const uint ServiceQueryConfig = 0x0001;
@@ -20,13 +20,9 @@ public class WindowsService(string serviceName) : IDisposable
 
     private const uint ServiceNoChange = 0xFFFFFFFF;
     private const uint ServiceControlStop = 0x00000001;
+    private const int ErrorServiceMarkedForDelete = 1072;
 
     private readonly string _serviceName = serviceName;
-
-    public void Dispose()
-    {
-        // Stateless SCM wrapper; handles are closed per call.
-    }
 
     public static List<string> FindNamesByPrefix(string prefix)
     {
@@ -135,10 +131,29 @@ public class WindowsService(string serviceName) : IDisposable
 
     public bool Delete()
     {
-        Stop();
+        if (ScmExists())
+        {
+            ServiceRuntime.Stop(_serviceName, TimeSpan.FromSeconds(10));
 
-        WithServiceHandle(ServiceDelete, svc => DeleteService(svc));
+            var markedDeleted = WithServiceHandle(
+                ServiceDelete,
+                svc => DeleteService(svc) || Marshal.GetLastWin32Error() == ErrorServiceMarkedForDelete
+            );
+            if (!markedDeleted)
+                return false;
 
+            // Give SCM a moment to remove the registry key once the last handle closes.
+            for (var attempt = 0; attempt < 20; attempt++)
+            {
+                if (!Exists())
+                    return true;
+                Thread.Sleep(100);
+            }
+
+            return !Exists();
+        }
+
+        // Orphaned registry-only service key not registered in SCM.
         if (RegistryKeyExists(_serviceName))
         {
             try

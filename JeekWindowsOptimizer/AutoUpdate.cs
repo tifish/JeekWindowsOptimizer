@@ -21,7 +21,7 @@ public static class AutoUpdate
     public const string ManifestFileName = "latest.json";
     public const string PackageFileName = "JeekWindowsOptimizer-win-x64.zip";
 
-    private static readonly string[] PreservedPrefixes = ["config/", "logs/", "tools/activator/"];
+    private static readonly string[] PreservedPrefixes = ["config/", "logs/", "activator/", "tools/activator/"];
 
     private static readonly bool IsDebugBuild =
 #if DEBUG
@@ -40,20 +40,32 @@ public static class AutoUpdate
         "JeekWindowsOptimizer",
         "update-source.json");
 
-    private static readonly AppUpdateClient Client = new(new UpdateOptions
+    private static readonly IReadOnlyList<UpdateSource> AllSources = UpdateSources.ForGitHubAndCnb(
+        githubRepo: GitHubRepo,
+        cnbRepo: CnbRepo,
+        releaseTag: ReleaseTag,
+        manifestFileName: ManifestFileName,
+        packageFileName: PackageFileName);
+
+    private static readonly IReadOnlyList<UpdateSource> GitHubOnlySources = AllSources
+        .Where(s => string.Equals(s.Name, UpdateSources.GitHubName, StringComparison.OrdinalIgnoreCase))
+        .ToArray();
+
+    private static readonly AppUpdateClient Client = CreateClient(AllSources);
+    private static readonly AppUpdateClient GitHubOnlyClient = CreateClient(GitHubOnlySources);
+
+    private static AppUpdateClient CreateClient(IReadOnlyList<UpdateSource> sources) => new(new UpdateOptions
     {
-        Sources = UpdateSources.ForGitHubAndCnb(
-            githubRepo: GitHubRepo,
-            cnbRepo: CnbRepo,
-            releaseTag: ReleaseTag,
-            manifestFileName: ManifestFileName,
-            packageFileName: PackageFileName),
+        Sources = sources,
         AppExeName = "JeekWindowsOptimizer.exe",
         StagingRoot = UpdateRoot,
         PreferredSourceCachePath = PreferredSourceCachePath,
         UserAgent = $"JeekWindowsOptimizer/{LocalCommitCount}",
         Disabled = IsDebugBuild,
     });
+
+    private static AppUpdateClient GetClient(bool disableMirror) =>
+        disableMirror && GitHubOnlySources.Count > 0 ? GitHubOnlyClient : Client;
 
     private static bool _disableMirror;
     private static UpdateCheckResult? _lastCheck;
@@ -89,7 +101,7 @@ public static class AutoUpdate
 
         try
         {
-            var result = await Client.CheckAsync(allowDevCheck: false, cancellationToken).ConfigureAwait(false);
+            var result = await GetClient(disableMirror).CheckAsync(allowDevCheck: false, cancellationToken).ConfigureAwait(false);
             _lastCheck = result;
             if (result is null)
             {
@@ -136,7 +148,7 @@ public static class AutoUpdate
                         progressCallback((double)p.ReceivedBytes / p.TotalBytes.Value * 100);
                 });
 
-            var (stagedExe, _) = await Client.DownloadAndStageAsync(check, progress, cancellationToken).ConfigureAwait(false);
+            var (stagedExe, _) = await GetClient(_disableMirror).DownloadAndStageAsync(check, progress, cancellationToken).ConfigureAwait(false);
             StagedExePath = stagedExe;
             return true;
         }

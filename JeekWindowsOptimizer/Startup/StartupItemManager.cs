@@ -179,8 +179,6 @@ public static class StartupItemManager
         // not also be lent to others.
         ApplyDecisions(items, decisions);
 
-        StartupLocalState.RecordSeen(items.Select(item => item.Key));
-
         return
         [
             .. items
@@ -325,7 +323,7 @@ public static class StartupItemManager
     public static int AcceptBaseline(IEnumerable<StartupItem> items)
     {
         var decisions = items
-            .Where(item => !item.IsWindowsEntry && item.IsPending)
+            .Where(item => !item.IsWindowsEntry && item.IsPending && item.CanToggle)
             .Select(item =>
                 (
                     item.Key,

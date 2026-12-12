@@ -1624,8 +1624,7 @@ internal static class FastFileOperations
         CancellationToken cancellationToken
     )
     {
-        var bufA = ArrayPool<byte>.Shared.Rent(LargeFileBufferBytes);
-        var bufB = ArrayPool<byte>.Shared.Rent(LargeFileBufferBytes);
+        var buf = ArrayPool<byte>.Shared.Rent(LargeFileBufferBytes);
         try
         {
             var overwritingExisting = false;
@@ -1674,43 +1673,15 @@ internal static class FastFileOperations
             TryPreallocate(dstHandle, file.Length);
 
             long totalWritten = 0;
-            var currentRead = ReadChunkManaged(srcHandle, bufA, LargeFileBufferBytes);
-            var writeBuf = bufA;
-            var readBuf = bufB;
-
-            while (currentRead > 0)
+            while (true)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-
-                // Overlap next chunk read from source drive with current chunk write to target drive.
-                var nextReadTask = Task.Run(() => ReadChunkManaged(srcHandle, readBuf, LargeFileBufferBytes), CancellationToken.None);
-                Exception? writeError = null;
-                try
-                {
-                    WriteChunkManaged(dstHandle, writeBuf, currentRead);
-                    totalWritten += currentRead;
-                    reportDelta(currentRead);
-                }
-                catch (Exception ex)
-                {
-                    writeError = ex;
-                }
-
-                uint nextRead = 0;
-                try
-                {
-                    nextRead = nextReadTask.GetAwaiter().GetResult();
-                }
-                catch when (writeError is not null)
-                {
-                    // Prefer the primary write failure.
-                }
-
-                if (writeError is not null)
-                    System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(writeError).Throw();
-
-                (writeBuf, readBuf) = (readBuf, writeBuf);
-                currentRead = nextRead;
+                var currentRead = ReadChunkManaged(srcHandle, buf, LargeFileBufferBytes);
+                if (currentRead == 0)
+                    break;
+                WriteChunkManaged(dstHandle, buf, currentRead);
+                totalWritten += currentRead;
+                reportDelta(currentRead);
             }
 
             if (verifyExactLength && totalWritten != file.Length)
@@ -1736,8 +1707,7 @@ internal static class FastFileOperations
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(bufA);
-            ArrayPool<byte>.Shared.Return(bufB);
+            ArrayPool<byte>.Shared.Return(buf);
         }
     }
 

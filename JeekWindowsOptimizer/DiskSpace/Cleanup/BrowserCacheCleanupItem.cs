@@ -84,6 +84,6 @@ public sealed class BrowserCacheCleanupItem : DiskSpaceCleanupItem
             if (FileSystemCleaner.IsPlainDirectoryPath(path))
                 FileSystemCleaner.DeleteDirectoryContents(path, cancellationToken);
         }
-        return Task.FromResult(paths.All(path => FileSystemCleaner.GetDirectorySize(path, cancellationToken) == 0));
+        return Task.FromResult(paths.All(path => !Directory.Exists(path) || !Directory.EnumerateFileSystemEntries(path).Any()));
     }
 }

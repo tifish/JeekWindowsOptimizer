@@ -1,3 +1,4 @@
+using Jeek.Avalonia.Localization;
 using JeekTools;
 using JeekWindowsOptimizer.Startup;
 using Microsoft.Extensions.Logging;
@@ -280,20 +281,25 @@ public static class ShellExtensionScanner
         void AddOn(string? clsid, string hookPoint, ShellExtensionRegistration registration) =>
             register(clsid, hookPoint, HookHost.InternetExplorer, ToggleMechanism.BrowserAddOnFlag, registration);
 
-        ForEachHive(
-            (hiveKey, hive, hiveName) =>
-            {
-                // Browser Helper Objects live under the Explorer key but load into the browser.
-                ReadSubKeyNamesAsClsids(hiveKey, hive, $@"{ExplorerPath}\Browser Helper Objects", AddOn, $"{hiveName} Browser Helper Object");
+        foreach (var (hive, view, hiveName) in new[]
+        {
+            (RegistryHive.LocalMachine, RegistryView.Registry64, "HKLM"),
+            (RegistryHive.LocalMachine, RegistryView.Registry32, "HKLM (32-bit)"),
+            (RegistryHive.CurrentUser, RegistryView.Registry64, "HKCU"),
+        })
+        {
+            using var hiveKey = RegistryKey.OpenBaseKey(hive, view);
 
-                ReadValueNamesAsClsids(hiveKey, hive, $@"{InternetExplorerPath}\Toolbar", AddOn, $"{hiveName} toolbar");
-                ReadValueNamesAsClsids(hiveKey, hive, $@"{InternetExplorerPath}\Toolbar\WebBrowser", AddOn, $"{hiveName} browser toolbar");
-                ReadValueNamesAsClsids(hiveKey, hive, $@"{InternetExplorerPath}\Toolbar\ShellBrowser", AddOn, $"{hiveName} shell toolbar");
-                ReadValueNamesAsClsids(hiveKey, hive, $@"{InternetExplorerPath}\URLSearchHooks", AddOn, $"{hiveName} URL search hook");
-                ReadSubKeyNamesAsClsids(hiveKey, hive, $@"{InternetExplorerPath}\Explorer Bars", AddOn, $"{hiveName} Explorer bar");
-                ReadSubKeyNamesAsClsids(hiveKey, hive, $@"{InternetExplorerPath}\Extensions", AddOn, $"{hiveName} browser extension");
-            }
-        );
+            // Browser Helper Objects live under the Explorer key but load into the browser.
+            ReadSubKeyNamesAsClsids(hiveKey, hive, $@"{ExplorerPath}\Browser Helper Objects", AddOn, $"{hiveName} Browser Helper Object", view);
+
+            ReadValueNamesAsClsids(hiveKey, hive, $@"{InternetExplorerPath}\Toolbar", AddOn, $"{hiveName} toolbar", view);
+            ReadValueNamesAsClsids(hiveKey, hive, $@"{InternetExplorerPath}\Toolbar\WebBrowser", AddOn, $"{hiveName} browser toolbar", view);
+            ReadValueNamesAsClsids(hiveKey, hive, $@"{InternetExplorerPath}\Toolbar\ShellBrowser", AddOn, $"{hiveName} shell toolbar", view);
+            ReadValueNamesAsClsids(hiveKey, hive, $@"{InternetExplorerPath}\URLSearchHooks", AddOn, $"{hiveName} URL search hook", view);
+            ReadSubKeyNamesAsClsids(hiveKey, hive, $@"{InternetExplorerPath}\Explorer Bars", AddOn, $"{hiveName} Explorer bar", view);
+            ReadSubKeyNamesAsClsids(hiveKey, hive, $@"{InternetExplorerPath}\Extensions", AddOn, $"{hiveName} browser extension", view);
+        }
     }
 
     private static void ScanProtocolHandlers(
@@ -355,7 +361,8 @@ public static class ShellExtensionScanner
         RegistryHive hive,
         string path,
         Action<string?, string, ShellExtensionRegistration> register,
-        string hookPoint
+        string hookPoint,
+        RegistryView view = RegistryView.Registry64
     )
     {
         try
@@ -364,7 +371,7 @@ public static class ShellExtensionScanner
             if (key is null)
                 return;
             foreach (var valueName in key.GetValueNames())
-                register(valueName, hookPoint, new ShellExtensionRegistration(hive, path, valueName));
+                register(valueName, hookPoint, new ShellExtensionRegistration(hive, path, valueName, view));
         }
         catch (Exception ex)
         {
@@ -405,7 +412,8 @@ public static class ShellExtensionScanner
         RegistryHive hive,
         string path,
         Action<string?, string, ShellExtensionRegistration> register,
-        string hookPoint
+        string hookPoint,
+        RegistryView view = RegistryView.Registry64
     )
     {
         try
@@ -417,7 +425,7 @@ public static class ShellExtensionScanner
                 register(
                     subKeyName,
                     hookPoint,
-                    new ShellExtensionRegistration(hive, $@"{path}\{subKeyName}", null)
+                    new ShellExtensionRegistration(hive, $@"{path}\{subKeyName}", null, view)
                 );
         }
         catch (Exception ex)
@@ -531,7 +539,7 @@ public static class ShellExtensionScanner
 
         if (clsids.Count == 0)
         {
-            error = "No shell extension CLSIDs to change.";
+            error = Localizer.Get("StartupShellExtensionNoClsids");
             return false;
         }
 
@@ -540,7 +548,7 @@ public static class ShellExtensionScanner
             using var key = Registry.LocalMachine.CreateSubKey(BlockedPath, writable: true);
             if (key is null)
             {
-                error = "The blocked shell extension list is not writable.";
+                error = Localizer.Get("StartupShellExtensionBlockedNotWritable");
                 return false;
             }
 
@@ -583,7 +591,7 @@ public static class ShellExtensionScanner
 
         if (target.Registrations.Count == 0)
         {
-            error = "No shell extension registrations to delete.";
+            error = Localizer.Get("StartupShellExtensionNoRegistrations");
             return false;
         }
 
@@ -599,7 +607,7 @@ public static class ShellExtensionScanner
             {
                 DeleteRegistrationInHive(
                     registration.Hive,
-                    RegistryView.Registry64,
+                    registration.View,
                     registration.SubKeyPath,
                     registration.ValueName,
                     ref firstError

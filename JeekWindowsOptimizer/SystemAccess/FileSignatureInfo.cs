@@ -121,10 +121,15 @@ public static class FileSignatureInfo
         if (trust != SignatureTrust.Valid)
             return new FileSignature(trust, signer, false, false);
 
+        var isThirdPartyMicrosoftSigned = signer is not null
+            && (signer.Contains("Hardware Compatibility", StringComparison.OrdinalIgnoreCase)
+                || signer.Contains("Third Party", StringComparison.OrdinalIgnoreCase));
         var isWindowsComponent = signer is not null
+            && !isThirdPartyMicrosoftSigned
             && signer.StartsWith("Microsoft Windows", StringComparison.OrdinalIgnoreCase);
-        var isMicrosoft = isWindowsComponent
-            || (signer is not null && signer.Contains("Microsoft", StringComparison.OrdinalIgnoreCase));
+        var isMicrosoft = !isThirdPartyMicrosoftSigned
+            && (isWindowsComponent
+                || (signer is not null && signer.Contains("Microsoft", StringComparison.OrdinalIgnoreCase)));
 
         return new FileSignature(trust, signer, isWindowsComponent, isMicrosoft);
     }
@@ -167,45 +172,74 @@ public static class FileSignatureInfo
                 FileShare.ReadWrite | FileShare.Delete);
             var hFile = file.DangerousGetHandle();
 
-            if (!CryptCatAdminAcquireContext2(out var catalogAdmin, IntPtr.Zero, Sha256AlgorithmName, IntPtr.Zero, 0)
-                && !CryptCatAdminAcquireContext(out catalogAdmin, IntPtr.Zero, 0))
+            // Prefer SHA-256 catalogs, then fall back to legacy SHA-1 catalogs if none verified.
+            var sha256Result = VerifyCatalogWithAlgorithm(path, hFile, useSha256: true);
+            if (sha256Result.Result == 0)
+                return sha256Result;
+
+            var sha1Result = VerifyCatalogWithAlgorithm(path, hFile, useSha256: false);
+            if (sha1Result.Result == 0)
+                return sha1Result;
+
+            return sha256Result.Result != TrustENoSignature ? sha256Result : sha1Result;
+        }
+        catch (Exception ex)
+        {
+            // A file we cannot even open cannot be proven signed; report it as unsigned.
+            Log.ZLogWarning(ex, $"Failed catalog verification for {path}");
+            return (TrustENoSignature, null);
+        }
+    }
+
+    private static (int Result, string? Signer) VerifyCatalogWithAlgorithm(string path, IntPtr hFile, bool useSha256)
+    {
+        var acquired = useSha256
+            ? CryptCatAdminAcquireContext2(out var catalogAdmin, IntPtr.Zero, Sha256AlgorithmName, IntPtr.Zero, 0)
+            : CryptCatAdminAcquireContext(out catalogAdmin, IntPtr.Zero, 0);
+        if (!acquired || catalogAdmin == IntPtr.Zero)
+            return (TrustENoSignature, null);
+
+        try
+        {
+            uint hashSize = 0;
+            SeekToStart(hFile);
+            if (useSha256)
+                CryptCatAdminCalcHashFromFileHandle2(catalogAdmin, hFile, ref hashSize, IntPtr.Zero, 0);
+            else
+                CryptCatAdminCalcHashFromFileHandle(hFile, ref hashSize, IntPtr.Zero, 0);
+
+            if (hashSize == 0)
                 return (TrustENoSignature, null);
 
+            var hashBuffer = Marshal.AllocHGlobal((int)hashSize);
             try
             {
-                uint hashSize = 0;
-                var modernHash = true;
                 SeekToStart(hFile);
-                if (!CryptCatAdminCalcHashFromFileHandle2(catalogAdmin, hFile, ref hashSize, IntPtr.Zero, 0)
-                    && hashSize == 0)
-                {
-                    modernHash = false;
-                    CryptCatAdminCalcHashFromFileHandle(hFile, ref hashSize, IntPtr.Zero, 0);
-                }
-
-                if (hashSize == 0)
+                var hashed = useSha256
+                    ? CryptCatAdminCalcHashFromFileHandle2(catalogAdmin, hFile, ref hashSize, hashBuffer, 0)
+                    : CryptCatAdminCalcHashFromFileHandle(hFile, ref hashSize, hashBuffer, 0);
+                if (!hashed || hashSize == 0)
                     return (TrustENoSignature, null);
 
-                var hashBuffer = Marshal.AllocHGlobal((int)hashSize);
+                var hash = new byte[hashSize];
+                Marshal.Copy(hashBuffer, hash, 0, hash.Length);
+                var memberTag = Convert.ToHexString(hash);
+
+                var lastResult = (Result: TrustENoSignature, Signer: (string?)null);
+                var prevContext = IntPtr.Zero;
+                var catalogContext = IntPtr.Zero;
                 try
                 {
-                    SeekToStart(hFile);
-                    var hashed = modernHash
-                        ? CryptCatAdminCalcHashFromFileHandle2(catalogAdmin, hFile, ref hashSize, hashBuffer, 0)
-                        : CryptCatAdminCalcHashFromFileHandle(hFile, ref hashSize, hashBuffer, 0);
-                    if (!hashed || hashSize == 0)
-                        return (TrustENoSignature, null);
-
-                    var hash = new byte[hashSize];
-                    Marshal.Copy(hashBuffer, hash, 0, hash.Length);
-
-                    var catalogContext =
-                        CryptCatAdminEnumCatalogFromHash(catalogAdmin, hashBuffer, hashSize, 0, IntPtr.Zero);
-                    if (catalogContext == IntPtr.Zero)
-                        return (TrustENoSignature, null);
-
-                    try
+                    while (true)
                     {
+                        catalogContext = CryptCatAdminEnumCatalogFromHash(
+                            catalogAdmin, hashBuffer, hashSize, 0, ref prevContext);
+                        if (catalogContext == IntPtr.Zero)
+                            break;
+
+                        // EnumCatalogFromHash already freed the old prevContext; track current for next iteration/cleanup.
+                        prevContext = catalogContext;
+
                         var catalogInfo = new CatalogInfo
                         {
                             cbStruct = (uint)Marshal.SizeOf<CatalogInfo>(),
@@ -213,32 +247,32 @@ public static class FileSignatureInfo
                         };
                         if (!CryptCatCatalogInfoFromContext(catalogContext, ref catalogInfo, 0)
                             || string.IsNullOrEmpty(catalogInfo.wszCatalogFile))
-                            return (TrustENoSignature, null);
+                            continue;
 
-                        return VerifyAgainstCatalog(
+                        var verified = VerifyAgainstCatalog(
                             path, hFile, catalogAdmin, catalogInfo.wszCatalogFile,
-                            Convert.ToHexString(hash), hashBuffer, hashSize);
-                    }
-                    finally
-                    {
-                        CryptCatAdminReleaseCatalogContext(catalogAdmin, catalogContext, 0);
+                            memberTag, hashBuffer, hashSize);
+                        if (verified.Result == 0)
+                            return verified;
+                        lastResult = verified;
                     }
                 }
                 finally
                 {
-                    Marshal.FreeHGlobal(hashBuffer);
+                    if (catalogContext != IntPtr.Zero)
+                        CryptCatAdminReleaseCatalogContext(catalogAdmin, catalogContext, 0);
                 }
+
+                return lastResult;
             }
             finally
             {
-                CryptCatAdminReleaseContext(catalogAdmin, 0);
+                Marshal.FreeHGlobal(hashBuffer);
             }
         }
-        catch (Exception ex)
+        finally
         {
-            // A file we cannot even open cannot be proven signed; report it as unsigned.
-            Log.ZLogWarning(ex, $"Failed catalog verification for {path}");
-            return (TrustENoSignature, null);
+            CryptCatAdminReleaseContext(catalogAdmin, 0);
         }
     }
 
@@ -510,7 +544,7 @@ public static class FileSignatureInfo
         IntPtr pbHash,
         uint cbHash,
         uint dwFlags,
-        IntPtr phPrevCatInfo);
+        ref IntPtr phPrevCatInfo);
 
     [DllImport("wintrust.dll", EntryPoint = "CryptCATAdminReleaseCatalogContext")]
     [return: MarshalAs(UnmanagedType.Bool)]

@@ -661,77 +661,7 @@ internal static class DiskSpaceCleanupProbe
 
     private static async Task<string> PreviousInstallationAsync()
     {
-        // 1. DiskCleanupSession scans once on a dedicated STA thread, purges on the same STA thread
-        //    without calling GetSpaceUsed again, forwards PurgeProgress, respects PauseGate, and deactivates.
-        var v2 = new FakeVolumeCache2 { SpaceUsed = 4096 };
-        var v1 = new FakeVolumeCache1 { SpaceUsed = 2048 };
-        var empty = new FakeVolumeCache2 { InitResult = 1, SpaceUsed = 9999 };
-        var zero = new FakeVolumeCache2 { SpaceUsed = 0 };
-        var pauseEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var pauseGate = new PauseGate();
-        var snapshots = new List<CleanupProgressSnapshot>();
-
-        v2.OnPurgeCallback = cb =>
-        {
-            var hr1 = cb?.PurgeProgress(2048, 4096, 0, "half") ?? 0;
-            if (hr1 != 0) return hr1;
-            pauseGate.Pause();
-            pauseEntered.TrySetResult();
-            return cb?.PurgeProgress(4096, 4096, 1, "done") ?? 0;
-        };
-
-        using (var session = await DiskCleanupTool.PrepareSessionFromFactoriesAsync(
-            [
-                ("FakeV2", () => v2),
-                ("FakeEmpty", () => empty),
-                ("FakeZero", () => zero),
-                ("FakeV1", () => v1),
-            ],
-            @"C:\"
-        ))
-        {
-            Require(session.HasHandlers && session.TotalBytes == 6144, "session sums reclaimable bytes across handlers");
-            Require(!empty.GetSpaceCalled && !empty.DeactivateCalled, "S_FALSE handler released immediately without Deactivate");
-            Require(zero.GetSpaceCalls == 1 && zero.DeactivateCalled, "zero-byte handler deactivated immediately during prepare");
-            Require(v2.GetSpaceCalls == 1 && v1.GetSpaceCalls == 1 && v2.PurgeCalls == 0 && v1.PurgeCalls == 0,
-                "prepare calls GetSpaceUsed once and defers Purge");
-            Require(!v2.DeactivateCalled && !v1.DeactivateCalled, "non-zero handlers stay active until purge or dispose");
-
-            using var tracker = CleanupProgress.Begin(s => { lock (snapshots) snapshots.Add(s); }, pauseGate);
-            tracker.SetPhase(CleanupPhase.Cleaning, expectedTotalBytes: session.TotalBytes);
-            using var _ = PauseGate.Enter(pauseGate);
-
-            var purgeTask = session.PurgeAsync();
-            await pauseEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
-            await Task.Delay(50);
-            Require(!purgeTask.IsCompleted && v1.PurgeCalls == 0, "PauseGate pauses COM purge on STA thread");
-            pauseGate.Resume();
-            Require(await purgeTask.WaitAsync(TimeSpan.FromSeconds(5)), "prepared session purge succeeds");
-        }
-
-        Require(v2.GetSpaceCalls == 1 && v1.GetSpaceCalls == 1, "purge never calls GetSpaceUsed a second time");
-        Require(v2.PurgeCalls == 1 && v1.PurgeCalls == 1, "each prepared handler is purged once");
-        Require(v2.InitThreadId == v2.PurgeThreadId && v1.InitThreadId == v1.PurgeThreadId
-            && v2.InitThreadId == v1.InitThreadId, "initialize, scan, and purge share the same STA thread");
-        Require(v2.DeactivateCalled && v1.DeactivateCalled, "prepared handlers deactivate after purge");
-        lock (snapshots)
-        {
-            Require(!snapshots.Any(s => s.Phase is CleanupPhase.Measuring or CleanupPhase.Preparing),
-                "prepared session purge skips Measuring/Preparing rescan phases");
-            Require(snapshots.Any(s => s.Phase == CleanupPhase.Cleaning && s.IsDeterminate && s.TotalBytes == 6144 && s.ProcessedBytes >= 2048),
-                "prepared session purge reports combined determinate byte progress");
-        }
-        pauseGate.Dispose();
-
-        // 2. Disposing an unused session deactivates prepared handlers without purging.
-        var abandoned = new FakeVolumeCache2 { SpaceUsed = 1024 };
-        var abandonedSession = await DiskCleanupTool.PrepareSessionFromFactoriesAsync(
-            [("Abandoned", () => abandoned)], @"C:\");
-        Require(abandonedSession.HasHandlers && !abandoned.DeactivateCalled, "abandoned session holds active handler");
-        abandonedSession.Dispose();
-        Require(abandoned.DeactivateCalled && abandoned.PurgeCalls == 0, "disposing unused session deactivates without purge");
-
-        // 3. PreviousInstallationCleanupItem: initial scan -> clean calls GetSpaceUsed only ONCE total.
+        // PreviousInstallationCleanupItem: initial scan -> clean calls GetSpaceUsed only ONCE total.
         var root = Path.Join(Path.GetTempPath(), "JeekPrevInstallProbe-" + Guid.NewGuid().ToString("N"));
         var fakeWindowsOld = Path.Join(root, "Windows.old");
         Directory.CreateDirectory(fakeWindowsOld);
@@ -1093,7 +1023,7 @@ internal static class DiskSpaceCleanupProbe
                 Directory.Delete(root, recursive: true);
         }
 
-        return "PASS previous_installation: STA session reuse, MFT/direct-purge zero-GetSpaceUsed clean, PauseGate/PurgeProgress forwarding, fast safe pre-clean + handoff, instant cancel + zero-rescan resume, external removal";
+        return "PASS previous_installation: MFT/direct-purge zero-GetSpaceUsed clean, PauseGate/PurgeProgress forwarding, fast safe pre-clean + handoff, instant cancel + zero-rescan resume, external removal";
     }
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]

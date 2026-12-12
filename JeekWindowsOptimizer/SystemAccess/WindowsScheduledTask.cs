@@ -63,11 +63,12 @@ public static partial class WindowsScheduledTask
     /// </summary>
     public static bool CanModify(string fullTaskPath)
     {
-        if (!TryGetTask(fullTaskPath, out var task) || task is null)
-            return false;
-
         try
         {
+            using var scope = CreateConnectedService();
+            if (!TryGetTask(scope.Service, fullTaskPath, out var task) || task is null)
+                return false;
+
             var hr = task.get_Xml(out var xml);
             if (hr < 0 || string.IsNullOrEmpty(xml))
                 return true;
@@ -108,11 +109,12 @@ public static partial class WindowsScheduledTask
 
     public static SetEnabledResult TrySetEnabled(string fullTaskPath, bool enabled)
     {
-        if (!TryGetTask(fullTaskPath, out var task) || task is null)
-            return SetEnabledResult.NotFound;
-
         try
         {
+            using var scope = CreateConnectedService();
+            if (!TryGetTask(scope.Service, fullTaskPath, out var task) || task is null)
+                return SetEnabledResult.NotFound;
+
             var putHr = task.put_Enabled(enabled ? (short)-1 : (short)0);
             if (putHr == HResultAccessDenied)
                 return SetEnabledResult.AccessDenied;
@@ -145,9 +147,9 @@ public static partial class WindowsScheduledTask
 
         try
         {
-            var service = CreateConnectedService();
+            using var scope = CreateConnectedService();
             SplitTaskPath(fullTaskPath, out var folderPath, out var taskName);
-            var folderHr = service.GetFolder(folderPath, out var folder);
+            var folderHr = scope.Service.GetFolder(folderPath, out var folder);
             if (IsMissingHr(folderHr) || folder is null)
                 return DeleteResult.NotFound;
             if (folderHr == HResultAccessDenied)
@@ -182,9 +184,9 @@ public static partial class WindowsScheduledTask
 
     internal static void RegisterTaskXml(string fullTaskPath, string xmlText)
     {
-        var service = CreateConnectedService();
+        using var scope = CreateConnectedService();
         SplitTaskPath(fullTaskPath, out var folderPath, out var taskName);
-        var folderHr = service.GetFolder(folderPath, out var folder);
+        var folderHr = scope.Service.GetFolder(folderPath, out var folder);
         if (folderHr < 0 || folder is null)
         {
             Marshal.ThrowExceptionForHR(folderHr < 0 ? folderHr : unchecked((int)0x80004005));
@@ -206,8 +208,20 @@ public static partial class WindowsScheduledTask
             Marshal.ThrowExceptionForHR(regHr);
     }
 
-    internal static ITaskService CreateConnectedService()
+    internal readonly struct ComServiceScope(ITaskService service, bool shouldUninitializeCom) : IDisposable
     {
+        public ITaskService Service { get; } = service;
+
+        public void Dispose()
+        {
+            if (shouldUninitializeCom)
+                CoUninitialize();
+        }
+    }
+
+    internal static ComServiceScope CreateConnectedService()
+    {
+        var uninitCom = false;
         var hr = CoCreateInstance(
             in ClsidTaskScheduler,
             nint.Zero,
@@ -217,7 +231,9 @@ public static partial class WindowsScheduledTask
         );
         if (hr == CoENotInitialized)
         {
-            _ = CoInitializeEx(nint.Zero, CoInitMultithreaded);
+            var initHr = CoInitializeEx(nint.Zero, CoInitMultithreaded);
+            // S_OK (0) or S_FALSE (1) must be paired with CoUninitialize.
+            uninitCom = initHr is 0 or 1;
             hr = CoCreateInstance(
                 in ClsidTaskScheduler,
                 nint.Zero,
@@ -227,27 +243,36 @@ public static partial class WindowsScheduledTask
             );
         }
 
-        if (hr < 0 || punk == nint.Zero)
-            Marshal.ThrowExceptionForHR(hr < 0 ? hr : unchecked((int)0x80004005));
-
-        ITaskService service;
         try
         {
-            service = (ITaskService)ComWrappers.GetOrCreateObjectForComInstance(
-                punk,
-                CreateObjectFlags.None
-            );
+            if (hr < 0 || punk == nint.Zero)
+                Marshal.ThrowExceptionForHR(hr < 0 ? hr : unchecked((int)0x80004005));
+
+            ITaskService service;
+            try
+            {
+                service = (ITaskService)ComWrappers.GetOrCreateObjectForComInstance(
+                    punk,
+                    CreateObjectFlags.UniqueInstance
+                );
+            }
+            finally
+            {
+                Marshal.Release(punk);
+            }
+
+            var connectHr = service.Connect(default, default, default, default);
+            if (connectHr < 0)
+                Marshal.ThrowExceptionForHR(connectHr);
+
+            return new ComServiceScope(service, uninitCom);
         }
-        finally
+        catch
         {
-            Marshal.Release(punk);
+            if (uninitCom)
+                CoUninitialize();
+            throw;
         }
-
-        var connectHr = service.Connect(default, default, default, default);
-        if (connectHr < 0)
-            Marshal.ThrowExceptionForHR(connectHr);
-
-        return service;
     }
 
     private static bool SddlAllowsCurrentUserWrite(string sddl)
@@ -325,11 +350,12 @@ public static partial class WindowsScheduledTask
     private static bool TryGetEnabled(string fullTaskPath, out bool enabled)
     {
         enabled = false;
-        if (!TryGetTask(fullTaskPath, out var task) || task is null)
-            return false;
-
         try
         {
+            using var scope = CreateConnectedService();
+            if (!TryGetTask(scope.Service, fullTaskPath, out var task) || task is null)
+                return false;
+
             var hr = task.get_Enabled(out var raw);
             if (hr < 0)
                 return false;
@@ -351,7 +377,30 @@ public static partial class WindowsScheduledTask
 
         try
         {
-            var service = CreateConnectedService();
+            using var scope = CreateConnectedService();
+            return TryGetTask(scope.Service, fullTaskPath, out task);
+        }
+        catch (Exception ex) when (IsTaskMissing(ex))
+        {
+            task = null;
+            return false;
+        }
+        catch (Exception ex)
+        {
+            Log.ZLogWarning(ex, $"Failed to open scheduled task {fullTaskPath}");
+            task = null;
+            return false;
+        }
+    }
+
+    internal static bool TryGetTask(ITaskService service, string fullTaskPath, out IRegisteredTask? task)
+    {
+        task = null;
+        if (string.IsNullOrWhiteSpace(fullTaskPath))
+            return false;
+
+        try
+        {
             SplitTaskPath(fullTaskPath, out var folderPath, out var taskName);
             var folderHr = service.GetFolder(folderPath, out var folder);
             if (IsMissingHr(folderHr) || folder is null)
@@ -428,6 +477,9 @@ public static partial class WindowsScheduledTask
 
     [LibraryImport("ole32.dll")]
     private static partial int CoInitializeEx(nint pvReserved, uint dwCoInit);
+
+    [LibraryImport("ole32.dll")]
+    private static partial void CoUninitialize();
 
     [GeneratedComInterface]
     [Guid("00020400-0000-0000-C000-000000000046")]

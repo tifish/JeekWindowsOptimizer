@@ -25,7 +25,6 @@ public abstract partial class DiskSpaceItem : ObservableObject
     public abstract string NameKey { get; }
     public abstract string DescriptionKey { get; }
 
-    public string GroupName => Localizer.Get(GroupNameKey);
     public virtual string Name => Localizer.Get(NameKey);
     public string Description => Localizer.Get(DescriptionKey);
 
@@ -38,7 +37,6 @@ public abstract partial class DiskSpaceItem : ObservableObject
     [NotifyPropertyChangedFor(nameof(HasStatusText))]
     [NotifyPropertyChangedFor(nameof(IsFailed))]
     [NotifyPropertyChangedFor(nameof(IsDone))]
-    [NotifyPropertyChangedFor(nameof(IsQueuedOrWorking))]
     [NotifyPropertyChangedFor(nameof(IsActivelyQueuedOrWorking))]
     [NotifyPropertyChangedFor(nameof(IsLargeSize))]
     public partial DiskSpaceItemState State { get; protected set; }
@@ -59,7 +57,6 @@ public abstract partial class DiskSpaceItem : ObservableObject
     [NotifyPropertyChangedFor(nameof(IsBusy))]
     [NotifyPropertyChangedFor(nameof(StatusText))]
     [NotifyPropertyChangedFor(nameof(HasStatusText))]
-    [NotifyPropertyChangedFor(nameof(IsQueuedOrWorking))]
     [NotifyPropertyChangedFor(nameof(IsActivelyQueuedOrWorking))]
     public partial int QueuePosition { get; internal set; }
 
@@ -79,8 +76,7 @@ public abstract partial class DiskSpaceItem : ObservableObject
     public bool IsLargeSize => State != DiskSpaceItemState.Scanning && SizeBytes is >= LargeSizeThresholdBytes;
     public bool IsFailed => State == DiskSpaceItemState.Failed;
     public bool IsDone => State == DiskSpaceItemState.Done;
-    public bool IsQueuedOrWorking => QueuePosition > 0 || State is DiskSpaceItemState.Scanning or DiskSpaceItemState.Working;
-    public bool IsActivelyQueuedOrWorking => IsQueuedOrWorking && !IsPaused;
+    public bool IsActivelyQueuedOrWorking => IsBusy && !IsPaused;
 
     /// <summary>
     ///     Whether this item exists on the current machine and should be shown in the UI.
@@ -157,7 +153,6 @@ public abstract partial class DiskSpaceItem : ObservableObject
 
     public virtual void NotifyLanguageChanged()
     {
-        OnPropertyChanged(nameof(GroupName));
         OnPropertyChanged(nameof(Name));
         OnPropertyChanged(nameof(Description));
         OnPropertyChanged(nameof(StatusText));

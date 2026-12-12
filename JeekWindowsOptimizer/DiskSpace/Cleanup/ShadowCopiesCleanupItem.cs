@@ -7,14 +7,24 @@ public sealed class ShadowCopiesCleanupItem : DiskSpaceCleanupItem
     protected override bool DefaultChecked => false;
     public override bool CanClean => SnapshotCount > 1;
 
+    private int _scannedSnapshotCount;
+
     // Total shadow storage in use; the newest snapshot is kept.
     public override bool IsReclaimableUpperBound => true;
     public int SnapshotCount { get; private set; }
 
     protected override Task<long> ScanCore(CancellationToken cancellationToken)
     {
-        SnapshotCount = ShadowCopyStorage.List(cancellationToken).Count;
+        _scannedSnapshotCount = ShadowCopyStorage.List(cancellationToken).Count;
         return Task.FromResult(ShadowCopyStorage.UsedBytes(cancellationToken));
+    }
+
+    protected override void OnScanCompletedOnUi()
+    {
+        SnapshotCount = _scannedSnapshotCount;
+        OnPropertyChanged(nameof(SnapshotCount));
+        OnPropertyChanged(nameof(CanClean));
+        OnPropertyChanged(nameof(ReclaimableBytes));
     }
 
     protected override async Task<bool> CleanCore(CancellationToken cancellationToken)
@@ -46,6 +56,6 @@ public sealed class ShadowCopiesCleanupItem : DiskSpaceCleanupItem
             }
             CleanupProgress.SetStepProgress(i + 1, total);
         }
-        return complete && ShadowCopyStorage.List(cancellationToken).Count <= 1;
+        return complete;
     }
 }

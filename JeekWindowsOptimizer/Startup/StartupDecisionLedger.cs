@@ -197,34 +197,42 @@ public sealed class StartupDecisionLedger
     /// </summary>
     public static StartupDecisionLedger Merge(StartupDecisionLedger left, StartupDecisionLedger right)
     {
-        left.Normalize();
-        right.Normalize();
+        var normalizedLeft = left.Clone();
+        var normalizedRight = right.Clone();
+        normalizedLeft.Normalize();
+        normalizedRight.Normalize();
 
         // A "forget everything" on either side wipes the older generation entirely, while still
         // preserving the highest known clock and version.
-        if (left.Epoch != right.Epoch)
+        if (normalizedLeft.Epoch != normalizedRight.Epoch)
         {
-            var winner = (left.Epoch > right.Epoch ? left : right).Clone();
-            winner.Version = Math.Max(left.Version, right.Version);
-            winner.Clock = Math.Max(left.Clock, right.Clock);
+            var winner = normalizedLeft.Epoch > normalizedRight.Epoch ? normalizedLeft : normalizedRight;
+            winner.Version = Math.Max(normalizedLeft.Version, normalizedRight.Version);
+            winner.Clock = Math.Max(normalizedLeft.Clock, normalizedRight.Clock);
             winner.Machine = null;
             winner.Normalize();
             return winner;
         }
 
-        var merged = left.Clone();
+        var merged = normalizedLeft;
         merged.Machine = null;
-        merged.Version = Math.Max(left.Version, right.Version);
-        merged.Clock = Math.Max(left.Clock, right.Clock);
+        merged.Version = Math.Max(normalizedLeft.Version, normalizedRight.Version);
+        merged.Clock = Math.Max(normalizedLeft.Clock, normalizedRight.Clock);
 
-        if (right.Extra is not null)
+        if (normalizedRight.Extra is not null)
         {
-            merged.Extra ??= new Dictionary<string, JsonElement>();
-            foreach (var (extraKey, extraVal) in right.Extra)
-                merged.Extra.TryAdd(extraKey, extraVal);
+            merged.Extra ??= new Dictionary<string, JsonElement>(StringComparer.Ordinal);
+            foreach (var (extraKey, extraVal) in normalizedRight.Extra)
+            {
+                if (!merged.Extra.TryGetValue(extraKey, out var existingVal)
+                    || string.CompareOrdinal(extraVal.GetRawText(), existingVal.GetRawText()) > 0)
+                {
+                    merged.Extra[extraKey] = extraVal;
+                }
+            }
         }
 
-        foreach (var (key, incoming) in right.Entries)
+        foreach (var (key, incoming) in normalizedRight.Entries)
         {
             if (!merged.Entries.TryGetValue(key, out var existing) || Wins(incoming, existing))
                 merged.Entries[key] = incoming.Clone();

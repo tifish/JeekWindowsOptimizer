@@ -1,4 +1,4 @@
-﻿using JeekTools;
+using JeekTools;
 using Microsoft.Extensions.Logging;
 using Microsoft.Win32;
 using ZLogger;
@@ -10,6 +10,10 @@ public class DisableWindowsDefenderPUAProtectionItem : OptimizationItem
     private static readonly ILogger Log =
         LogManager.CreateLogger<DisableWindowsDefenderPUAProtectionItem>();
 
+    private const string PolicyKeyPath = @"SOFTWARE\Policies\Microsoft\Windows Defender";
+    private const string LegacyPolicyKeyPath = @"SOFTWARE\Policies\Microsoft\Windows Defender\MpEngine";
+    private const string LocalKeyPath = @"SOFTWARE\Microsoft\Windows Defender";
+
     public override string GroupNameKey => "System";
     public override string NameKey => "DisableWindowsDefenderPUAProtectionName";
 
@@ -18,6 +22,7 @@ public class DisableWindowsDefenderPUAProtectionItem : OptimizationItem
     public DisableWindowsDefenderPUAProtectionItem()
     {
         Category = OptimizationItemCategory.Antivirus;
+        ShouldTurnOffTamperProtection = true;
     }
 
     public override async Task Initialize()
@@ -33,7 +38,7 @@ public class DisableWindowsDefenderPUAProtectionItem : OptimizationItem
         }
 
         var isOptimized = await OptimizationExecutionScheduler.RunAsync(
-            OptimizationExecutionAffinity.ExclusiveBackground,
+            OptimizationExecutionAffinity.Background,
             async () =>
             {
                 var result = await PowerShellRunner.RunAsync(
@@ -54,9 +59,9 @@ public class DisableWindowsDefenderPUAProtectionItem : OptimizationItem
     {
         (string KeyPath, string ValueName)[] sources =
         [
-            (@"SOFTWARE\Policies\Microsoft\Windows Defender", "PUAProtection"),
-            (@"SOFTWARE\Policies\Microsoft\Windows Defender\MpEngine", "MpEnablePus"),
-            (@"SOFTWARE\Microsoft\Windows Defender", "PUAProtection"),
+            (PolicyKeyPath, "PUAProtection"),
+            (LegacyPolicyKeyPath, "MpEnablePus"),
+            (LocalKeyPath, "PUAProtection"),
         ];
 
         foreach (var (keyPath, valueName) in sources)
@@ -76,6 +81,41 @@ public class DisableWindowsDefenderPUAProtectionItem : OptimizationItem
         return null;
     }
 
+    private static void SyncPolicyOverride(bool disablePua)
+    {
+        try
+        {
+            using var policyKey = Registry.LocalMachine.OpenSubKey(PolicyKeyPath, writable: true);
+            if (policyKey?.GetValue("PUAProtection") is not null)
+            {
+                if (disablePua)
+                    policyKey.SetValue("PUAProtection", 0, RegistryValueKind.DWord);
+                else
+                    policyKey.DeleteValue("PUAProtection", throwOnMissingValue: false);
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.ZLogWarning(ex, $"Failed to update policy key {PolicyKeyPath}\\PUAProtection");
+        }
+
+        try
+        {
+            using var legacyKey = Registry.LocalMachine.OpenSubKey(LegacyPolicyKeyPath, writable: true);
+            if (legacyKey?.GetValue("MpEnablePus") is not null)
+            {
+                if (disablePua)
+                    legacyKey.SetValue("MpEnablePus", 0, RegistryValueKind.DWord);
+                else
+                    legacyKey.DeleteValue("MpEnablePus", throwOnMissingValue: false);
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.ZLogWarning(ex, $"Failed to update policy key {LegacyPolicyKeyPath}\\MpEnablePus");
+        }
+    }
+
     protected override async Task<bool> IsOptimizedChanging(bool value)
     {
         return await OptimizationExecutionScheduler.RunAsync(
@@ -84,6 +124,8 @@ public class DisableWindowsDefenderPUAProtectionItem : OptimizationItem
             {
                 try
                 {
+                    SyncPolicyOverride(value);
+
                     var target = value ? 0 : 1;
                     var result = await PowerShellRunner.RunAsync(
                         $"Set-MpPreference -PUAProtection {target}",
@@ -94,6 +136,11 @@ public class DisableWindowsDefenderPUAProtectionItem : OptimizationItem
                         Log.ZLogError($"Failed to call Set-MpPreference: {result.StdErr.Trim()}");
                         return false;
                     }
+
+                    var current = ReadPuaProtectionFromRegistry();
+                    if (current is { } regValue)
+                        return (regValue == 0) == value;
+
                     return true;
                 }
                 catch (Exception ex)

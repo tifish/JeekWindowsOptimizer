@@ -135,7 +135,7 @@ public abstract partial class OptimizationItem : ObservableObject
             if (msgResult == ButtonResult.Cancel)
                 return false;
 
-            status = await DefenderProtection.GetTamperProtectionStatus();
+            status = await DefenderProtection.GetTamperProtectionStatus(forceRefresh: true);
         }
 
         return true;

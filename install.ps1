@@ -92,6 +92,10 @@ function Download-File {
 
 Write-Host "=== $AppName Installer ===" -ForegroundColor Cyan
 
+if (-not [Environment]::Is64BitOperatingSystem) {
+    throw "$AppName requires 64-bit Windows (x64)."
+}
+
 # 1. Download the latest release zip, falling back through mirrors.
 $tempRoot = Join-Path $env:TEMP ("$AppName-install-" + [guid]::NewGuid().ToString("N"))
 New-Item -ItemType Directory -Path $tempRoot | Out-Null
@@ -118,11 +122,12 @@ try {
         throw "Download failed from all mirrors."
     }
 
-    # 2. Extract to a staging folder.
+    # 2. Extract to a staging folder and validate Native AOT package contents.
     Write-Host "Extracting..."
+    try { Unblock-File -LiteralPath $zipPath -ErrorAction SilentlyContinue } catch {}
     $stageDir = Join-Path $tempRoot "package"
     Expand-Archive -Path $zipPath -DestinationPath $stageDir -Force
-    foreach ($required in @("$AppName.exe", "Runtime\$AppName.dll", "Runtime\$AppName.runtimeconfig.json", "Runtime\${AppName}Mcp.exe", "Data\Languages.tab")) {
+    foreach ($required in @("$AppName.exe", "${AppName}Mcp.exe", "Data\Languages.tab")) {
         if (-not (Test-Path -LiteralPath (Join-Path $stageDir $required) -PathType Leaf)) {
             throw "Package is missing $required."
         }
@@ -140,9 +145,9 @@ try {
         }
     }
 
-    # 4. Mirror the package into the install directory, cleaning up files the new
-    #    version no longer ships while preserving user data folders. The exclusion
-    #    list matches the auto-update script (bin/AutoUpdate.ps1).
+    # 4. Mirror the package into the install directory, cleaning up obsolete files
+    #    (including legacy Runtime/ folders from pre-AOT builds) while preserving user data
+    #    folders (matches AutoUpdate.cs and install.cmd).
     Write-Host "Installing to $InstallDir"
     robocopy $stageDir $InstallDir /MIR /XJ /R:3 /W:1 /XD Config Logs Activator /NFL /NDL /NJH /NJS /NP | Out-Null
     if ($LASTEXITCODE -ge 8) {
@@ -155,30 +160,21 @@ finally {
 
 # 5. Create the Start Menu shortcut.
 Write-Host "Creating Start Menu shortcut..."
+$exePath = Join-Path $InstallDir "$AppName.exe"
 $shell = New-Object -ComObject WScript.Shell
-$shortcut = $shell.CreateShortcut($ShortcutPath)
-$shortcut.TargetPath = Join-Path $InstallDir "$AppName.exe"
-$shortcut.WorkingDirectory = $InstallDir
-$shortcut.Save()
-
-# 6. Start the app; if the .NET runtime is missing, Setup.cmd installs it
-#    (elevated) and then starts the app itself.
-$hasRuntime = $false
 try {
-    $runtimes = & dotnet --list-runtimes 2>$null
-    if ($runtimes -match 'Microsoft\.NETCore\.App 10\.') {
-        $hasRuntime = $true
-    }
+    $shortcut = $shell.CreateShortcut($ShortcutPath)
+    $shortcut.TargetPath = $exePath
+    $shortcut.WorkingDirectory = $InstallDir
+    $shortcut.IconLocation = "$exePath,0"
+    $shortcut.Save()
 }
-catch {}
+finally {
+    [void][System.Runtime.InteropServices.Marshal]::ReleaseComObject($shell)
+}
 
-if ($hasRuntime) {
-    Write-Host "Starting $AppName..."
-    Start-Process -FilePath (Join-Path $InstallDir "$AppName.exe") -WorkingDirectory $InstallDir
-}
-else {
-    Write-Host ".NET 10 runtime not found; running Setup.cmd to install it..."
-    Start-Process -FilePath (Join-Path $InstallDir "Setup.cmd") -WorkingDirectory $InstallDir
-}
+# 6. Start the Native AOT app directly (no .NET runtime required).
+Write-Host "Starting $AppName..."
+Start-Process -FilePath $exePath -WorkingDirectory $InstallDir
 
 Write-Host "Done." -ForegroundColor Green

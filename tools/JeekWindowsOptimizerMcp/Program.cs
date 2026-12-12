@@ -259,24 +259,35 @@ internal sealed record AdapterOptions(
             appDirectory = Path.GetDirectoryName(appPath);
         }
 
+        var isDebugSurface = surface.Equals("debug", StringComparison.OrdinalIgnoreCase);
         var routeInstance = instance
                             ?? (appDirectory is { Length: > 0 }
                                 ? McpPipeNames.InstanceId(appDirectory)
                                 : null)
                             ?? (isSideBySide ? McpPipeNames.InstanceId(sideBySideDirectory) : "release");
-        var explicitlyRouted = instance is not null || appDirectory is { Length: > 0 };
 
         McpRegisteredInstance? registered = null;
-        if (!isSideBySide
-            && McpAdapterRegistry.TryReadInstance(routeInstance, out var resolved))
+        if (!isSideBySide)
         {
-            registered = resolved;
+            if (McpAdapterRegistry.TryReadInstance(routeInstance, out var resolved))
+            {
+                registered = resolved;
+            }
+            else if (!isDebugSurface
+                     && instance is null
+                     && appPath is { Length: > 0 }
+                     && McpAdapterRegistry.TryReadInstance("release", out var releaseEntry)
+                     && string.Equals(releaseEntry.AppPath, appPath, StringComparison.OrdinalIgnoreCase))
+            {
+                registered = releaseEntry;
+            }
         }
 
         appPath ??= registered?.AppPath ?? sideBySideAppPath;
 
-        // A fixed adapter uses the exact registered pipe. A side-by-side development adapter can
-        // derive its Debug id, but still tries the bare Release pipe as a compatibility fallback.
+        // A fixed adapter uses the exact registered pipe. A side-by-side or product --app route
+        // can try both the directory-derived Debug pipe and the bare Release pipe, while Debug
+        // surface and explicit --instance routes stay strict so offline worktrees never hit Release.
         List<string> pipes;
         if (pipe is { Length: > 0 })
         {
@@ -284,29 +295,24 @@ internal sealed record AdapterOptions(
         }
         else if (registered is not null)
         {
-            var registeredPipe = surface.Equals("debug", StringComparison.OrdinalIgnoreCase)
-                ? registered.DebugPipeName
-                : registered.ProductPipeName;
             pipes =
             [
-                registeredPipe.Length > 0
-                    ? registeredPipe
-                    : McpPipeNames.Resolve(surface, routeInstance),
+                registered.PipeName.Length > 0
+                    ? registered.PipeName
+                    : McpPipeNames.Resolve(routeInstance),
             ];
         }
         else
         {
-            var derived = McpPipeNames.Resolve(surface, routeInstance);
-            var bare = McpPipeNames.Resolve(surface, null);
-            // An explicitly routed or fixed adapter must never fall back to Release: if a Debug
-            // worktree is offline, reaching the user's installed instance would be dangerous.
-            var strictRoute = explicitlyRouted || !isSideBySide;
+            var derived = McpPipeNames.Resolve(routeInstance);
+            var bare = McpPipeNames.PipeBase;
+            var strictRoute = isDebugSurface || instance is not null || (!isSideBySide && appDirectory is null);
             pipes = derived == bare || strictRoute ? [derived] : [derived, bare];
         }
 
         // Debug worktrees are driven by a developer who already has the app open; only the
         // product surface starts it on demand.
-        launch ??= !surface.Equals("debug", StringComparison.OrdinalIgnoreCase);
+        launch ??= !isDebugSurface;
 
         return new AdapterOptions(pipes, surface, launch.Value, appPath);
     }

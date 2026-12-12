@@ -1871,7 +1871,7 @@
                                                                     Classes="status-pill status-neutral"
                                                                     Classes.status-danger="{Binding IsFailed}"
                                                                     Classes.status-success="{Binding IsDone}"
-                                                                    Classes.status-accent="{Binding IsQueuedOrWorking}"
+                                                                    Classes.status-accent="{Binding IsBusy}"
                                                                     IsVisible="{Binding HasStatusText}">
                                                                     <!-- Selectable: failure text carries paths, error codes and the log file to paste into a report. -->
                                                                     <SelectableTextBlock FontSize="12" Text="{Binding StatusText}" TextWrapping="Wrap" />

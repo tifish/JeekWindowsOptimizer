@@ -12,9 +12,6 @@ internal static class McpAdapterRegistration
         false;
 #endif
 
-    private static string WorkspaceRoot { get; } = Path.GetFullPath(
-        Path.Combine(AppPaths.ProgramDir, ".."));
-
     private static string InstanceId { get; } = IsDebugBuild
         ? McpPipeNames.InstanceId(AppPaths.ProgramDir)
         : "release";
@@ -38,9 +35,7 @@ internal static class McpAdapterRegistration
             InstanceId,
             appPath,
             McpPipeName,
-            McpPipeName,
-            IsDebugBuild,
-            WorkspaceRoot);
+            IsDebugBuild);
         McpAdapterRegistry.WriteInstance(registration);
         return registration;
     }

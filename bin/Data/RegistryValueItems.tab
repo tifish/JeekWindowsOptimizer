@@ -10,8 +10,8 @@ Kernel	DisableMeltdownAndSpectrePatches		HKEY_LOCAL_MACHINE\SYSTEM\CurrentContro
 	DisableMeltdownAndSpectrePatches		HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management	FeatureSettingsOverride	int	0	3	TRUE				
 	DisableMeltdownAndSpectrePatches		HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management	FeatureSettingsOverrideMask	int	0	3	TRUE				
 Kernel	DisableKernelMemoryIntegrityProtection		HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\DeviceGuard\Scenarios\HypervisorEnforcedCodeIntegrity	Enabled	int	1	0	TRUE			TRUE	
-Kernel	DisableWindowsDefenderApplicationControl		HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\CI\Policy	VerifiedAndReputablePolicyState	int	1	0	TRUE				
-System	DisableSmartScreen	Antivirus	HKEY_LOCAL_MACHINE\Software\Microsoft\Windows\CurrentVersion\Explorer	SmartScreenEnabled	string	Warn	Off	FALSE	TRUE	FALSE	FALSE	FALSE
+Kernel	DisableWindowsDefenderApplicationControl		HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\CI\Policy	VerifiedAndReputablePolicyState	int	1	0	TRUE			TRUE	
+System	DisableSmartScreen	Antivirus	HKEY_LOCAL_MACHINE\Software\Microsoft\Windows\CurrentVersion\Explorer	SmartScreenEnabled	string	Warn	Off	FALSE	FALSE	FALSE	FALSE	FALSE
 	DisableSmartScreen		HKEY_CURRENT_USER\Software\Microsoft\Edge\SmartScreenEnabled		int	1	0					
 	DisableSmartScreen		HKEY_CURRENT_USER\Software\Microsoft\Edge\SmartScreenPuaEnabled		int	1	0					
 Kernel	DisableFastStartup		HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\Session Manager\Power	HiberbootEnabled	int	1	0					
@@ -23,7 +23,7 @@ System	DisableWarningForOpeningDownloadedFiles		HKEY_CURRENT_USER\Software\Micro
 System	ShowKeyboardAccessKeyUnderlines	Personal	HKEY_CURRENT_USER\Control Panel\Accessibility\Keyboard Preference	On	string	0	1				TRUE	
 System	ReduceMenuDelay		HKEY_CURRENT_USER\Control Panel\Desktop	MenuShowDelay	string	400	100					
 System	ReduceMouseHoverTime		HKEY_CURRENT_USER\Control Panel\Mouse	MouseHoverTime	string	400	100					
-System	TurnOnGameMode		HKEY_CURRENT_USER\Software\Microsoft\GameBar	AutoGameModeEnabled	int	1	1	TRUE				
+System	TurnOnGameMode		HKEY_CURRENT_USER\Software\Microsoft\GameBar	AutoGameModeEnabled	int	0	1	FALSE				
 System	DisableGameDvrCapture		HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows\GameDVR	AllowGameDVR	int	1	0	TRUE		FALSE		
 Display	DisableTaskbarAndWindowTransparency		HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize	EnableTransparency	int	1	0					
 Explorer	ShowFileExtensions		HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced	HideFileExt	int	1	0	FALSE				
@@ -42,7 +42,7 @@ StartMenu	PreventStartMenuFromSearchingTheWeb		HKEY_CURRENT_USER\Software\Polici
 StartMenu	PreventStartMenuFromSearchingCloudContent		HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows\Windows Search	AllowCloudSearch	int	1	0	TRUE				
 StartMenu	DisableRecommendedApps		HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced	Start_IrisRecommendations	int	1	0					
 Security	DisableAutoPlay		HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\AutoplayHandlers	DisableAutoplay	int	0	1					
-Security	EnableWindowsDeliveryOptimization		HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\DeliveryOptimization\Settings	DownloadMode	int	1	1					
+Security	EnableWindowsDeliveryOptimization		HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\DeliveryOptimization\Settings	DownloadMode	int	0	1	FALSE				
 Security	NoAutoRebootAfterWindowsUpdate		HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU	NoAutoRebootWithLoggedOnUsers	int	0	1	TRUE		FALSE		
 Security	AllowEdgeToDownloadDangerousFileTypesWithoutWarning		HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Edge\ExemptFileTypeDownloadWarnings	1	string		{"file_extension": "exe", "domains": ["*"]}	TRUE		FALSE		
 	AllowEdgeToDownloadDangerousFileTypesWithoutWarning		HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Edge\ExemptFileTypeDownloadWarnings	2	string		{"file_extension": "msi", "domains": ["*"]}	TRUE		FALSE		
@@ -76,8 +76,6 @@ Software	DisableEdgeFromRunningInBackground		HKEY_LOCAL_MACHINE\SOFTWARE\Policie
 	DisableEdgeFromRunningInBackground		HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Edge	BackgroundModeEnabled	int	1	0	TRUE				
 Software	UseWindowsTerminal		HKEY_CURRENT_USER\Console\%%Startup	DelegationConsole	string	{B23D10C0-E52E-411E-9D5B-C09FDF709C7D}	{2EACA947-7F5F-4CFA-BA87-8F7FBEEFBE69}					
 	UseWindowsTerminal		HKEY_CURRENT_USER\Console\%%Startup	DelegationTerminal	string	{B23D10C0-E52E-411E-9D5B-C09FDF709C7D}	{E12CFF52-A866-4C77-9A90-F570A7AA2C6B}					
-Software	TortoiseSVNCacheType		HKEY_CURRENT_USER\SOFTWARE\TortoiseSVN	CacheType	int	2	2					
-Software	TortoiseGitCacheType		HKEY_CURRENT_USER\SOFTWARE\TortoiseGit	CacheType	int	2	2					
 Software	DisableRemoteDesktopSecurityWarning		HKEY_LOCAL_MACHINE\Software\Policies\Microsoft\Windows NT\Terminal Services\Client	RedirectionWarningDialogVersion	int	0	1	TRUE				
 System	ReduceStartupDelay		HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\Serialize	StartupDelayInMSec	int	1	0	TRUE				
 System	DisableWindowsCopilot		HKEY_CURRENT_USER\Software\Policies\Microsoft\Windows\WindowsCopilot	TurnOffWindowsCopilot	int	0	1	TRUE				TRUE

@@ -144,37 +144,28 @@ internal static class DebugMcpServer
         });
         host.AddTool("disk_space_items", _ => DiskSpaceItemsAsync());
         host.AddTool("virtual_disk_migration_probe", async _ =>
-        {
-            var task = await OnUiAsync(VirtualDiskMigrationProbe.RunAsync);
-            return ToolText(await task);
-        });
+            ToolText(await VirtualDiskMigrationProbe.RunAsync()));
         host.AddTool("wsl_native_migration_probe", async _ =>
-        {
-            var task = await OnUiAsync(VirtualDiskMigrationProbe.RunNativeWslAsync);
-            return ToolText(await task);
-        });
+            ToolText(await VirtualDiskMigrationProbe.RunNativeWslAsync()));
         host.AddTool("developer_cache_migration_probe", async _ =>
-        {
-            var task = await OnUiAsync(DeveloperCacheMigrationProbe.RunAsync);
-            return ToolText(await task);
-        });
+            ToolText(await DeveloperCacheMigrationProbe.RunAsync()));
         host.AddTool("disk_space_cleanup_probe", async args =>
         {
             var scenario = args["scenario"]?.GetValue<string>() ?? "accuracy";
-            var task = await OnUiAsync(() => scenario switch
+            var text = scenario switch
             {
-                "queue" => DiskSpaceOperationQueueProbe.RunAsync(RequireMainVm()),
-                "pause" => DiskSpaceOperationQueueProbe.RunPauseAsync(
-                    RequireMainWindow(), RequireMainVm()),
-                "progress" => DiskSpaceOperationQueueProbe.RunProgressAsync(
-                    RequireMainWindow(), RequireMainVm()),
-                "exit_guard" => DiskSpaceOperationQueueProbe.RunExitGuardAsync(
-                    RequireDesktop(), RequireMainWindow(), RequireMainVm()),
-                "large_size" => DiskSpaceCleanupProbe.LargeSizeHighlightAsync(
-                    RequireMainWindow(), RequireMainVm()),
-                _ => DiskSpaceCleanupProbe.RunAsync(scenario),
-            });
-            return ToolText(await task);
+                "queue" => await await OnUiAsync(() => DiskSpaceOperationQueueProbe.RunAsync(RequireMainVm())),
+                "pause" => await await OnUiAsync(() => DiskSpaceOperationQueueProbe.RunPauseAsync(
+                    RequireMainWindow(), RequireMainVm())),
+                "progress" => await await OnUiAsync(() => DiskSpaceOperationQueueProbe.RunProgressAsync(
+                    RequireMainWindow(), RequireMainVm())),
+                "exit_guard" => await await OnUiAsync(() => DiskSpaceOperationQueueProbe.RunExitGuardAsync(
+                    RequireDesktop(), RequireMainWindow(), RequireMainVm())),
+                "large_size" => await await OnUiAsync(() => DiskSpaceCleanupProbe.LargeSizeHighlightAsync(
+                    RequireMainWindow(), RequireMainVm())),
+                _ => await DiskSpaceCleanupProbe.RunAsync(scenario),
+            };
+            return ToolText(text);
         });
         host.AddTool("disk_space_cleanup_control", DiskSpaceCleanupControlAsync);
         host.AddTool("startup_items", StartupItemsAsync);
@@ -225,10 +216,9 @@ internal static class DebugMcpServer
         host.AddTool("disk_space_move_checked", DiskSpaceMoveCheckedAsync);
         host.AddTool("user_folder_redirect_probe", async args =>
         {
-            var task = await OnUiAsync(() => UserFolderRedirectProbe.RunAsync(
+            var text = await UserFolderRedirectProbe.RunAsync(
                 args["scenario"]?.GetValue<string>() ?? "all",
-                args["target_root"]?.GetValue<string>()));
-            var text = await task;
+                args["target_root"]?.GetValue<string>());
             return ToolText(text, isError: !text.StartsWith("ALL PASSED", StringComparison.Ordinal));
         });
         host.AddTool("auto_update_probe", async _ => ToolText(await AutoUpdateProbe.RunAsync()));
@@ -462,7 +452,7 @@ internal static class DebugMcpServer
 
     private static async Task<JsonObject> DefenderStatusAsync(JsonObject args)
     {
-        var status = await DefenderProtection.GetTamperProtectionStatus();
+        var status = await DefenderProtection.GetTamperProtectionStatus(forceRefresh: true);
         var hasThirdPartyAntivirus = await OptimizationExecutionScheduler.RunAsync(
             OptimizationExecutionAffinity.Background,
             AntiVirus.HasThirdPartyAntivirusInstalled
@@ -600,7 +590,7 @@ internal static class DebugMcpServer
             OptimizationExecutionAffinity.ExclusiveBackground,
             () =>
             {
-                using var service = new WindowsService(name);
+                var service = new WindowsService(name);
                 var exists = service.Exists();
                 var startMode = "n/a";
                 if (exists)
@@ -629,7 +619,7 @@ internal static class DebugMcpServer
             OptimizationExecutionAffinity.ExclusiveBackground,
             () =>
             {
-                using var service = new WindowsService(name);
+                var service = new WindowsService(name);
                 var existedBefore = service.Exists();
                 var deleted = service.Delete();
                 return ToolText(

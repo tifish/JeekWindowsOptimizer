@@ -57,7 +57,7 @@ public sealed class NuGetCacheCleanupItem : DiskSpaceCleanupItem
             try { await pollTask; }
             catch (OperationCanceledException) { }
         }
-        return FileSystemCleaner.GetDirectorySize(_path, cancellationToken) == 0;
+        return !Directory.Exists(_path) || !Directory.EnumerateFileSystemEntries(_path).Any();
     }
 
     private static int CountTopLevelEntries(string path)

@@ -68,7 +68,7 @@ public sealed class DefenderTamperProtectedRegistryItem(
 
     public override async Task OnTamperProtectionCheckFailedAsync()
     {
-        var tamperStatus = await DefenderProtection.GetTamperProtectionStatus();
+        var tamperStatus = await DefenderProtection.GetTamperProtectionStatus(forceRefresh: true);
         IsPrerequisiteBlocked = tamperStatus.IsBlockingDefenderPolicies;
     }
 

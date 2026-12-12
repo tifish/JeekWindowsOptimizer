@@ -1,3 +1,4 @@
+using Jeek.Avalonia.Localization;
 using JeekTools;
 using Microsoft.Extensions.Logging;
 using Microsoft.Win32;
@@ -79,7 +80,7 @@ public static class BrowserAddOnRegistry
 
         if (clsids.Count == 0)
         {
-            error = "No browser add-on CLSIDs to change.";
+            error = Localizer.Get("StartupBrowserAddOnNoClsids");
             return false;
         }
 
@@ -90,7 +91,7 @@ public static class BrowserAddOnRegistry
                 using var key = Registry.CurrentUser.CreateSubKey($@"{SettingsPath}\{clsid}", writable: true);
                 if (key is null)
                 {
-                    error = "The add-on settings key is not writable.";
+                    error = Localizer.Get("StartupBrowserAddOnKeyNotWritable");
                     return false;
                 }
 
@@ -99,6 +100,20 @@ public static class BrowserAddOnRegistry
                 var current = key.GetValue("Flags") as int? ?? 0;
                 var updated = enabled ? current & ~DisabledBit : current | DisabledBit;
                 key.SetValue("Flags", updated, RegistryValueKind.DWord);
+
+                // IsEnabled checks HKLM before HKCU, so re-enabling must also clear any HKLM DisabledBit.
+                if (enabled && TryReadFlags(RegistryHive.LocalMachine, clsid, out var hklmFlags)
+                    && (hklmFlags & DisabledBit) != 0)
+                {
+                    using var baseKey = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
+                    using var hklmKey = baseKey.OpenSubKey($@"{SettingsPath}\{clsid}", writable: true);
+                    if (hklmKey is null)
+                    {
+                        error = $@"HKLM\{SettingsPath}\{clsid}: {Localizer.Get("StartupBrowserAddOnKeyNotWritable")}";
+                        return false;
+                    }
+                    hklmKey.SetValue("Flags", hklmFlags & ~DisabledBit, RegistryValueKind.DWord);
+                }
             }
 
             return true;

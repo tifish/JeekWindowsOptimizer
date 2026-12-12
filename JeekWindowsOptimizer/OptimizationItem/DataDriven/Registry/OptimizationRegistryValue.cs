@@ -5,6 +5,7 @@ namespace JeekWindowsOptimizer;
 public abstract class OptimizationRegistryValue(string keyPath, string valueName)
 {
     public abstract bool IsOptimized { get; set; }
+    public virtual bool CanRevert => true;
     protected RegistryValue Value = new(keyPath, valueName);
 }
 
@@ -16,6 +17,7 @@ public class OptimizationRegistryIntValue(
     bool deleteDefaultValue
 ) : OptimizationRegistryValue(keyPath, valueName)
 {
+    public override bool CanRevert => defaultValue != optimizingValue;
     public override bool IsOptimized
     {
         get => Value.GetValue(defaultValue) == optimizingValue;

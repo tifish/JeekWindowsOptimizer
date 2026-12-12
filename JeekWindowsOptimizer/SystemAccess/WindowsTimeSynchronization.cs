@@ -38,7 +38,7 @@ public static class WindowsTimeSynchronization
 
     public static WindowsTimeSynchronizationStatus GetStatus()
     {
-        using var service = new WindowsService(ServiceName);
+        var service = new WindowsService(ServiceName);
         var exists = service.Exists();
         var startMode = "Missing";
         if (exists)
@@ -73,7 +73,7 @@ public static class WindowsTimeSynchronization
 
     public static bool SetEnabled(bool enabled)
     {
-        using var service = new WindowsService(ServiceName);
+        var service = new WindowsService(ServiceName);
         if (!service.Exists())
             return false;
 

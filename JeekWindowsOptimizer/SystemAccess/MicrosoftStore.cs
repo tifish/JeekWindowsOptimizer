@@ -49,7 +49,7 @@ public static class MicrosoftStore
     private static async Task InitializeSnapshot()
     {
         await OptimizationExecutionScheduler.RunAsync(
-            OptimizationExecutionAffinity.ExclusiveBackground,
+            OptimizationExecutionAffinity.Background,
             async () =>
             {
                 try
@@ -94,7 +94,7 @@ public static class MicrosoftStore
         var live = await HasPackage(packageName);
         var quoted = PowerShellRunner.QuoteSingle(packageName);
         var states = await OptimizationExecutionScheduler.RunAsync(
-            OptimizationExecutionAffinity.ExclusiveBackground,
+            OptimizationExecutionAffinity.Background,
             async () =>
             {
                 var script =
@@ -119,7 +119,7 @@ public static class MicrosoftStore
     {
         var quoted = PowerShellRunner.QuoteSingle(packageName);
         return await OptimizationExecutionScheduler.RunAsync(
-            OptimizationExecutionAffinity.ExclusiveBackground,
+            OptimizationExecutionAffinity.Background,
             async () =>
             {
                 var result = await PowerShellRunner.RunAsync(

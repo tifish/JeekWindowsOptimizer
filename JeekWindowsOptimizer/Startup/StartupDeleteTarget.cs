@@ -39,7 +39,8 @@ public sealed record ServiceDeleteTarget(string ServiceName) : StartupDeleteTarg
 public sealed record ShellExtensionRegistration(
     RegistryHive Hive,
     string SubKeyPath,
-    string? ValueName
+    string? ValueName,
+    RegistryView View = RegistryView.Registry64
 );
 
 /// <summary>All hook registrations backed by one missing shell/browser extension DLL.</summary>

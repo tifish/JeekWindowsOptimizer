@@ -708,7 +708,7 @@ public partial class MainViewModel
 
         if (confirm)
         {
-            var result = await ShowUpdateDialogAsync(
+            var result = await ShowMessageDialogAsync(
                 Localizer.Get("DiskSpaceCleanConfirmTitle"),
                 string.Format(ReclaimableTemplate("DiskSpaceCleanConfirmMessage", targets), targets.Count,
                     ReclaimableSize(targets))
@@ -883,7 +883,7 @@ public partial class MainViewModel
             if (item.TargetHasContent(drive))
                 message += "\n" + Localizer.Get("DiskSpaceMoveTargetExistsNote");
 
-            var result = await ShowUpdateDialogAsync(
+            var result = await ShowMessageDialogAsync(
                 Localizer.Get("DiskSpaceMoveConfirmTitle"),
                 message,
                 ButtonEnum.YesNo,
@@ -951,7 +951,7 @@ public partial class MainViewModel
                 );
                 StatusMessage = text;
                 if (confirm)
-                    await ShowUpdateDialogAsync(
+                    await ShowMessageDialogAsync(
                         Localizer.Get("DiskSpaceBatchMoveConfirmTitle"),
                         text,
                         ButtonEnum.Ok,
@@ -987,7 +987,7 @@ public partial class MainViewModel
             if (notices.Length > 0)
                 message += "\n\n" + notices;
 
-            var result = await ShowUpdateDialogAsync(
+            var result = await ShowMessageDialogAsync(
                 Localizer.Get("DiskSpaceBatchMoveConfirmTitle"),
                 message,
                 ButtonEnum.YesNo,
@@ -1072,7 +1072,7 @@ public partial class MainViewModel
                 item.Name, item.CurrentLocation, item.DefaultLocationText, item.SizeText);
             if (item.MoveNotice.Length > 0)
                 message += "\n\n" + item.MoveNotice;
-            var result = await ShowUpdateDialogAsync(
+            var result = await ShowMessageDialogAsync(
                 Localizer.Get("DiskSpaceRestoreDefaultConfirmTitle"),
                 message,
                 ButtonEnum.YesNo, MsBox.Avalonia.Enums.Icon.Question);
@@ -1093,7 +1093,7 @@ public partial class MainViewModel
         var item = DiskSpaceItems.OfType<HibernationDiskSpaceItem>().Single();
         if (!OperationQueue.CanEnqueue(item) || (IsDiskSpaceBusy && !OperationQueue.IsRunning)) return;
         HibernationDiskSpaceItem.Commands(mode);
-        var result = await ShowUpdateDialogAsync(Localizer.Get("HibernationDiskSpaceName"),
+        var result = await ShowMessageDialogAsync(Localizer.Get("HibernationDiskSpaceName"),
             Localizer.Get("HibernationConfirm" + mode), ButtonEnum.YesNo, MsBox.Avalonia.Enums.Icon.Question);
         if (result != ButtonResult.Yes || (IsDiskSpaceBusy && !OperationQueue.IsRunning)) return;
         if (OperationQueue.Enqueue(item, () => item.SetModeAsync(mode)) is { } completion)

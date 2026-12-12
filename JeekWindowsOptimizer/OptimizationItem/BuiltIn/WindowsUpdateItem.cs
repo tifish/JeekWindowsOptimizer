@@ -33,7 +33,7 @@ public class WindowsUpdateItem : OptimizationItem
                 if (!_registryValues.All(value => !value.HasValue()))
                     return false;
 
-                using var service = CreateWindowsUpdateService();
+                var service = CreateWindowsUpdateService();
                 return service.GetStartMode() != WindowsService.StartMode.Disabled;
             }
         );
@@ -49,7 +49,7 @@ public class WindowsUpdateItem : OptimizationItem
                 {
                     _registryValues.ForEach(regValue => regValue.DeleteValue());
 
-                    using var service = CreateWindowsUpdateService();
+                    var service = CreateWindowsUpdateService();
                     if (service.GetStartMode() == WindowsService.StartMode.Disabled)
                         return service.SetStartMode(WindowsService.StartMode.Manual);
                 }

@@ -16,16 +16,21 @@ public class UninstallOneDriveItem : OptimizationItem
         @"%SystemRoot%\SysWOW64\OneDriveSetup.exe"
     );
 
+    private static readonly string[] OneDriveExecutablePaths =
+    [
+        Environment.ExpandEnvironmentVariables(@"%LOCALAPPDATA%\Microsoft\OneDrive\OneDrive.exe"),
+        Environment.ExpandEnvironmentVariables(@"%ProgramFiles%\Microsoft OneDrive\OneDrive.exe"),
+        Environment.ExpandEnvironmentVariables(@"%ProgramFiles(x86)%\Microsoft OneDrive\OneDrive.exe"),
+    ];
+
+    private static bool IsOneDriveInstalled() =>
+        OneDriveExecutablePaths.Any(path => !string.IsNullOrWhiteSpace(path) && File.Exists(path));
+
     public override async Task Initialize()
     {
         IsOptimized = await OptimizationExecutionScheduler.RunAsync(
             OptimizationExecutionAffinity.Background,
-            () =>
-                !File.Exists(
-                    Environment.ExpandEnvironmentVariables(
-                        @"%LOCALAPPDATA%\Microsoft\OneDrive\OneDrive.exe"
-                    )
-                )
+            () => !IsOneDriveInstalled()
         );
     }
 
@@ -65,6 +70,22 @@ public class UninstallOneDriveItem : OptimizationItem
             return false;
 
         await proc.WaitForExitAsync();
-        return proc.ExitCode == 0;
+        if (proc.ExitCode != 0)
+            return false;
+
+        return await OptimizationExecutionScheduler.RunAsync(
+            OptimizationExecutionAffinity.Background,
+            () =>
+            {
+                for (var attempt = 0; attempt < 10; attempt++)
+                {
+                    if (!IsOneDriveInstalled())
+                        return true;
+                    Thread.Sleep(500);
+                }
+
+                return !IsOneDriveInstalled();
+            }
+        );
     }
 }

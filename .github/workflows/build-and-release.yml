@@ -57,7 +57,6 @@ jobs:
           }
           Copy-Item -Path bin\Data -Destination publish\Data -Recurse -Force
           Copy-Item -Path bin\Tools -Destination publish\Tools -Recurse -Force
-          Copy-Item -LiteralPath bin\dotnet-install.ps1 -Destination publish\ -Force
           Get-ChildItem -Path publish -Include *.pdb,*.lib -Recurse -ErrorAction SilentlyContinue | Remove-Item -Force
           Compress-Archive -Path publish\* -DestinationPath $env:PACKAGE_FILE -Force
 

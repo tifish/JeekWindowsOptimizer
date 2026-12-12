@@ -67,7 +67,7 @@ public class DriverItem(string groupNameKey, string nameKey, string descriptionK
 
             try
             {
-                using var service = new WindowsService(serviceName);
+                var service = new WindowsService(serviceName);
                 if (service.Exists())
                     result.Add(serviceName);
             }
@@ -117,7 +117,7 @@ public class DriverItem(string groupNameKey, string nameKey, string descriptionK
 
             try
             {
-                using var service = new WindowsService(serviceName);
+                var service = new WindowsService(serviceName);
                 if (service.Exists())
                     return true;
             }
@@ -219,7 +219,7 @@ public class DriverItem(string groupNameKey, string nameKey, string descriptionK
         {
             try
             {
-                using var service = new WindowsService(serviceName);
+                var service = new WindowsService(serviceName);
                 if (!service.Delete())
                     Log.ZLogWarning($"Could not delete service '{serviceName}' for '{NameKey}'.");
             }

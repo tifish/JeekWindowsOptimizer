@@ -620,7 +620,7 @@ public partial class MainViewModel
 
         if (confirm)
         {
-            var answer = await ShowUpdateDialogAsync(
+            var answer = await ShowMessageDialogAsync(
                 Localizer.Get("Startup"),
                 string.Format(
                     Localizer.Get("StartupDeleteConfirm"),
@@ -686,7 +686,7 @@ public partial class MainViewModel
 
         if (confirm)
         {
-            var answer = await ShowUpdateDialogAsync(
+            var answer = await ShowMessageDialogAsync(
                 Localizer.Get("Startup"),
                 string.Format(
                     Localizer.Get("StartupRunOnceConfirm"),
@@ -793,7 +793,7 @@ public partial class MainViewModel
 
         if (!silent)
         {
-            var confirm = await ShowUpdateDialogAsync(
+            var confirm = await ShowMessageDialogAsync(
                 Localizer.Get("Startup"),
                 string.Format(Localizer.Get("StartupEnforceConfirm"), pending.Count),
                 ButtonEnum.YesNo,
@@ -816,7 +816,7 @@ public partial class MainViewModel
             UpdateStartupSummary();
 
             if (!silent)
-                await ShowUpdateDialogAsync(
+                await ShowMessageDialogAsync(
                     Localizer.Get("Startup"),
                     string.Format(
                         Localizer.Get("StartupEnforceResult"),
@@ -846,7 +846,7 @@ public partial class MainViewModel
         if (silent)
             return;
 
-        var answer = await ShowUpdateDialogAsync(
+        var answer = await ShowMessageDialogAsync(
             Localizer.Get("Startup"),
             Localizer.Get("StartupRestartExplorerPrompt"),
             ButtonEnum.YesNo,
@@ -866,9 +866,9 @@ public partial class MainViewModel
     [RelayCommand(CanExecute = nameof(CanAcceptStartupBaseline))]
     private async Task AcceptStartupBaseline()
     {
-        var candidates = StartupItems.Count(item => item.IsPending && !item.IsWindowsEntry);
+        var candidates = StartupItems.Count(item => item.IsPending && !item.IsWindowsEntry && item.CanToggle);
 
-        var confirm = await ShowUpdateDialogAsync(
+        var confirm = await ShowMessageDialogAsync(
             Localizer.Get("Startup"),
             string.Format(Localizer.Get("StartupBaselineConfirm"), candidates),
             ButtonEnum.YesNo,
@@ -903,43 +903,6 @@ public partial class MainViewModel
             IsStartupBusy = false;
             UpdateStartupSummary();
         }
-    }
-
-    /// <summary>
-    ///     Forgets every decision on every machine. This is an epoch bump rather than a delete, so
-    ///     the reset survives sync instead of being undone by a machine that still holds the old
-    ///     entries.
-    /// </summary>
-    [RelayCommand]
-    private async Task ForgetAllStartupDecisions()
-    {
-        var confirm = await ShowUpdateDialogAsync(
-            Localizer.Get("Startup"),
-            string.Format(Localizer.Get("StartupForgetAllConfirm"), StartupDecisionStore.Count),
-            ButtonEnum.YesNo,
-            MsBox.Avalonia.Enums.Icon.Warning
-        );
-        if (confirm != ButtonResult.Yes)
-            return;
-
-        _startupActionError = null;
-        if (!StartupDecisionStore.ForgetAll())
-        {
-            _startupActionError = Localizer.Get("StartupLedgerBlocked");
-            UpdateStartupSummary();
-            return;
-        }
-
-        if (!StartupDecisionStore.Flush())
-        {
-            _startupActionError = Localizer.Get("StartupDecisionSaveFailed");
-            UpdateStartupSummary();
-            return;
-        }
-        ReapplyStartupDecisions();
-        IsStartupBaselinePending = !StartupLocalState.HasBaseline;
-        UpdateStartupSummary();
-        RefreshDisplayedStartupGroups();
     }
 
     [RelayCommand]

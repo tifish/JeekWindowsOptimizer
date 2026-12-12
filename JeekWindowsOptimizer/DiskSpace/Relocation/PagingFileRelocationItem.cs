@@ -19,7 +19,7 @@ public class PagingFileRelocationItem : DiskSpaceRelocationItem
 
     protected override async Task RefreshCoreAsync(CancellationToken cancellationToken)
     {
-        var state = await Task.Run(PagingFile.GetState, cancellationToken);
+        var state = await PagingFile.GetStateAsync(cancellationToken);
         LastState = state;
         ApplyState(state);
     }
@@ -98,8 +98,12 @@ public class PagingFileRelocationItem : DiskSpaceRelocationItem
     {
         try
         {
-            await Task.Run(() => PagingFile.MoveTo(drive.Root), cancellationToken);
+            await PagingFile.MoveToAsync(drive.Root, cancellationToken);
             return (true, null);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
         }
         catch (Exception ex)
         {
@@ -113,8 +117,12 @@ public class PagingFileRelocationItem : DiskSpaceRelocationItem
     {
         try
         {
-            await Task.Run(PagingFile.RestoreAutomatic, cancellationToken);
+            await PagingFile.RestoreAutomaticAsync(cancellationToken);
             return (true, null);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
         }
         catch (Exception ex)
         {

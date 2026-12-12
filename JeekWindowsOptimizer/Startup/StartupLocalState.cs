@@ -13,9 +13,6 @@ internal sealed class StartupLocalSettings
     /// </summary>
     public DateTime? BaselineTakenUtc { get; set; }
 
-    /// <summary>First time each key was seen here, so the UI can sort and mark what is new.</summary>
-    public Dictionary<string, DateTime>? FirstSeenUtc { get; set; }
-
     /// <summary>
     ///     Start type a service or driver had before it was denied, so allowing it again restores
     ///     Automatic or Manual exactly as it was instead of guessing.
@@ -49,7 +46,6 @@ public static class StartupLocalState
         lock (Gate)
         {
             JsonSettingsFile.TryLoad(FilePath, OptimizerJsonContext.Default.StartupLocalSettings, out StartupLocalSettings settings);
-            settings.FirstSeenUtc ??= new Dictionary<string, DateTime>(StringComparer.Ordinal);
             // JSON does not preserve a dictionary's comparer.
             var starts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
             if (settings.OriginalServiceStart is { } saved)
@@ -108,31 +104,6 @@ public static class StartupLocalState
                 _settings.BaselineTakenUtc = previous;
                 throw;
             }
-        }
-    }
-
-    /// <summary>Records the first time each key was seen here and returns the stored timestamps.</summary>
-    public static Dictionary<string, DateTime> RecordSeen(IEnumerable<string> keys)
-    {
-        lock (Gate)
-        {
-            EnsureLoaded();
-            var seen = _settings.FirstSeenUtc!;
-            var now = DateTime.UtcNow;
-            var changed = false;
-
-            foreach (var key in keys)
-            {
-                if (string.IsNullOrEmpty(key) || seen.ContainsKey(key))
-                    continue;
-                seen[key] = now;
-                changed = true;
-            }
-
-            if (changed)
-                Save();
-
-            return new Dictionary<string, DateTime>(seen, StringComparer.Ordinal);
         }
     }
 

@@ -48,18 +48,47 @@ public static class DefenderProtection
         "TamperProtection"
     );
 
+    private static readonly Lock CacheLock = new();
+    private const long StatusCacheTtlMs = 2_500;
+    private static Task<DefenderTamperProtectionStatus>? _inFlightQuery;
+    private static DefenderTamperProtectionStatus? _cachedStatus;
+    private static long _cachedAtTick;
+
     internal static Func<Task<DefenderTamperProtectionStatus>>? StatusOverrideForTesting { get; set; }
     internal static Action? OpenSettingsOverrideForTesting { get; set; }
 
-    public static Task<DefenderTamperProtectionStatus> GetTamperProtectionStatus()
+    public static Task<DefenderTamperProtectionStatus> GetTamperProtectionStatus(bool forceRefresh = false)
     {
         if (StatusOverrideForTesting is { } statusOverride)
             return statusOverride();
 
-        return OptimizationExecutionScheduler.RunAsync(
+        lock (CacheLock)
+        {
+            var now = Environment.TickCount64;
+            if (!forceRefresh && _cachedStatus is { } cached && now - _cachedAtTick < StatusCacheTtlMs)
+                return Task.FromResult(cached);
+
+            if (!forceRefresh && _inFlightQuery is { IsCompleted: false } inFlight)
+                return inFlight;
+
+            var query = QueryAndCacheLiveStatusAsync();
+            _inFlightQuery = query;
+            return query;
+        }
+    }
+
+    private static async Task<DefenderTamperProtectionStatus> QueryAndCacheLiveStatusAsync()
+    {
+        var status = await OptimizationExecutionScheduler.RunAsync(
             OptimizationExecutionAffinity.Background,
             ReadLiveTamperProtectionStatus
         );
+        lock (CacheLock)
+        {
+            _cachedStatus = status;
+            _cachedAtTick = Environment.TickCount64;
+        }
+        return status;
     }
 
     public static void OpenTamperProtectionSettings()

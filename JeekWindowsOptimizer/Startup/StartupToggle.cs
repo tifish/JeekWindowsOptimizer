@@ -61,7 +61,7 @@ public static class StartupToggle
     public static StartupToggleResult Apply(StartupItem item, bool enabled)
     {
         if (!item.CanToggle)
-            return StartupToggleResult.Fail("This entry is read-only.");
+            return StartupToggleResult.Fail(Localizer.Get("StartupErrorReadOnly"));
 
         try
         {
@@ -85,11 +85,14 @@ public static class StartupToggle
                     {
                         WindowsScheduledTask.SetEnabledResult.Success => StartupToggleResult.Ok(),
                         WindowsScheduledTask.SetEnabledResult.NotFound => StartupToggleResult.Fail(
-                            $"The scheduled task no longer exists: {path}"
+                            string.Format(Localizer.Get("StartupErrorTaskNotFound"), path)
                         ),
-                        WindowsScheduledTask.SetEnabledResult.AccessDenied =>
-                            StartupToggleResult.Fail($"Access to the scheduled task was denied: {path}"),
-                        _ => StartupToggleResult.Fail($"The scheduled task could not be changed ({result}): {path}"),
+                        WindowsScheduledTask.SetEnabledResult.AccessDenied => StartupToggleResult.Fail(
+                            string.Format(Localizer.Get("StartupErrorTaskAccessDenied"), path)
+                        ),
+                        _ => StartupToggleResult.Fail(
+                            string.Format(Localizer.Get("StartupErrorTaskChangeFailed"), result, path)
+                        ),
                     };
                 }
 
@@ -107,7 +110,7 @@ public static class StartupToggle
                         : StartupToggleResult.Fail(addOnError);
 
                 default:
-                    return StartupToggleResult.Fail("Unsupported startup entry type.");
+                    return StartupToggleResult.Fail(Localizer.Get("StartupErrorUnsupportedType"));
             }
         }
         catch (Exception ex)
@@ -137,8 +140,12 @@ public static class StartupToggle
             {
                 StartupItemKind.LogonRegistry or StartupItemKind.RunOnce => StartupRegistryScanner.Scan(),
                 StartupItemKind.StartupFolder => StartupFolderScanner.Scan(),
-                StartupItemKind.ScheduledTask => ScheduledTaskScanner.Scan(),
-                StartupItemKind.Service or StartupItemKind.Driver => ServiceRegistryScanner.Scan(),
+                StartupItemKind.ScheduledTask => ScheduledTaskScanner.ScanSingle(item.RestoreState ?? item.Name) is { } singleTask
+                    ? [singleTask]
+                    : [],
+                StartupItemKind.Service or StartupItemKind.Driver => ServiceRegistryScanner.ScanSingle(item.Name) is { } singleService
+                    ? [singleService]
+                    : [],
                 StartupItemKind.ExplorerExtension or StartupItemKind.InternetExplorerExtension =>
                     ShellExtensionScanner.Scan(),
                 _ => [],
@@ -305,7 +312,7 @@ public static class StartupToggle
     public static StartupDeleteResult Delete(StartupItem item)
     {
         if (!item.CanDelete || item.DeleteTarget is null)
-            return StartupDeleteResult.Fail("This startup entry cannot be deleted.");
+            return StartupDeleteResult.Fail(Localizer.Get("StartupErrorCannotDelete"));
 
         // Re-check on disk right before deleting so a file on a reconnected drive or a newly
         // reinstalled program cannot be removed because of a stale scan.
@@ -335,9 +342,12 @@ public static class StartupToggle
                     {
                         WindowsScheduledTask.DeleteResult.Success
                         or WindowsScheduledTask.DeleteResult.NotFound => StartupDeleteResult.Ok(),
-                        WindowsScheduledTask.DeleteResult.AccessDenied =>
-                            StartupDeleteResult.Fail($"Access to the scheduled task was denied: {taskTarget.TaskPath}"),
-                        _ => StartupDeleteResult.Fail($"The scheduled task could not be deleted ({result}): {taskTarget.TaskPath}"),
+                        WindowsScheduledTask.DeleteResult.AccessDenied => StartupDeleteResult.Fail(
+                            string.Format(Localizer.Get("StartupErrorTaskAccessDenied"), taskTarget.TaskPath)
+                        ),
+                        _ => StartupDeleteResult.Fail(
+                            string.Format(Localizer.Get("StartupErrorTaskDeleteFailed"), result, taskTarget.TaskPath)
+                        ),
                     };
                 }
 
@@ -352,7 +362,7 @@ public static class StartupToggle
                         : StartupDeleteResult.Fail(shellError);
 
                 default:
-                    return StartupDeleteResult.Fail("Unsupported startup entry type.");
+                    return StartupDeleteResult.Fail(Localizer.Get("StartupErrorUnsupportedType"));
             }
         }
         catch (Exception ex)
@@ -364,13 +374,17 @@ public static class StartupToggle
 
     private static bool StillMatchesRegistration(StartupItem item)
     {
-        var entries = item.DeleteTarget switch
+        List<RawStartupEntry> entries = item.DeleteTarget switch
         {
             StartupFolderDeleteTarget => StartupFolderScanner.Scan(),
-            ScheduledTaskDeleteTarget => ScheduledTaskScanner.Scan(),
-            ServiceDeleteTarget => ServiceRegistryScanner.Scan(),
+            ScheduledTaskDeleteTarget taskTarget => ScheduledTaskScanner.ScanSingle(taskTarget.TaskPath) is { } taskEntry
+                ? [taskEntry]
+                : [],
+            ServiceDeleteTarget serviceTarget => ServiceRegistryScanner.ScanSingle(serviceTarget.ServiceName) is { } serviceEntry
+                ? [serviceEntry]
+                : [],
             ShellExtensionDeleteTarget => ShellExtensionScanner.Scan(),
-            _ => throw new InvalidOperationException("Unsupported startup entry type."),
+            _ => throw new InvalidOperationException(Localizer.Get("StartupErrorUnsupportedType")),
         };
         return entries.Any(entry => entry.Kind == item.Kind && entry.Name == item.Name
             && entry.Location == item.Location && entry.Command == item.Command
@@ -390,7 +404,7 @@ public static class StartupToggle
     public static StartupRunOnceResult RunOnceAndDelete(StartupItem item)
     {
         if (!item.CanRunOnceAndDelete || item.DeleteTarget is not RegistryValueDeleteTarget registryTarget)
-            return StartupRunOnceResult.Fail("This startup entry cannot be run and deleted.");
+            return StartupRunOnceResult.Fail(Localizer.Get("StartupErrorCannotRunOnce"));
 
         if (!StartupRegistryScanner.TryReadValue(registryTarget, out var liveCommand))
             return StartupRunOnceResult.Fail(Localizer.Get("StartupRunOnceMissing"));
@@ -405,7 +419,7 @@ public static class StartupToggle
             var (rawFileName, arguments) = StartupIdentity.SplitCommandLine(liveCommand);
             var fileName = Environment.ExpandEnvironmentVariables(rawFileName).Trim();
             if (fileName.Length == 0)
-                return StartupRunOnceResult.Fail("The RunOnce command line is empty.");
+                return StartupRunOnceResult.Fail(Localizer.Get("StartupErrorRunOnceEmpty"));
 
             var startInfo = new ProcessStartInfo
             {

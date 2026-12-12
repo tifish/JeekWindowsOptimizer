@@ -76,76 +76,8 @@ public static class ServiceRegistryScanner
                     if (key is null)
                         continue;
 
-                    if (key.GetValue("Type") is not int type)
-                        continue;
-
-                    var isDriver = type is KernelDriver or FileSystemDriver or Recognizer;
-                    var isService = (type & (OwnProcess | ShareProcess)) != 0
-                        || type is UserOwnProcess or UserShareProcess;
-                    if (!isDriver && !isService)
-                        continue;
-
-                    var start = key.GetValue("Start") as int? ?? StartDisabled;
-                    var registeredImagePath = key.GetValue(
-                        "ImagePath",
-                        null,
-                        RegistryValueOptions.DoNotExpandEnvironmentNames
-                    ) as string ?? "";
-
-                    // Many drivers, Windows' own among them, register no ImagePath at all; the
-                    // loader then uses System32\drivers\<service name>.sys by convention. Without
-                    // this default the entry has no file, so it can neither be shown in Explorer
-                    // nor signature-checked, and Windows drivers end up listed as unsigned.
-                    var imagePath = isDriver && string.IsNullOrWhiteSpace(registeredImagePath)
-                        ? $@"System32\drivers\{name}.sys"
-                        : registeredImagePath;
-
-                    var rawDisplayName = ResolveIndirectString(key.GetValue("DisplayName") as string);
-                    var displayName = !string.IsNullOrWhiteSpace(rawDisplayName) && rawDisplayName[0] != '@'
-                        ? rawDisplayName.Trim()
-                        : null;
-
-                    // Boot- and system-start drivers load before almost everything else. Turning one
-                    // off can leave a machine that will not boot, and no allow-list is worth that,
-                    // so they are listed for visibility but never toggled.
-                    var critical = isDriver && start is StartBoot or StartSystem;
-
-                    ServiceRuntimeSnapshot? serviceRuntime = null;
-                    if (!isDriver)
-                    {
-                        var isUserTemplate = type is UserOwnProcess or UserShareProcess;
-                        var delayed = (key.GetValue("DelayedAutostart") as int? ?? 0) != 0;
-                        var triggerStart = HasTriggerInfo(key);
-                        var runState = runStates.GetState(name, isUserTemplate);
-                        serviceRuntime = new ServiceRuntimeSnapshot(
-                            ToStartMode(start),
-                            delayed,
-                            triggerStart,
-                            runState
-                        );
-                    }
-
-                    entries.Add(
-                        new RawStartupEntry
-                        {
-                            Kind = isDriver ? StartupItemKind.Driver : StartupItemKind.Service,
-                            Name = name,
-                            // Services always use their own DisplayName (or service key name) rather than
-                            // the host binary's FileDescription, otherwise svchost/nssm services all collide.
-                            DisplayName = displayName ?? (isDriver ? null : name),
-                            Location = $@"HKLM\{ServicesPath}\{name}",
-                            Command = registeredImagePath,
-                            ImagePath = StartupIdentity.ExtractImagePath(imagePath),
-                            IsEnabled = start != StartDisabled,
-                            CanToggle = !critical,
-                            ReadOnlyReasonKey = critical ? "StartupStatusBootCritical" : null,
-                            // Remember the exact original start type so allowing an item again puts
-                            // it back to Manual or Automatic as it was, not to a guessed value.
-                            RestoreState = start.ToString(),
-                            DeleteTarget = critical ? null : new ServiceDeleteTarget(name),
-                            ServiceRuntime = serviceRuntime,
-                        }
-                    );
+                    if (ReadServiceEntry(key, name, runStates) is { } entry)
+                        entries.Add(entry);
                 }
                 catch (Exception ex)
                 {
@@ -161,6 +93,102 @@ public static class ServiceRegistryScanner
         }
 
         return entries;
+    }
+
+    internal static RawStartupEntry? ScanSingle(string serviceName)
+    {
+        if (string.IsNullOrWhiteSpace(serviceName))
+            return null;
+
+        try
+        {
+            using var key = Registry.LocalMachine.OpenSubKey($@"{ServicesPath}\{serviceName}");
+            return key is null ? null : ReadServiceEntry(key, serviceName, runStates: null);
+        }
+        catch (Exception ex)
+        {
+            Log.ZLogWarning(ex, $"Failed to read service registration {serviceName}");
+            StartupScanIssues.Report($@"HKLM\{ServicesPath}\{serviceName}", ex);
+            return null;
+        }
+    }
+
+    private static RawStartupEntry? ReadServiceEntry(
+        RegistryKey key,
+        string name,
+        ServiceRunStateSnapshot? runStates
+    )
+    {
+        if (key.GetValue("Type") is not int type)
+            return null;
+
+        var isDriver = type is KernelDriver or FileSystemDriver or Recognizer;
+        var isService = (type & (OwnProcess | ShareProcess)) != 0
+            || type is UserOwnProcess or UserShareProcess;
+        if (!isDriver && !isService)
+            return null;
+
+        var start = key.GetValue("Start") as int? ?? StartDisabled;
+        var registeredImagePath = key.GetValue(
+            "ImagePath",
+            null,
+            RegistryValueOptions.DoNotExpandEnvironmentNames
+        ) as string ?? "";
+
+        // Many drivers, Windows' own among them, register no ImagePath at all; the
+        // loader then uses System32\drivers\<service name>.sys by convention. Without
+        // this default the entry has no file, so it can neither be shown in Explorer
+        // nor signature-checked, and Windows drivers end up listed as unsigned.
+        var imagePath = isDriver && string.IsNullOrWhiteSpace(registeredImagePath)
+            ? $@"System32\drivers\{name}.sys"
+            : registeredImagePath;
+
+        var rawDisplayName = ResolveIndirectString(key.GetValue("DisplayName") as string);
+        var displayName = !string.IsNullOrWhiteSpace(rawDisplayName) && rawDisplayName[0] != '@'
+            ? rawDisplayName.Trim()
+            : null;
+
+        // Boot- and system-start drivers load before almost everything else. Turning one
+        // off can leave a machine that will not boot, and no allow-list is worth that,
+        // so they are listed for visibility but never toggled.
+        var critical = isDriver && start is StartBoot or StartSystem;
+
+        ServiceRuntimeSnapshot? serviceRuntime = null;
+        if (!isDriver)
+        {
+            var isUserTemplate = type is UserOwnProcess or UserShareProcess;
+            var delayed = (key.GetValue("DelayedAutostart") as int? ?? 0) != 0;
+            var triggerStart = HasTriggerInfo(key);
+            var runState = runStates is not null
+                ? runStates.GetState(name, isUserTemplate)
+                : ServiceRuntime.GetRunState(name, isUserTemplate);
+            serviceRuntime = new ServiceRuntimeSnapshot(
+                ToStartMode(start),
+                delayed,
+                triggerStart,
+                runState
+            );
+        }
+
+        return new RawStartupEntry
+        {
+            Kind = isDriver ? StartupItemKind.Driver : StartupItemKind.Service,
+            Name = name,
+            // Services always use their own DisplayName (or service key name) rather than
+            // the host binary's FileDescription, otherwise svchost/nssm services all collide.
+            DisplayName = displayName ?? (isDriver ? null : name),
+            Location = $@"HKLM\{ServicesPath}\{name}",
+            Command = registeredImagePath,
+            ImagePath = StartupIdentity.ExtractImagePath(imagePath),
+            IsEnabled = start != StartDisabled,
+            CanToggle = !critical,
+            ReadOnlyReasonKey = critical ? "StartupStatusBootCritical" : null,
+            // Remember the exact original start type so allowing an item again puts
+            // it back to Manual or Automatic as it was, not to a guessed value.
+            RestoreState = start.ToString(),
+            DeleteTarget = critical ? null : new ServiceDeleteTarget(name),
+            ServiceRuntime = serviceRuntime,
+        };
     }
 
     internal static bool IsUserServiceTemplate(string serviceName)
@@ -294,7 +322,7 @@ public static class ServiceRegistryScanner
 
         try
         {
-            using var service = new WindowsService(serviceName);
+            var service = new WindowsService(serviceName);
             if (service.SetStartMode((WindowsService.StartMode)start))
                 return true;
 
@@ -338,7 +366,7 @@ public static class ServiceRegistryScanner
             foreach (var instance in ServiceRuntime.FindUserServiceInstances(serviceName))
                 ServiceRuntime.Stop(instance, ServiceRuntime.DefaultTimeout);
 
-            using var service = new WindowsService(serviceName);
+            var service = new WindowsService(serviceName);
             if (!service.Delete())
             {
                 error = "The service registration could not be deleted.";

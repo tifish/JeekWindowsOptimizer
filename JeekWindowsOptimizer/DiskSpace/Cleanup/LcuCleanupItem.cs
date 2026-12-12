@@ -7,6 +7,9 @@ public sealed class LcuCleanupItem : FixedDirectoryCleanupItem
     public override string NameKey => "LcuCleanupName";
     public override string DescriptionKey => "LcuCleanupDescription";
     protected override bool DefaultChecked => false;
+    private bool _scannedNeedsReboot;
+    private bool _scannedServicingBusy;
+
     public bool NeedsReboot { get; private set; }
     public bool ServicingBusy { get; private set; }
     public override bool CanClean => !NeedsReboot && !ServicingBusy;
@@ -38,9 +41,21 @@ public sealed class LcuCleanupItem : FixedDirectoryCleanupItem
 
     protected override async Task<long> ScanCore(CancellationToken cancellationToken)
     {
-        NeedsReboot = _pending() || ChangedSinceBoot(cancellationToken);
-        ServicingBusy = _busy();
+        _scannedNeedsReboot = _pending() || ChangedSinceBoot(cancellationToken);
+        _scannedServicingBusy = _busy();
         return await base.ScanCore(cancellationToken);
+    }
+
+    protected override void OnScanCompletedOnUi()
+    {
+        NeedsReboot = _scannedNeedsReboot;
+        ServicingBusy = _scannedServicingBusy;
+        OnPropertyChanged(nameof(NeedsReboot));
+        OnPropertyChanged(nameof(ServicingBusy));
+        OnPropertyChanged(nameof(CanClean));
+        OnPropertyChanged(nameof(ReclaimableBytes));
+        OnPropertyChanged(nameof(StatusText));
+        OnPropertyChanged(nameof(HasStatusText));
     }
 
     protected override void ValidateCleanup() => ValidateCleanup(CancellationToken.None);

@@ -16,10 +16,20 @@ public class TempFilesCleanupItem : DiskSpaceCleanupItem
                 Path.Join(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Temp"),
             };
 
-            var userTemp = Path.TrimEndingDirectorySeparator(Path.GetTempPath());
-            FileSystemCleaner.ValidateCacheDirectory(userTemp);
-            if (!paths.Contains(userTemp, StringComparer.OrdinalIgnoreCase))
-                paths.Add(userTemp);
+            try
+            {
+                var userTemp = Path.TrimEndingDirectorySeparator(Path.GetTempPath());
+                if (DiskSpaceItemManager.IsOnSystemDrive(userTemp))
+                {
+                    FileSystemCleaner.ValidateCacheDirectory(userTemp);
+                    if (!paths.Contains(userTemp, StringComparer.OrdinalIgnoreCase))
+                        paths.Add(userTemp);
+                }
+            }
+            catch
+            {
+                // Ignore an invalid or unsafe %TEMP% so Windows\Temp still scans and cleans safely.
+            }
 
             return paths;
         }

@@ -25,8 +25,8 @@ public static class ScheduledTaskScanner
 
         try
         {
-            var service = WindowsScheduledTask.CreateConnectedService();
-            var rootHr = service.GetFolder("\\", out var root);
+            using var scope = WindowsScheduledTask.CreateConnectedService();
+            var rootHr = scope.Service.GetFolder("\\", out var root);
             if (rootHr < 0 || root is null)
             {
                 StartupScanIssues.Report(@"Task Scheduler \", $"GetFolder 0x{rootHr:X8}");
@@ -42,6 +42,26 @@ public static class ScheduledTaskScanner
         }
 
         return entries;
+    }
+
+    internal static RawStartupEntry? ScanSingle(string taskPath)
+    {
+        if (string.IsNullOrWhiteSpace(taskPath))
+            return null;
+
+        try
+        {
+            using var scope = WindowsScheduledTask.CreateConnectedService();
+            return WindowsScheduledTask.TryGetTask(scope.Service, taskPath, out var task) && task is not null
+                ? ReadTask(task)
+                : null;
+        }
+        catch (Exception ex)
+        {
+            Log.ZLogWarning(ex, $"Failed to read scheduled task {taskPath}");
+            StartupScanIssues.Report($"Task Scheduler {taskPath}", ex);
+            return null;
+        }
     }
 
     private static void WalkFolder(

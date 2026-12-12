@@ -16,7 +16,6 @@ if errorlevel 1 echo Warning: MCP adapter publish failed
 
 xcopy /e /i /y "bin\Data" "publish\Data" >nul
 xcopy /e /i /y "bin\Tools" "publish\Tools" >nul
-copy /y "bin\dotnet-install.ps1" "publish\" >nul
 
 del /q /s publish\*.pdb publish\*.lib 2>nul
 

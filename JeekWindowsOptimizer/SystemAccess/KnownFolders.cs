@@ -127,19 +127,19 @@ public static partial class KnownFolders
     public static string? ValidateRedirectTarget(Guid folderId, string currentPath, string targetPath)
     {
         if (string.IsNullOrWhiteSpace(targetPath) || !Path.IsPathRooted(targetPath))
-            return "Target path must be absolute.";
+            return Localizer.Get("KnownFolderTargetMustBeAbsolute");
 
         var root = Path.GetPathRoot(targetPath);
         if (string.IsNullOrEmpty(root))
-            return "Target path has no drive.";
+            return Localizer.Get("KnownFolderTargetNoDrive");
 
         try
         {
             var drive = new DriveInfo(root);
             if (!drive.IsReady)
-                return $"Drive {drive.Name} is not ready.";
+                return string.Format(Localizer.Get("KnownFolderDriveNotReady"), drive.Name);
             if (!string.Equals(drive.DriveFormat, "NTFS", StringComparison.OrdinalIgnoreCase))
-                return $"Drive {drive.Name} is {drive.DriveFormat}; known folders need NTFS.";
+                return string.Format(Localizer.Get("KnownFolderDriveNeedsNtfs"), drive.Name, drive.DriveFormat);
         }
         catch (Exception ex)
         {
@@ -150,15 +150,17 @@ public static partial class KnownFolders
         var normalizedTarget = Path.TrimEndingDirectorySeparator(fullTarget);
         var normalizedRoot = Path.GetPathRoot(fullTarget);
         if (string.Equals(normalizedTarget, normalizedRoot, StringComparison.OrdinalIgnoreCase))
-            return "A drive root cannot be a known folder.";
+            return Localizer.Get("KnownFolderCannotBeDriveRoot");
 
         if (!string.IsNullOrEmpty(currentPath))
         {
             var normalizedCurrent = Path.TrimEndingDirectorySeparator(Path.GetFullPath(currentPath));
             if (string.Equals(normalizedTarget, normalizedCurrent, StringComparison.OrdinalIgnoreCase))
-                return "The folder is already there.";
+                return Localizer.Get("KnownFolderAlreadyAtTarget");
             if (normalizedTarget.StartsWith(normalizedCurrent + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
-                return "The target is inside the folder being moved.";
+                return Localizer.Get("KnownFolderTargetInsideSource");
+            if (normalizedCurrent.StartsWith(normalizedTarget + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+                return Localizer.Get("KnownFolderSourceInsideTarget");
         }
 
         foreach (var otherId in new[] { Desktop, Documents, Downloads, Pictures, Music, Videos })
@@ -170,7 +172,7 @@ public static partial class KnownFolders
                 continue;
             var normalizedOther = Path.TrimEndingDirectorySeparator(Path.GetFullPath(otherPath));
             if (string.Equals(normalizedTarget, normalizedOther, StringComparison.OrdinalIgnoreCase))
-                return $"The target is already used by another user folder ({otherPath}).";
+                return string.Format(Localizer.Get("KnownFolderTargetUsedByOther"), otherPath);
         }
 
         return null;

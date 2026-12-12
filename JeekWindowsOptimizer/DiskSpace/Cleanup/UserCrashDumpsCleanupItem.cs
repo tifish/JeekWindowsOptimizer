@@ -26,6 +26,6 @@ public sealed class UserCrashDumpsCleanupItem : DiskSpaceCleanupItem
         if (!CanAccessDirectory)
             return Task.FromResult(true);
         FileSystemCleaner.DeleteFiles(_directory, "*.dmp", cancellationToken);
-        return Task.FromResult(FileSystemCleaner.GetFilesSize(_directory, "*.dmp", cancellationToken) == 0);
+        return Task.FromResult(!Directory.Exists(_directory) || !Directory.EnumerateFiles(_directory, "*.dmp").Any());
     }
 }

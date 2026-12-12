@@ -49,7 +49,7 @@ public class ServiceItem : OptimizationItem
                 if (_isPrefix)
                     return WindowsService.FindNamesByPrefix(_servicePattern).Count > 0;
 
-                using var service = new WindowsService(_servicePattern);
+                var service = new WindowsService(_servicePattern);
                 return service.Exists();
             }
         );
@@ -69,7 +69,7 @@ public class ServiceItem : OptimizationItem
                 var allDisabled = true;
                 foreach (var name in names)
                 {
-                    using var service = new WindowsService(name);
+                    var service = new WindowsService(name);
                     if (!service.Exists())
                         continue;
 
@@ -106,7 +106,7 @@ public class ServiceItem : OptimizationItem
                 var ok = true;
                 foreach (var name in names)
                 {
-                    using var service = new WindowsService(name);
+                    var service = new WindowsService(name);
                     if (!service.Exists())
                         continue;
 

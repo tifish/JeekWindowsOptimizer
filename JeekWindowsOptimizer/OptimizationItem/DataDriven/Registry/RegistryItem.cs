@@ -24,7 +24,12 @@ public class RegistryItem(string groupNameKey, string nameKey, string descriptio
                 foreach (var registryValue in RegistryValues)
                     registryValue.IsOptimized = value;
 
-                return RegistryValues.All(registryValue => registryValue.IsOptimized) == value;
+                if (value)
+                    return RegistryValues.All(registryValue => registryValue.IsOptimized);
+
+                var revertible = RegistryValues.Where(registryValue => registryValue.CanRevert).ToList();
+                return revertible.Count > 0
+                    && revertible.All(registryValue => !registryValue.IsOptimized);
             }
         );
     }

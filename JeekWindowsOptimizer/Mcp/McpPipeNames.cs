@@ -28,8 +28,6 @@ public static class McpPipeNames
 
     public static string Resolve(string? instanceId) => Compose(PipeBase, instanceId);
 
-    public static string Resolve(string surface, string? instanceId) => Resolve(instanceId);
-
     private static string Compose(string baseName, string? instanceId) =>
         string.IsNullOrWhiteSpace(instanceId) || instanceId.Equals("release", StringComparison.OrdinalIgnoreCase)
             ? baseName

@@ -186,13 +186,13 @@ PreventWindowsFromTrackingFilesIOpenDescription	Stops Windows from recording ope
 PreventWindowsFromTrackingMySystemSettingsName	Disable suggested content in Settings	禁用“设置”应用中的推荐内容
 PreventWindowsFromTrackingMySystemSettingsDescription	Turns off promotional cards and feature suggestions inside the Windows Settings app, keeping Settings cleaner without removing any actual settings.\nEffective immediately.	关闭 Windows“设置”页面中穿插的推广卡片与功能建议，界面更干净，不会缺少任何系统设置项。\n立即生效。
 DisableWindowsSpotlightName	Disable Windows Spotlight	禁用 Windows 聚焦
-DisableWindowsSpotlightDescription	Stops Windows from downloading daily Bing wallpapers, lock-screen tips, and promotional links in the background, saving network/disk activity and removing desktop "Learn about this picture" icons. You can use any local wallpaper instead.\nEffective after group policy refresh.	停止后台自动下载每日聚焦壁纸、锁屏推广链接及桌面“了解此图片”图标，减少联网和界面杂项，可自由使用本地壁纸。\n刷新组策略后生效。
+DisableWindowsSpotlightDescription	Stops Windows from downloading daily Bing wallpapers, lock-screen tips, and promotional links in the background, saving network/disk activity and removing desktop "Learn about this picture" icons. You can use any local wallpaper instead.\nEffective immediately.	停止后台自动下载每日聚焦壁纸、锁屏推广链接及桌面“了解此图片”图标，减少联网和界面杂项，可自由使用本地壁纸。\n立即生效。
 DisableMicrosoftConsumerFeaturesName	Disable Microsoft consumer promotions	禁用微软消费级推广功能
-DisableMicrosoftConsumerFeaturesDescription	Blocks Windows from auto-installing promotional Store apps (like casual games or partner apps) and pushing Microsoft 365/account nagging tiles after updates. Keeps the system clean with zero impact on apps you install yourself.\nEffective after group policy refresh.	阻止系统更新后自动塞入推广游戏、合作应用及账号/会员推广磁贴，让系统保持纯净，不影响你自己从商店安装应用。\n刷新组策略后生效。
+DisableMicrosoftConsumerFeaturesDescription	Blocks Windows from auto-installing promotional Store apps (like casual games or partner apps) and pushing Microsoft 365/account nagging tiles after updates. Keeps the system clean with zero impact on apps you install yourself.\nEffective immediately.	阻止系统更新后自动塞入推广游戏、合作应用及账号/会员推广磁贴，让系统保持纯净，不影响你自己从商店安装应用。\n立即生效。
 DisableSuggestedAppInstallationName	Disable silent suggested app installs	禁用推荐应用静默安装
 DisableSuggestedAppInstallationDescription	Prevents Windows from quietly downloading and installing "suggested" third-party apps in the background for your user account, saving disk space and bandwidth with zero downside.\nEffective immediately.	阻止 Windows 在后台为当前账户静默下载并安装推荐的第三方应用，节省空间与流量，完全无副作用。\n立即生效。
 DisableStartAndSettingsSuggestionsName	Disable Start, Settings, and welcome suggestions	禁用开始菜单、设置与欢迎体验推广建议
-DisableStartAndSettingsSuggestionsDescription	Turns off promotional tips, third-party suggestions, and post-update welcome nags across Start and Settings. Eliminates popups and clutter without removing any system feature.\nEffective after group policy refresh.	关闭开始菜单、设置及更新后的各类提示、第三方推荐和欢迎引导弹窗，显著减少打扰且不影响任何正常功能。\n刷新组策略后生效。
+DisableStartAndSettingsSuggestionsDescription	Turns off promotional tips, third-party suggestions, and post-update welcome nags across Start and Settings. Eliminates popups and clutter without removing any system feature.\nEffective immediately.	关闭开始菜单、设置及更新后的各类提示、第三方推荐和欢迎引导弹窗，显著减少打扰且不影响任何正常功能。\n立即生效。
 UseClassicalContextMenuName	Use classic Windows 10 right-click menu	恢复 Win10 经典完整右键菜单
 UseClassicalContextMenuDescription	Replaces Windows 11's collapsed right-click menu so all actions (7-Zip, Git, Notepad++, copy/paste) appear immediately without clicking "Show more options" every time. Slightly taller menu, far faster daily workflow.\nTakes effect after restarting Explorer.	跳过 Windows 11 的二级折叠右键菜单，一次右键直接显示压缩、Git、编辑器等全部选项，免去每次再点“显示更多选项”，日常效率高得多。\n重启资源管理器生效。
 DisableVisualEffectDescription	Turns off this decorative UI animation or effect so the desktop responds more crisply with lower GPU/DWM compositing overhead. Purely visual, with zero functional downside.\nSome changes require signing out and back in.	关闭这项装饰性界面动画或特效，让桌面操作更干脆利落并降低 GPU/桌面合成开销。纯视觉精简，无任何功能损失。\n部分需要重新登录生效。
@@ -240,11 +240,11 @@ SetIdleTimeDescription	Keeps the PC awake for downloads, remote desktop, builds,
 DisableSystemSoundsName	Disable Windows system sounds	关闭 Windows 系统提示音
 DisableSystemSoundsDescription	Silences Windows notification chimes, error dings, and popups so your audio stays distraction-free. Does not mute music, games, videos, or app audio.\nEffective immediately.	静音系统各类弹窗叮咚声与错误提示音，避免打断听歌、开会或工作；不影响音乐、视频、游戏等任何应用声音。\n立即生效。
 DisableEdgeFromRunningInBackgroundName	Prevent Edge from running in the background	禁止 Edge 浏览器在后台驻留
-DisableEdgeFromRunningInBackgroundDescription	Turns off Edge prelaunch, Startup Boost, and background extensions so closing Edge actually frees its RAM and CPU. Launching Edge only takes a fraction of a second longer.\nEffective after group policy refresh.	关闭 Edge 预启动、启动增强和后台模式，关掉浏览器后真正释放内存和 CPU；再次打开仅慢零点几秒，完全可接受。\n刷新组策略后生效。
+DisableEdgeFromRunningInBackgroundDescription	Turns off Edge prelaunch, Startup Boost, and background extensions so closing Edge actually frees its RAM and CPU. Launching Edge only takes a fraction of a second longer.\nEffective immediately.	关闭 Edge 预启动、启动增强和后台模式，关掉浏览器后真正释放内存和 CPU；再次打开仅慢零点几秒，完全可接受。\n立即生效。
 TurnOnGameModeName	Enable Windows Game Mode	开启 Windows 游戏模式
 TurnOnGameModeDescription	Tells Windows to pause update restarts and suppress background notifications while gaming for steadier frame pacing. Zero impact when you are not playing games.\nEffective immediately.	游戏时自动抑制系统更新重启与后台通知干扰，让帧率表现更稳定；平时不玩游戏时零开销、无任何副作用。\n立即生效。
 DisableGameDvrCaptureName	Disable Game DVR background recording	禁用 Game DVR 后台录屏
-DisableGameDvrCaptureDescription	Turns off Xbox Game Bar's background video capture to eliminate hidden GPU encoder, RAM, and disk I/O overhead during games and 3D apps. Keeps Game Mode enabled; only needed if you rely on built-in Xbox clip recording.\nEffective after group policy refresh.	关闭 Xbox Game Bar 的游戏录制与后台片段捕获，避免默默占用 GPU 编码器、内存和磁盘读写。不影响游戏模式，不使用内置录屏可放心关闭。\n刷新组策略后生效。
+DisableGameDvrCaptureDescription	Turns off Xbox Game Bar's background video capture to eliminate hidden GPU encoder, RAM, and disk I/O overhead during games and 3D apps. Keeps Game Mode enabled; only needed if you rely on built-in Xbox clip recording.\nEffective immediately.	关闭 Xbox Game Bar 的游戏录制与后台片段捕获，避免默默占用 GPU 编码器、内存和磁盘读写。不影响游戏模式，不使用内置录屏可放心关闭。\n立即生效。
 ShowThumbnailsName	Show image thumbnails in File Explorer	在文件资源管理器中显示图片缩略图
 ShowThumbnailsDescription	Displays image and media previews directly on file icons so browsing photos and assets is much faster, with negligible overhead on modern SSDs.\nEffective immediately.	浏览文件夹时直接预览图片与媒体缩略图，找图选图效率高得多；在现代 SSD 上缓存开销极低。\n立即生效。
 KingsoftAntivirusName	Uninstall Kingsoft Antivirus	卸载金山毒霸
@@ -400,13 +400,13 @@ DisableRecallDescription	Stops Recall from continuously taking and indexing scre
 DisableClickToDoName	Disable Click to Do	禁用点击即用（Click to Do）
 DisableClickToDoDescription	Turns off on-screen AI content analysis overlays when clicking or selecting items, reducing background AI overhead and visual distractions with no loss of normal Windows features.\nEffective immediately.	关闭点击或框选屏幕时的 AI 内容分析覆盖层，减少后台 AI 占用与界面打扰，不影响正常系统操作。\n立即生效。
 DisableEdgeAIFeaturesName	Disable Edge AI features	禁用 Edge 浏览器 AI 功能
-DisableEdgeAIFeaturesDescription	Turns off Copilot sidebar, inline compose, AI history search, and local model prompts in Edge, cutting memory usage and sidebar clutter while keeping normal browsing untouched.\nEffective after group policy refresh.	关闭 Edge 中的 Copilot 侧边栏、写作提示、AI 历史搜索与本地模型推广，显著降低内存占用并清爽界面，正常浏览网页完全不受影响。\n刷新组策略后生效。
+DisableEdgeAIFeaturesDescription	Turns off Copilot sidebar, inline compose, AI history search, and local model prompts in Edge, cutting memory usage and sidebar clutter while keeping normal browsing untouched.\nEffective immediately.	关闭 Edge 中的 Copilot 侧边栏、写作提示、AI 历史搜索与本地模型推广，显著降低内存占用并清爽界面，正常浏览网页完全不受影响。\n立即生效。
 DisablePaintAIFeaturesName	Disable AI features in Paint	禁用“画图”中的 AI 功能
 DisablePaintAIFeaturesDescription	Hides Cocreator, generative fill, and AI image tools in Microsoft Paint so the classic lightweight editor opens faster and stays uncluttered. Normal drawing, cropping, and resizing remain intact.\nEffective immediately.	关闭微软画图中的生成式填充、共同创作等 AI 工具，保持画图轻快简洁；裁剪、标注、缩放等常用功能完全不受影响。\n立即生效。
 DisableNotepadAIFeaturesName	Disable AI features in Notepad	禁用“记事本”中的 AI 功能
 DisableNotepadAIFeaturesDescription	Turns off AI rewrite and summarize menus in Windows Notepad, keeping it fast, distraction-free, and private without losing any standard text editing features.\nEffective immediately.	关闭记事本中的 AI 改写与总结菜单，保持纯文本编辑轻快无打扰，不损失任何基础编辑功能。\n立即生效。
 DisableEdgeAdsAndSuggestionsName	Disable Edge ads, news feed, and shopping prompts	禁用 Edge 广告、资讯流与购物提示
-DisableEdgeAdsAndSuggestionsDescription	Turns off the MSN new-tab news feed, shopping assistant, first-run nags, and personalized ad reporting in Edge, making new tabs instant and clean with zero loss of browsing features.\nEffective after group policy refresh.	关闭 Edge 新标签页资讯流、购物助手、推广推荐与首次引导，新标签页秒开更清爽，不影响任何正常浏览功能。\n刷新组策略后生效。
+DisableEdgeAdsAndSuggestionsDescription	Turns off the MSN new-tab news feed, shopping assistant, first-run nags, and personalized ad reporting in Edge, making new tabs instant and clean with zero loss of browsing features.\nEffective immediately.	关闭 Edge 新标签页资讯流、购物助手、推广推荐与首次引导，新标签页秒开更清爽，不影响任何正常浏览功能。\n立即生效。
 EnableTaskbarEndTaskName	Add "End Task" to taskbar right-click menu	任务栏右键菜单增加“结束任务”
 EnableTaskbarEndTaskDescription	Lets you force-close frozen apps directly from their taskbar icon without opening Task Manager, saving time when a program hangs. Zero background overhead.\nEffective immediately.	应用卡死时直接在任务栏图标上右键即可强制结束，免去打开任务管理器寻找进程，且零后台开销。\n立即生效。
 EnableLastActiveClickName	Switch to last active window on taskbar click	点击任务栏图标直接切回上次活动窗口
@@ -416,13 +416,13 @@ HideChatTaskbarButtonDescription	Removes the Chat / Meet Now button from the tas
 DisableLockScreenTipsName	Disable lock screen tips and ads	禁用锁屏提示与推广文案
 DisableLockScreenTipsDescription	Removes promotional tips, fun facts, and clickable links from the lock screen, keeping it clean with zero functional downside.\nEffective immediately.	移除锁屏界面上的推广提示、趣闻与跳转链接，让锁屏保持干净整洁，无任何副作用。\n立即生效。
 DisableSettings365AdsName	Disable Microsoft 365 ads in Settings	禁用设置中的 Microsoft 365 推广广告
-DisableSettings365AdsDescription	Hides Microsoft 365, OneDrive storage, and account subscription banners inside Settings, making Settings cleaner without affecting your Microsoft account or Office apps.\nEffective after group policy refresh.	隐藏“设置”中的 Microsoft 365、OneDrive 扩容与订阅横幅，界面更干净，不影响 Microsoft 帐户或 Office 正常使用。\n刷新组策略后生效。
+DisableSettings365AdsDescription	Hides Microsoft 365, OneDrive storage, and account subscription banners inside Settings, making Settings cleaner without affecting your Microsoft account or Office apps.\nEffective immediately.	隐藏“设置”中的 Microsoft 365、OneDrive 扩容与订阅横幅，界面更干净，不影响 Microsoft 帐户或 Office 正常使用。\n立即生效。
 HideSettingsHomePageName	Skip Settings Home page	跳过“设置”主页（直接进入系统页）
 HideSettingsHomePageDescription	Hides the promo-heavy Settings Home page so opening Settings lands straight on System, saving a click every time. Every real setting remains accessible in the left sidebar.\nEffective immediately.	隐藏以推广卡片为主的“设置主页”，打开设置直接进入“系统”页，少点一次更高效；所有设置项仍在左侧栏完整保留。\n立即生效。
 DisableLocationServicesName	Disable Windows location services	禁用 Windows 位置服务
-DisableLocationServicesDescription	Turns off system-wide location tracking so Windows and apps cannot read your location in the background, improving privacy and saving minor background work. Only needed if you rely on automatic desktop weather/maps positioning.\nEffective after group policy refresh.	全局关闭系统位置定位，阻止后台获取地理位置以保护隐私。仅在依赖桌面天气或地图自动定位时需要，台式机基本用不到。\n刷新组策略后生效。
+DisableLocationServicesDescription	Turns off system-wide location tracking so Windows and apps cannot read your location in the background, improving privacy and saving minor background work. Only needed if you rely on automatic desktop weather/maps positioning.\nEffective immediately.	全局关闭系统位置定位，阻止后台获取地理位置以保护隐私。仅在依赖桌面天气或地图自动定位时需要，台式机基本用不到。\n立即生效。
 DisableFindMyDeviceName	Disable Find My Device	禁用“查找我的设备”
-DisableFindMyDeviceDescription	Stops Windows from periodically uploading this PC's location to Microsoft for device tracking, improving privacy with zero impact on desktop PCs that never leave home/office.\nEffective after group policy refresh.	停止定期向微软上报本机位置用于设备找回，提升隐私。对不会随身携带的台式机几乎完全没有必要开启。\n刷新组策略后生效。
+DisableFindMyDeviceDescription	Stops Windows from periodically uploading this PC's location to Microsoft for device tracking, improving privacy with zero impact on desktop PCs that never leave home/office.\nEffective immediately.	停止定期向微软上报本机位置用于设备找回，提升隐私。对不会随身携带的台式机几乎完全没有必要开启。\n立即生效。
 DisableSearchHistoryName	Disable Windows search history	禁用 Windows 搜索历史记录
 DisableSearchHistoryDescription	Stops Windows Search from storing past search queries on this device, improving privacy on shared PCs with no impact on search speed or results.\nEffective immediately.	禁止 Windows 搜索保存本机历史搜索词，保护隐私且不影响搜索速度与结果。\n立即生效。
 DisableSearchHistoryUcpdMessage	Automatic apply failed (Windows UCPD is blocking registry writes to SearchSettings).\n\nSettings → Privacy & security → Search permissions has been opened.\nTurn off "Search history on this device", then toggle this item again or restart the app.	自动应用失败（Windows UCPD 阻止写入 SearchSettings）。\n\n已打开「设置 → 隐私和安全性 → 搜索权限」。\n请关闭「此设备上的搜索历史记录」，然后重新切换本项或重启本程序。
@@ -449,11 +449,11 @@ DisableGameBarIntegrationDescription	Prevents controller guide buttons and syste
 DisableUpdateAsSoonAsAvailableName	Do not install early preview updates automatically	关闭“尽快获取最新更新”
 DisableUpdateAsSoonAsAvailableDescription	Opts out of early-wave "seeker" feature updates so your PC receives tested regular updates instead of acting as an early guinea pig. Regular monthly security updates continue normally.\nEffective immediately.	关闭抢先推送尝鲜更新，避免当微软首批测试小白鼠引发兼容问题；正常的月度稳定版安全补丁仍照常接收。\n立即生效。
 PreventDeviceCompanionAppAutoInstallName	Prevent auto-installing vendor companion apps	禁止自动安装硬件厂商配套应用
-PreventDeviceCompanionAppAutoInstallDescription	Stops Windows from automatically downloading bloated vendor companion apps (like printer/mouse promo suites) whenever you plug in hardware. Standard hardware drivers from Windows Update still install normally.\nEffective after group policy refresh.	插入外设时不再自动从网络下载臃肿的厂商配套推广软件，保持系统干净；Windows Update 提供的正常硬件驱动仍可照常安装。\n刷新组策略后生效。
+PreventDeviceCompanionAppAutoInstallDescription	Stops Windows from automatically downloading bloated vendor companion apps (like printer/mouse promo suites) whenever you plug in hardware. Standard hardware drivers from Windows Update still install normally.\nEffective immediately.	插入外设时不再自动从网络下载臃肿的厂商配套推广软件，保持系统干净；Windows Update 提供的正常硬件驱动仍可照常安装。\n立即生效。
 DisablePhoneLinkInStartName	Hide Phone Link panel in Start menu	隐藏开始菜单中的“手机连接”侧栏
 DisablePhoneLinkInStartDescription	Removes the mobile companion side panel from the Start menu so it stays compact and uncluttered. Does not uninstall Phone Link if you still open it manually.\nEffective immediately.	隐藏开始菜单旁附带的手机连接面板，让开始菜单更紧凑清爽；不会卸载手机连接应用本身。\n立即生效。
 DisableCortanaInSearchName	Disable Cortana in Windows Search	禁用 Windows 搜索中的 Cortana 集成
-DisableCortanaInSearchDescription	Turns off legacy Cortana hooks and consent policies inside Windows Search, keeping search cleaner with zero impact on local search.\nEffective after group policy refresh.	通过策略关闭 Windows 搜索中残留的 Cortana 集成与授权项，减少冗余逻辑，对本地搜索零影响。\n刷新组策略后生效。
+DisableCortanaInSearchDescription	Turns off legacy Cortana hooks and consent policies inside Windows Search, keeping search cleaner with zero impact on local search.\nEffective immediately.	通过策略关闭 Windows 搜索中残留的 Cortana 集成与授权项，减少冗余逻辑，对本地搜索零影响。\n立即生效。
 DisableWSAIFabricServiceName	Disable Windows AI Fabric service	禁用 Windows AI 基础服务（WSAIFabricSvc）
 DisableWSAIFabricServiceDescription	Stops the background service powering built-in Windows AI features (like Recall and Click to Do), freeing background resources. Safe to disable if you don't use built-in Windows AI tools.\nEffective immediately.	停用支撑系统内置 AI 功能（如 Recall、点击即用）的后台服务，减少常驻占用；不使用系统自带 AI 功能完全零影响。\n立即生效。
 UninstallCopilotName	Uninstall Microsoft Copilot	卸载 Microsoft Copilot
@@ -513,7 +513,7 @@ DisableWerQueueReportingTaskDescription	Disables the scheduled task that uploads
 DisableNearbySharingName	Disable Nearby Sharing	禁用附近共享
 DisableNearbySharingDescription	Turns off Bluetooth/Wi-Fi Nearby Sharing discovery so this PC stops broadcasting to nearby devices, saving background radio work and improving privacy. Easy to re-enable if you ever transfer files this way.\nEffective immediately.	关闭基于蓝牙/Wi-Fi 的附近共享发现，避免电脑持续对外广播并保护隐私，需要传文件时随时可重新开启。\n立即生效。
 DisableCloudClipboardSyncName	Disable cloud clipboard sync	禁用剪贴板云同步
-DisableCloudClipboardSyncDescription	Stops copied text and passwords from uploading to Microsoft's cloud for cross-device sync, improving privacy and security. Local Win+V clipboard history keeps working normally.\nEffective after group policy refresh.	禁止把复制的文本和密码上传至微软云端跨设备同步，更安全护隐私；本机 Win+V 剪贴板历史功能完全不受影响。\n刷新组策略后生效。
+DisableCloudClipboardSyncDescription	Stops copied text and passwords from uploading to Microsoft's cloud for cross-device sync, improving privacy and security. Local Win+V clipboard history keeps working normally.\nEffective immediately.	禁止把复制的文本和密码上传至微软云端跨设备同步，更安全护隐私；本机 Win+V 剪贴板历史功能完全不受影响。\n立即生效。
 DisableSharedExperiencesName	Disable cross-device shared experiences	禁用跨设备共享体验
 DisableSharedExperiencesDescription	Turns off background "continue apps on other devices" sync, reducing background Connected Devices activity with zero impact if you work primarily on this PC.\nEffective immediately.	关闭“在其他设备上继续使用应用”的后台同步机制，减少后台资源占用；主要在单机工作时完全零影响。\n立即生效。
 DisableWindowsTipsAndSuggestionsName	Disable Windows tips and suggestions	禁用 Windows 使用技巧与推广建议
@@ -637,6 +637,15 @@ UserFolderSetPathFailed	Cannot point the folder at "{0}": {1}	无法把文件夹
 UserFolderMoveFailedDetails	{0}\nFrom: {1}\nTo: {2}\nFolder is now at: {3}\nDetailed log: {4}	{0}\n源：{1}\n目标：{2}\n文件夹当前位置：{3}\n详细日志：{4}
 ErrorCodeLine	Error code {0}: {1}	错误码 {0}：{1}
 UserFolderMoveCancelled	Move cancelled; the folder stays where it was.	迁移已取消，文件夹仍在原位置。
+KnownFolderTargetMustBeAbsolute	Target path must be an absolute path.	目标路径必须是绝对路径。
+KnownFolderTargetNoDrive	Target path has no drive letter.	目标路径缺少盘符。
+KnownFolderDriveNotReady	Drive {0} is not ready.	磁盘 {0} 未就绪。
+KnownFolderDriveNeedsNtfs	Drive {0} uses {1}; Windows user folders require an NTFS drive.	磁盘 {0} 的文件系统为 {1}，Windows 用户文件夹需要 NTFS 磁盘。
+KnownFolderCannotBeDriveRoot	Cannot move a user folder to the root of a drive.	不能将用户文件夹直接迁移到磁盘根目录。
+KnownFolderAlreadyAtTarget	The folder is already at that location.	文件夹已位于目标位置。
+KnownFolderTargetInsideSource	Target cannot be inside the current folder.	目标路径不能位于当前文件夹内部。
+KnownFolderSourceInsideTarget	Current folder cannot be inside the target folder.	当前文件夹不能位于目标文件夹内部。
+KnownFolderTargetUsedByOther	Target "{0}" is already used by another user folder.	目标“{0}”已被其他用户文件夹占用。
 MoveCheckedDiskSpaceItems	Move checked	迁移选中项
 DiskSpaceMoveSummary	checked to move: {0}	已选迁移 {0}
 DiskSpaceRestoreDefault	Restore default	恢复默认位置
@@ -945,7 +954,20 @@ StartupScanIssuesMore	…and {0} more, see the log	…另有 {0} 处，见日志
 StartupDiagnostics	Decisions: {0} ({1} entries, last saved {2}) · Running as {3} · Version {4}	决策文件：{0}（{1} 条，最后保存 {2}）· 运行身份：{3} · 版本 {4}
 ErrorContextLine	Version {0} · Account {1} · Computer {2} · Log {3}	版本 {0} · 账户 {1} · 计算机 {2} · 日志 {3}
 ErrorContextElevated	 (administrator)	（管理员）
-StartupForgetAllConfirm	Clear all {0} remembered startup decisions across this PC and every synced PC? Nothing on Windows changes, and every item will ask for your decision again.	确定清空全部 {0} 条已记住的启动项决定（包括所有同步电脑）吗？不会修改系统现有设置，但所有项目都会重新变为“待决定”。
+StartupErrorReadOnly	This entry is read-only.	此启动项为只读，无法切换。
+StartupErrorUnsupportedType	Unsupported startup entry type.	不支持的启动项类型。
+StartupErrorCannotDelete	This startup entry cannot be deleted.	此启动项不允许删除。
+StartupErrorCannotRunOnce	This startup entry cannot be run and deleted.	此启动项不支持立即运行并删除。
+StartupErrorRunOnceEmpty	The RunOnce command line is empty.	一次性启动项的命令行为空。
+StartupErrorTaskNotFound	The scheduled task no longer exists: {0}	计划任务已不存在：{0}
+StartupErrorTaskAccessDenied	Access to the scheduled task was denied: {0}	无权访问计划任务：{0}
+StartupErrorTaskChangeFailed	The scheduled task could not be changed ({0}): {1}	无法修改计划任务（{0}）：{1}
+StartupErrorTaskDeleteFailed	The scheduled task could not be deleted ({0}): {1}	无法删除计划任务（{0}）：{1}
+StartupShellExtensionNoClsids	No shell extension CLSIDs to change.	没有可修改的外壳扩展 CLSID。
+StartupShellExtensionBlockedNotWritable	The blocked shell extension list is not writable.	无法写入外壳扩展拦截列表。
+StartupShellExtensionNoRegistrations	No shell extension registrations to delete.	没有可删除的外壳扩展注册项。
+StartupBrowserAddOnNoClsids	No browser add-on CLSIDs to change.	没有可修改的浏览器加载项 CLSID。
+StartupBrowserAddOnKeyNotWritable	The add-on settings key is not writable.	无法写入浏览器加载项设置键。
 StartupKindRunOnce	Run-once entries	一次性启动项
 StartupKindInternetExplorerExtension	Browser add-ons	浏览器加载项
 StartupStatusNoSwitch	No Windows toggle (view only)	Windows 未提供开关（仅供查看）

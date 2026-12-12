@@ -153,6 +153,7 @@ public abstract partial class DiskSpaceCleanupItem : DiskSpaceItem
     {
         _hasScannedResult = false;
         SizeBytes = await Task.Run(() => ScanCore(cancellationToken), cancellationToken);
+        OnScanCompletedOnUi();
         _hasScannedResult = true;
         SetAvailable(IsDiscoveredAfterScan);
 
@@ -425,6 +426,9 @@ public abstract partial class DiskSpaceCleanupItem : DiskSpaceItem
         base.NotifyLanguageChanged();
         OnPropertyChanged(nameof(CleanButtonText));
     }
+
+    /// <summary>Called on the UI thread immediately after <see cref="ScanCore" /> succeeds.</summary>
+    protected virtual void OnScanCompletedOnUi() { }
 
     /// <summary>Runs on a thread-pool thread. Returns reclaimable bytes.</summary>
     protected abstract Task<long> ScanCore(CancellationToken cancellationToken);

@@ -13,10 +13,8 @@ namespace JeekWindowsOptimizer.Mcp;
 public sealed record McpRegisteredInstance(
     string InstanceId,
     string AppPath,
-    string ProductPipeName,
-    string DebugPipeName,
-    bool IsDebugBuild,
-    string WorkspaceRoot);
+    string PipeName,
+    bool IsDebugBuild);
 
 /// <summary>
 /// Fixed adapter location and per-instance registry shared by the GUI and the stdio adapter.
@@ -113,10 +111,11 @@ public static class McpAdapterRegistry
             ?? throw new InvalidOperationException("Could not open the MCP instance registry key.");
 
         key.SetValue("AppPath", Path.GetFullPath(instance.AppPath), RegistryValueKind.String);
-        key.SetValue("ProductPipeName", instance.ProductPipeName, RegistryValueKind.String);
-        key.SetValue("DebugPipeName", instance.DebugPipeName, RegistryValueKind.String);
+        key.SetValue("PipeName", instance.PipeName, RegistryValueKind.String);
+        // Keep legacy split value names populated for any older adapter copy still in use.
+        key.SetValue("ProductPipeName", instance.PipeName, RegistryValueKind.String);
+        key.SetValue("DebugPipeName", instance.PipeName, RegistryValueKind.String);
         key.SetValue("Build", instance.IsDebugBuild ? "Debug" : "Release", RegistryValueKind.String);
-        key.SetValue("WorkspaceRoot", Path.GetFullPath(instance.WorkspaceRoot), RegistryValueKind.String);
         key.SetValue("UpdatedUtc", DateTime.UtcNow.ToString("O"), RegistryValueKind.String);
     }
 
@@ -136,13 +135,14 @@ public static class McpAdapterRegistry
                 return false;
 
             var appPath = key.GetValue("AppPath") as string ?? "";
-            var productPipe = key.GetValue("ProductPipeName") as string ?? "";
-            var debugPipe = key.GetValue("DebugPipeName") as string ?? "";
+            var pipeName = key.GetValue("PipeName") as string
+                ?? key.GetValue("ProductPipeName") as string
+                ?? key.GetValue("DebugPipeName") as string
+                ?? "";
             var build = key.GetValue("Build") as string ?? "";
-            var workspace = key.GetValue("WorkspaceRoot") as string ?? "";
             if (!Path.IsPathFullyQualified(appPath)
                 || !File.Exists(appPath)
-                || productPipe.Length == 0)
+                || pipeName.Length == 0)
             {
                 return false;
             }
@@ -160,12 +160,8 @@ public static class McpAdapterRegistry
             instance = new McpRegisteredInstance(
                 instanceId,
                 Path.GetFullPath(appPath),
-                productPipe,
-                debugPipe,
-                isDebug,
-                workspace.Length == 0
-                    ? Path.GetDirectoryName(appPath)!
-                    : Path.GetFullPath(workspace));
+                pipeName,
+                isDebug);
             return true;
         }
         catch (Exception ex) when (

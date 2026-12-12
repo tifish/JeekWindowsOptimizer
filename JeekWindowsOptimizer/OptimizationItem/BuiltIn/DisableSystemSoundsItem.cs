@@ -2,7 +2,7 @@
 
 namespace JeekWindowsOptimizer;
 
-public class DisableSystemSounds : OptimizationItem
+public class DisableSystemSoundsItem : OptimizationItem
 {
     public override string GroupNameKey => "System";
     public override string NameKey => "DisableSystemSoundsName";
@@ -14,7 +14,7 @@ public class DisableSystemSounds : OptimizationItem
     );
     private const string SystemSoundsRootKey = @"HKEY_CURRENT_USER\AppEvents\Schemes\Apps";
 
-    public DisableSystemSounds()
+    public DisableSystemSoundsItem()
     {
         Category = OptimizationItemCategory.Personal;
     }

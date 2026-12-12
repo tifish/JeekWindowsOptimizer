@@ -699,7 +699,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 AddOptimizationItem(new DisableEthernetPowerSavingItem());
             AddOptimizationItem(new SetIdleTimeItem());
             AddOptimizationItem(PowerPlanSettingItem.CreateDisableDiskIdleItem());
-            AddOptimizationItem(new DisableSystemSounds());
+            AddOptimizationItem(new DisableSystemSoundsItem());
             AddOptimizationItem(new DisableHibernationItem());
             AddOptimizationItem(new DisableNtfsLastAccessUpdateItem());
             AddOptimizationItem(new DisableVbsItem());
@@ -713,7 +713,9 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
             foreach (var item in MicrosoftStoreItemManager.Items)
                 AddOptimizationItem(item);
-            AddOptimizationItem(new WindowsTerminalUseNewWindow());
+            foreach (var item in TortoiseCacheTypeItem.CreateItems())
+                AddOptimizationItem(item);
+            AddOptimizationItem(new WindowsTerminalUseNewWindowItem());
 
             RestoreUncheckedOptimizationItems();
 
@@ -1529,7 +1531,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
                     break;
 
                 case UpdateCheckOutcome.UpToDate when manual:
-                    await ShowUpdateDialogAsync(
+                    await ShowMessageDialogAsync(
                         Localizer.Get("UpdateNoneTitle"),
                         Localizer.Get("UpdateNoneMessage"),
                         ButtonEnum.Ok,
@@ -1538,7 +1540,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
                     break;
 
                 case UpdateCheckOutcome.Failed when manual:
-                    await ShowUpdateDialogAsync(
+                    await ShowMessageDialogAsync(
                         Localizer.Get("UpdateFailedTitle"),
                         string.Format(
                             Localizer.Get("UpdateFailedMessage"),
@@ -1557,7 +1559,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             Log.LogError(ex, "AutoUpdate check threw");
             if (manual)
             {
-                await ShowUpdateDialogAsync(
+                await ShowMessageDialogAsync(
                     Localizer.Get("UpdateFailedTitle"),
                     string.Format(Localizer.Get("UpdateFailedMessage"), ex.Message),
                     ButtonEnum.Ok,
@@ -1588,7 +1590,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
         if (!staged)
         {
-            await ShowUpdateDialogAsync(
+            await ShowMessageDialogAsync(
                 Localizer.Get("UpdateFailedTitle"),
                 string.Format(
                     Localizer.Get("UpdateDownloadFailedMessage"),
@@ -1604,7 +1606,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
         var remoteVersion =
             AutoUpdate.RemoteCommitCount > 0 ? AutoUpdate.RemoteCommitCount.ToString() : "?";
-        var result = await ShowUpdateDialogAsync(
+        var result = await ShowMessageDialogAsync(
             Localizer.Get("UpdateAvailableTitle"),
             string.Format(Localizer.Get("UpdateAvailableMessage"), remoteVersion),
             ButtonEnum.OkCancel,
@@ -1616,7 +1618,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
         if (!AutoUpdate.LaunchUpdate())
         {
-            await ShowUpdateDialogAsync(
+            await ShowMessageDialogAsync(
                 Localizer.Get("UpdateFailedTitle"),
                 Localizer.Get("UpdateLaunchFailedMessage"),
                 ButtonEnum.Ok,
@@ -1628,27 +1630,33 @@ public partial class MainViewModel : ObservableObject, IDisposable
         ShutdownApplication();
     }
 
-    private static async Task<ButtonResult> ShowUpdateDialogAsync(
+    private static async Task<ButtonResult> ShowMessageDialogAsync(
         string title,
         string message,
         ButtonEnum buttons,
         MsBox.Avalonia.Enums.Icon icon
     )
     {
-        return await MessageBoxManager
-            .GetMessageBoxStandard(
-                new MessageBoxStandardParams
-                {
-                    ContentTitle = title,
-                    ContentMessage = message,
-                    ButtonDefinitions = buttons,
-                    Icon = icon,
-                    WindowStartupLocation = WindowStartupLocation.CenterScreen,
-                    Topmost = true,
-                    FontFamily = Localizer.Get("DefaultFontName"),
-                }
-            )
-            .ShowAsync();
+        var owner =
+            (Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)
+                ?.MainWindow;
+        var box = MessageBoxManager.GetMessageBoxStandard(
+            new MessageBoxStandardParams
+            {
+                ContentTitle = title,
+                ContentMessage = message,
+                ButtonDefinitions = buttons,
+                Icon = icon,
+                WindowStartupLocation = owner is { IsVisible: true }
+                    ? WindowStartupLocation.CenterOwner
+                    : WindowStartupLocation.CenterScreen,
+                Topmost = owner is not { IsVisible: true },
+                FontFamily = Localizer.Get("DefaultFontName"),
+            }
+        );
+        return owner is { IsVisible: true }
+            ? await box.ShowWindowDialogAsync(owner)
+            : await box.ShowAsync();
     }
 
     private static void ShutdownApplication()
@@ -1791,7 +1799,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             bool moveFiles;
             if (current == StorageLocation.ProgramDirectory)
             {
-                var result = await ShowUpdateDialogAsync(
+                var result = await ShowMessageDialogAsync(
                     Localizer.Get("StorageSwitchTitle"),
                     Localizer.Get("StorageSwitchPortableMustMoveMessage"),
                     ButtonEnum.OkCancel,
@@ -1804,7 +1812,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             }
             else
             {
-                var result = await ShowUpdateDialogAsync(
+                var result = await ShowMessageDialogAsync(
                     Localizer.Get("StorageSwitchTitle"),
                     Localizer.Get("StorageSwitchMoveFilesMessage"),
                     ButtonEnum.YesNoCancel,
@@ -1820,7 +1828,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         catch (Exception ex)
         {
             Log.ZLogError(ex, $"Failed to switch storage location");
-            await ShowUpdateDialogAsync(Localizer.Get("StorageSwitchTitle"),
+            await ShowMessageDialogAsync(Localizer.Get("StorageSwitchTitle"),
                 string.Format(Localizer.Get("StorageSwitchFailed"), ex.Message),
                 ButtonEnum.Ok, MsBox.Avalonia.Enums.Icon.Warning);
         }

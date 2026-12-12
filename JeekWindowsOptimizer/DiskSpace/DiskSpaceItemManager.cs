@@ -135,15 +135,7 @@ public static class DiskSpaceItemManager
 
             // System file relocation.
             new PagingFileRelocationItem(),
-
-            // Developer environment & cache relocation (dynamically discovered).
-            .. WslStorage.Discover()
-                .Where(d => !d.Name.Equals("docker-desktop", StringComparison.OrdinalIgnoreCase))
-                .Select(d => new WslRelocationItem(d)),
-            .. DockerDiskStorage.Discover() is not null
-                ? [new DockerRelocationItem()]
-                : Array.Empty<DiskSpaceItem>(),
-            .. DeveloperCacheRelocationStorage.Discover(),
+            // Dynamic WSL, Docker, and developer-cache relocation items are discovered asynchronously during scan.
         ];
     }
 

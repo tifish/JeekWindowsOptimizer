@@ -249,6 +249,8 @@ internal sealed class DeveloperCacheRelocationStorage
                 && string.IsNullOrWhiteSpace(_env.GetUser("HF_HOME"));
 
         var envName = GetSpec(kind).EnvVarName!;
+        if (kind == "Npm")
+            return string.IsNullOrWhiteSpace(_env.GetUser(envName)) && ReadNpmrcCache() is null;
         return string.IsNullOrWhiteSpace(_env.GetUser(envName));
     }
 
@@ -313,6 +315,19 @@ internal sealed class DeveloperCacheRelocationStorage
         IProgress<ProgressUpdate>? progress,
         CancellationToken cancellationToken,
         Action? beforeConfigSwitch = null
+    ) => Task.Run(
+        () => MoveCore(kind, expectedSource, target, isRestore, progress, cancellationToken, beforeConfigSwitch),
+        cancellationToken
+    );
+
+    private void MoveCore(
+        string kind,
+        string expectedSource,
+        string target,
+        bool isRestore,
+        IProgress<ProgressUpdate>? progress,
+        CancellationToken cancellationToken,
+        Action? beforeConfigSwitch
     )
     {
         var source = Normalize(expectedSource);
@@ -330,7 +345,7 @@ internal sealed class DeveloperCacheRelocationStorage
                 beforeConfigSwitch?.Invoke();
                 ClearConfiguration(kind);
             }
-            return Task.CompletedTask;
+            return;
         }
 
         FastFileOperations.CollectedTree tree;
@@ -480,7 +495,6 @@ internal sealed class DeveloperCacheRelocationStorage
         }
 
         progress?.Report(new ProgressUpdate("", 100, Volatile.Read(ref copiedBytes)));
-        return Task.CompletedTask;
     }
 
     /// <summary>
@@ -552,6 +566,8 @@ internal sealed class DeveloperCacheRelocationStorage
         }
 
         _env.SetUser(GetSpec(kind).EnvVarName!, null);
+        if (kind == "Npm")
+            ClearNpmrcCache();
     }
 
     internal void ValidateLocation(string path)
@@ -623,10 +639,13 @@ internal sealed class DeveloperCacheRelocationStorage
         return Directory.Exists(roamingCache) ? roamingCache : localCache;
     }
 
+    private string ResolveNpmrcPath() =>
+        TryExpandConfiguredPath(_env.GetEffective("NPM_CONFIG_USERCONFIG"))
+        ?? Normalize(Path.Join(User, ".npmrc"));
+
     private string? ReadNpmrcCache()
     {
-        var config = TryExpandConfiguredPath(_env.GetEffective("NPM_CONFIG_USERCONFIG"))
-            ?? Normalize(Path.Join(User, ".npmrc"));
+        var config = ResolveNpmrcPath();
         if (!File.Exists(config))
             return null;
         try
@@ -639,6 +658,30 @@ internal sealed class DeveloperCacheRelocationStorage
         catch
         {
             return null;
+        }
+    }
+
+    private void ClearNpmrcCache()
+    {
+        var config = ResolveNpmrcPath();
+        if (!File.Exists(config))
+            return;
+        try
+        {
+            var lines = File.ReadAllLines(config);
+            var remaining = lines
+                .Where(line => !Regex.IsMatch(line, @"^\s*cache\s*=", RegexOptions.IgnoreCase))
+                .ToList();
+            if (remaining.Count == lines.Length)
+                return;
+            if (remaining.All(string.IsNullOrWhiteSpace))
+                File.Delete(config);
+            else
+                File.WriteAllLines(config, remaining);
+        }
+        catch (Exception ex)
+        {
+            Log.ZLogWarning(ex, $"Could not clear cache= entry from {config}");
         }
     }
 
