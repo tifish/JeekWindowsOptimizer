@@ -5,6 +5,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Media.Imaging;
+using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using JeekTools;
@@ -72,7 +73,7 @@ internal static class DebugMcpServer
                 return ToolText(result.ToJsonString(), result.ContainsKey("error") || result["pass"]?.GetValue<bool>() == false);
             });
         host.AddTool("visual_tree", VisualTreeAsync);
-        host.AddTool("screenshot", _ => ScreenshotAsync());
+        host.AddTool("screenshot", ScreenshotAsync);
         host.AddTool("select_tab", async args =>
         {
             var index = args["index"]?.GetValue<int>() ?? -1;
@@ -450,22 +451,101 @@ internal static class DebugMcpServer
             AppendVisual(sb, child, depth + 1, maxDepth, dataContext, ref count);
     }
 
-    private static async Task<JsonObject> ScreenshotAsync()
+    private static Control? VisibleCardAt(Window window, int index)
     {
-        var (bytes, pixelSize) = await OnUiAsync(() =>
-        {
-            var window = Desktop?.MainWindow
-                         ?? throw new InvalidOperationException("MainWindow is not created yet.");
-            var scaling = window.RenderScaling;
-            var size = new PixelSize(
-                Math.Max(1, (int)Math.Ceiling(window.ClientSize.Width * scaling)),
-                Math.Max(1, (int)Math.Ceiling(window.ClientSize.Height * scaling)));
+        var viewer = window.GetVisualDescendants().OfType<ScrollViewer>()
+            .FirstOrDefault(v => v.IsEffectivelyVisible && v.Name is "OptimizationContentScrollViewer"
+                or "DiskSpaceContentScrollViewer" or "StartupContentScrollViewer" or "ToolsContentScrollViewer");
+        if (viewer?.Presenter is not Visual viewport)
+            return null;
 
-            using var bitmap = new RenderTargetBitmap(size, new Vector(96 * scaling, 96 * scaling));
-            bitmap.Render(window);
-            using var stream = new MemoryStream();
-            bitmap.Save(stream, PngBitmapEncoderOptions.Default);
-            return (stream.ToArray(), size);
+        var clip = new Rect(viewport.Bounds.Size);
+        var cards = new List<(Control Card, Point Position)>();
+        foreach (var card in viewport.GetVisualDescendants().OfType<Control>())
+        {
+            if (!card.IsEffectivelyVisible || !(card.Classes.Contains("setting-card") || card.Classes.Contains("tool-tile"))
+                || card.TranslatePoint(default, viewport) is not { } position)
+                continue;
+            var visible = clip.Intersect(new Rect(position, card.Bounds.Size));
+            if (visible.Width > 0 && visible.Height > 0)
+                cards.Add((card, position));
+        }
+
+        // Recycled containers have no stable visual-tree order. Anchor each row at its topmost card.
+        cards.Sort((a, b) => a.Position.Y.CompareTo(b.Position.Y));
+        for (var start = 0; start < cards.Count;)
+        {
+            var end = start + 1;
+            while (end < cards.Count && cards[end].Position.Y <= cards[start].Position.Y + 2)
+                end++;
+            if (index < end)
+                return cards.GetRange(start, end - start).OrderBy(c => c.Position.X).ElementAt(index - start).Card;
+            start = end;
+        }
+        return null;
+    }
+
+    private static async Task<JsonObject> ScreenshotAsync(JsonObject args)
+    {
+        var themeArg = args["theme"]?.GetValue<string>()?.Trim().ToLowerInvariant();
+        var hoverCardIndex = args["hover_card_index"]?.GetValue<int>();
+        var widthArg = args["width"]?.GetValue<double>();
+
+        var (bytes, pixelSize) = await await OnUiAsync(async () =>
+        {
+            var window = RequireMainWindow();
+            var app = Application.Current;
+            var savedTheme = app?.RequestedThemeVariant;
+            var savedWidth = window.Width;
+            var restoreLists = widthArg is >= 920 and <= 2400 || themeArg is "dark" or "light"
+                ? window.CaptureProbeListState(RequireMainVm()) : null;
+            Control? hoveredCard = null;
+            var hadPreviewHover = false;
+            var addedProbeInstant = !window.Classes.Contains("probe-instant");
+            try
+            {
+                if (addedProbeInstant)
+                    window.Classes.Add("probe-instant");
+                if (app is not null && themeArg is "dark" or "light")
+                    app.RequestedThemeVariant = themeArg == "light" ? ThemeVariant.Light : ThemeVariant.Dark;
+                if (widthArg is >= 920 and <= 2400)
+                    window.Width = widthArg.Value;
+                window.UpdateLayout();
+
+                if (hoverCardIndex is >= 0 && VisibleCardAt(window, hoverCardIndex.Value) is { } card)
+                {
+                    hoveredCard = card;
+                    hadPreviewHover = hoveredCard.Classes.Contains("preview-hover");
+                    if (!hadPreviewHover)
+                        hoveredCard.Classes.Add("preview-hover");
+                    window.UpdateLayout();
+                }
+
+                var scaling = window.RenderScaling;
+                var size = new PixelSize(
+                    Math.Max(1, (int)Math.Ceiling(window.ClientSize.Width * scaling)),
+                    Math.Max(1, (int)Math.Ceiling(window.ClientSize.Height * scaling)));
+
+                using var bitmap = new RenderTargetBitmap(size, new Vector(96 * scaling, 96 * scaling));
+                bitmap.Render(window);
+                using var stream = new MemoryStream();
+                bitmap.Save(stream, PngBitmapEncoderOptions.Default);
+                return (stream.ToArray(), size);
+            }
+            finally
+            {
+                if (!hadPreviewHover)
+                    hoveredCard?.Classes.Remove("preview-hover");
+                if (addedProbeInstant)
+                    window.Classes.Remove("probe-instant");
+                if (app is not null && themeArg is "dark" or "light" && savedTheme is not null)
+                    app.RequestedThemeVariant = savedTheme;
+                if (widthArg is >= 920 and <= 2400)
+                    window.Width = savedWidth;
+                window.UpdateLayout();
+                if (restoreLists is not null)
+                    await restoreLists();
+            }
         });
 
         return new JsonObject

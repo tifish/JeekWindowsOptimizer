@@ -23,7 +23,8 @@
 
     <Window.Resources>
         <ResourceDictionary>
-            <StreamGeometry x:Key="AiSparkle">M5.5 3 C6.5 6.8 7.2 7.5 11 8.5 C7.2 9.5 6.5 10.2 5.5 14 C4.5 10.2 3.8 9.5 0 8.5 C3.8 7.5 4.5 6.8 5.5 3 Z M11 0 Q11.6 2.4 14 3 Q11.6 3.6 11 6 Q10.4 3.6 8 3 Q10.4 2.4 11 0 Z</StreamGeometry>
+            <StreamGeometry x:Key="AiSparkle">M6.5 3.5 C7.1 7.2 8.8 8.9 12.5 9.5 C8.8 10.1 7.1 11.8 6.5 15.5 C5.9 11.8 4.2 10.1 0.5 9.5 C4.2 8.9 5.9 7.2 6.5 3.5 Z M13 1 C13.3 2.5 14 3.2 15.5 3.5 C14 3.8 13.3 4.5 13 6 C12.7 4.5 12 3.8 10.5 3.5 C12 3.2 12.7 2.5 13 1 Z</StreamGeometry>
+            <StreamGeometry x:Key="AiSettingsIcon">M1.75 3.25 H7.2 V4.75 H1.75 A0.75 0.75 0 0 1 1.75 3.25 Z M10 1.8 A2.2 2.2 0 1 0 10 6.2 A2.2 2.2 0 1 0 10 1.8 Z M12.8 3.25 H14.25 A0.75 0.75 0 0 1 14.25 4.75 H12.8 Z M1.75 11.25 H3.2 V12.75 H1.75 A0.75 0.75 0 0 1 1.75 11.25 Z M6 9.8 A2.2 2.2 0 1 0 6 14.2 A2.2 2.2 0 1 0 6 9.8 Z M8.8 11.25 H14.25 A0.75 0.75 0 0 1 14.25 12.75 H8.8 Z</StreamGeometry>
             <x:Double x:Key="TabItemHeaderFontSize">13</x:Double>
             <x:Double x:Key="TabItemMinHeight">34</x:Double>
             <Thickness x:Key="TabItemHeaderMargin">0</Thickness>
@@ -56,6 +57,17 @@
                     <SolidColorBrush x:Key="AccentTintHoverBrush" Color="#2E4CC2FF" />
                     <SolidColorBrush x:Key="AccentTintBorderBrush" Color="#4D4CC2FF" />
                     <SolidColorBrush x:Key="NavSelectedBackgroundBrush" Color="#18FFFFFF" />
+
+                    <!-- AI Header Split-Pill & Card Ask-AI Surfaces -->
+                    <SolidColorBrush x:Key="AiPillBackgroundBrush" Color="#164CC2FF" />
+                    <SolidColorBrush x:Key="AiPillBorderBrush" Color="#384CC2FF" />
+                    <SolidColorBrush x:Key="AiPillDividerBrush" Color="#304CC2FF" />
+                    <SolidColorBrush x:Key="AiAskBackgroundBrush" Color="#144CC2FF" />
+                    <SolidColorBrush x:Key="AiAskBorderBrush" Color="#304CC2FF" />
+                    <SolidColorBrush x:Key="AiAskForegroundBrush" Color="#FF7AD3FF" />
+                    <SolidColorBrush x:Key="AiAskHoverBackgroundBrush" Color="#284CC2FF" />
+                    <SolidColorBrush x:Key="AiAskHoverBorderBrush" Color="#664CC2FF" />
+                    <SolidColorBrush x:Key="AiAskPressedBackgroundBrush" Color="#384CC2FF" />
 
                     <!-- Disabled CTA button resources -->
                     <SolidColorBrush x:Key="AccentButtonBackgroundDisabled" Color="#FF2F343D" />
@@ -137,6 +149,17 @@
                     <SolidColorBrush x:Key="AccentTintHoverBrush" Color="#200067C0" />
                     <SolidColorBrush x:Key="AccentTintBorderBrush" Color="#3D0067C0" />
                     <SolidColorBrush x:Key="NavSelectedBackgroundBrush" Color="#120067C0" />
+
+                    <!-- AI Header Split-Pill & Card Ask-AI Surfaces -->
+                    <SolidColorBrush x:Key="AiPillBackgroundBrush" Color="#100067C0" />
+                    <SolidColorBrush x:Key="AiPillBorderBrush" Color="#2E0067C0" />
+                    <SolidColorBrush x:Key="AiPillDividerBrush" Color="#240067C0" />
+                    <SolidColorBrush x:Key="AiAskBackgroundBrush" Color="#0D0067C0" />
+                    <SolidColorBrush x:Key="AiAskBorderBrush" Color="#280067C0" />
+                    <SolidColorBrush x:Key="AiAskForegroundBrush" Color="#FF005AA8" />
+                    <SolidColorBrush x:Key="AiAskHoverBackgroundBrush" Color="#1A0067C0" />
+                    <SolidColorBrush x:Key="AiAskHoverBorderBrush" Color="#550067C0" />
+                    <SolidColorBrush x:Key="AiAskPressedBackgroundBrush" Color="#260067C0" />
 
                     <!-- Disabled CTA button resources -->
                     <SolidColorBrush x:Key="AccentButtonBackgroundDisabled" Color="#FFE5E9F0" />
@@ -275,52 +298,117 @@
             <Setter Property="BorderThickness" Value="1" />
         </Style>
 
-        <!-- Header Utility Icon Buttons -->
+        <!-- Header Utility Icon Buttons & Contextual Card Ask-AI Chip -->
         <Style Selector="Button.ask-ai, Button.titlebar-icon">
             <Setter Property="VerticalAlignment" Value="Center" />
             <Setter Property="HorizontalContentAlignment" Value="Center" />
             <Setter Property="VerticalContentAlignment" Value="Center" />
             <Setter Property="CornerRadius" Value="6" />
-            <Setter Property="Padding" Value="0" />
         </Style>
         <Style Selector="Button.ask-ai">
-            <Setter Property="Width" Value="28" />
-            <Setter Property="Height" Value="28" />
-            <Setter Property="MinHeight" Value="0" />
-            <Setter Property="MinWidth" Value="0" />
-            <Setter Property="Background" Value="Transparent" />
-            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Height" Value="24" />
+            <Setter Property="MinHeight" Value="24" />
+            <Setter Property="MinWidth" Value="24" />
+            <Setter Property="Padding" Value="7,0" />
+            <Setter Property="FontSize" Value="11.5" />
+            <Setter Property="FontWeight" Value="Medium" />
+            <Setter Property="Background" Value="{DynamicResource AiAskBackgroundBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource AiAskBorderBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Foreground" Value="{DynamicResource AiAskForegroundBrush}" />
             <Setter Property="Cursor" Value="Hand" />
-        </Style>
-        <Style Selector="Button.ask-ai PathIcon">
-            <Setter Property="Width" Value="14" />
-            <Setter Property="Height" Value="14" />
-            <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}" />
-            <Setter Property="Opacity" Value="0.72" />
+            <Setter Property="Opacity" Value="0" />
+            <Setter Property="IsHitTestVisible" Value="False" />
             <Setter Property="Transitions">
                 <Transitions>
-                    <DoubleTransition Property="Opacity" Duration="0:0:0.12" />
+                    <DoubleTransition Property="Opacity" Duration="0:0:0.14" />
                 </Transitions>
             </Setter>
         </Style>
-        <Style Selector="Border.setting-card:pointerover Button.ask-ai PathIcon, Grid.tool-tile:pointerover Button.ask-ai PathIcon, Button.ask-ai:focus-visible PathIcon">
+        <Style Selector="Button.ask-ai PathIcon">
+            <Setter Property="Width" Value="12" />
+            <Setter Property="Height" Value="12" />
+            <Setter Property="Foreground" Value="{DynamicResource AiAskForegroundBrush}" />
+        </Style>
+        <Style Selector="Border.setting-card:pointerover Button.ask-ai, Border.setting-card:focus-within Button.ask-ai, Border.setting-card.preview-hover Button.ask-ai, Grid.tool-tile:pointerover Button.ask-ai, Grid.tool-tile:focus-within Button.ask-ai, Grid.tool-tile.preview-hover Button.ask-ai, Button.ask-ai:pointerover, Button.ask-ai:focus-visible, Button.ask-ai:focus">
             <Setter Property="Opacity" Value="1" />
+            <Setter Property="IsHitTestVisible" Value="True" />
+        </Style>
+        <Style Selector="Window.probe-instant Button.ask-ai, Border.setting-card.preview-hover Button.ask-ai, Grid.tool-tile.preview-hover Button.ask-ai">
+            <Setter Property="Transitions" Value="{x:Null}" />
         </Style>
         <Style Selector="Button.ask-ai:pointerover PathIcon, Button.ask-ai:focus-visible PathIcon">
             <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
         </Style>
         <Style Selector="Button.ask-ai:pointerover /template/ ContentPresenter#PART_ContentPresenter, Button.ask-ai:focus-visible /template/ ContentPresenter#PART_ContentPresenter">
-            <Setter Property="Background" Value="{DynamicResource AccentTintBrush}" />
+            <Setter Property="Background" Value="{DynamicResource AiAskHoverBackgroundBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource AiAskHoverBorderBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
         </Style>
         <Style Selector="Button.ask-ai:pressed /template/ ContentPresenter#PART_ContentPresenter">
-            <Setter Property="Background" Value="{DynamicResource AccentTintHoverBrush}" />
+            <Setter Property="Background" Value="{DynamicResource AiAskPressedBackgroundBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
         </Style>
         <Style Selector="Button.titlebar-icon">
             <Setter Property="Width" Value="32" />
             <Setter Property="Height" Value="32" />
+            <Setter Property="Padding" Value="0" />
             <Setter Property="Background" Value="Transparent" />
             <Setter Property="BorderThickness" Value="0" />
             <Setter Property="Cursor" Value="Hand" />
+        </Style>
+        <Style Selector="Border.ai-header-group">
+            <Setter Property="Height" Value="32" />
+            <Setter Property="CornerRadius" Value="6" />
+            <Setter Property="Background" Value="{DynamicResource AiPillBackgroundBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource AiPillBorderBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="ClipToBounds" Value="True" />
+        </Style>
+        <Style Selector="Border.ai-header-group:pointerover">
+            <Setter Property="BorderBrush" Value="{DynamicResource AccentTintBorderBrush}" />
+        </Style>
+        <Style Selector="Border.ai-header-divider">
+            <Setter Property="Width" Value="1" />
+            <Setter Property="Height" Value="16" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Background" Value="{DynamicResource AiPillDividerBrush}" />
+        </Style>
+        <Style Selector="Button.ai-header-main, Button.ai-header-settings">
+            <Setter Property="Height" Value="30" />
+            <Setter Property="MinHeight" Value="0" />
+            <Setter Property="MinWidth" Value="0" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="HorizontalContentAlignment" Value="Center" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="Cursor" Value="Hand" />
+        </Style>
+        <Style Selector="Button.ai-header-main">
+            <Setter Property="Padding" Value="9,0,8,0" />
+            <Setter Property="CornerRadius" Value="5,0,0,5" />
+            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
+        </Style>
+        <Style Selector="Button.ai-header-settings">
+            <Setter Property="Width" Value="28" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="CornerRadius" Value="0,5,5,0" />
+        </Style>
+        <Style Selector="Button.ai-header-settings PathIcon">
+            <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}" />
+        </Style>
+        <Style Selector="Button.ai-header-settings:pointerover PathIcon, Button.ai-header-settings:focus-visible PathIcon">
+            <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+        </Style>
+        <Style Selector="Button.ai-header-main:pointerover /template/ ContentPresenter#PART_ContentPresenter, Button.ai-header-settings:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource AccentTintHoverBrush}" />
+        </Style>
+        <Style Selector="Button.ai-header-main:pressed /template/ ContentPresenter#PART_ContentPresenter, Button.ai-header-settings:pressed /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource AiAskPressedBackgroundBrush}" />
         </Style>
         <Style Selector="Border#AppHeaderBar">
             <Setter Property="Padding" Value="16,9" />
@@ -335,17 +423,15 @@
         <Style Selector="Window.compact TabStrip.app-nav-tabs Border.tab-badge, Window.compact TabStrip.app-nav-tabs Border.tab-badge-warn">
             <Setter Property="Padding" Value="2,1" />
         </Style>
-        <Style Selector="Window.compact TextBlock.tab-icon, Window.compact Border.tool-run-badge, Window.compact TextBlock.ai-label">
+        <Style Selector="Window.compact TextBlock.tab-icon, Window.compact Border.tool-run-badge, Window.compact TextBlock.ai-label, Window.compact Button.tool-ask-ai TextBlock.ask-ai-label">
             <Setter Property="IsVisible" Value="False" />
         </Style>
-        <Style Selector="Button.titlebar-icon.assistant">
-            <Setter Property="Background" Value="{DynamicResource SubtleSurfaceBrush}" />
-            <Setter Property="FontSize" Value="13" />
-            <Setter Property="Width" Value="NaN" />
-            <Setter Property="MinWidth" Value="32" />
-            <Setter Property="Padding" Value="6,0" />
+        <Style Selector="Window.compact Button.ai-header-main">
+            <Setter Property="Width" Value="30" />
+            <Setter Property="Padding" Value="0" />
         </Style>
-        <Style Selector="Window.compact Button.titlebar-icon.assistant">
+        <Style Selector="Window.compact Button.tool-ask-ai">
+            <Setter Property="Width" Value="24" />
             <Setter Property="Padding" Value="0" />
         </Style>
         <Style Selector="Button.titlebar-icon:pointerover /template/ ContentPresenter#PART_ContentPresenter">
@@ -432,14 +518,14 @@
             <Setter Property="BorderBrush" Value="{DynamicResource CardBorderBrush}" />
             <Setter Property="BorderThickness" Value="1" />
         </Style>
-        <Style Selector="Border.setting-card:pointerover">
+        <Style Selector="Border.setting-card:pointerover, Border.setting-card.preview-hover">
             <Setter Property="BorderBrush" Value="{DynamicResource CardBorderHoverBrush}" />
         </Style>
         <Style Selector="Border.setting-card.large-size">
             <Setter Property="Background" Value="{DynamicResource LargeDiskCardBackgroundBrush}" />
             <Setter Property="BorderBrush" Value="{DynamicResource LargeDiskCardBorderBrush}" />
         </Style>
-        <Style Selector="Border.setting-card.large-size:pointerover">
+        <Style Selector="Border.setting-card.large-size:pointerover, Border.setting-card.large-size.preview-hover">
             <Setter Property="BorderBrush" Value="{DynamicResource LargeDiskCardBorderHoverBrush}" />
         </Style>
 
@@ -788,13 +874,20 @@
 
         <!-- Tool Card (2-column tactile card) -->
         <Style Selector="StackPanel.tool-copy">
-            <Setter Property="Margin" Value="0,0,10,0" />
+            <Setter Property="Margin" Value="0,0,12,0" />
         </Style>
         <Style Selector="Window.compact StackPanel.tool-copy">
-            <Setter Property="Margin" Value="0,0,28,0" />
+            <Setter Property="Margin" Value="0,0,32,0" />
+        </Style>
+        <Style Selector="Grid.tool-action-col">
+            <Setter Property="MinWidth" Value="72" />
+        </Style>
+        <Style Selector="Window.compact Grid.tool-action-col">
+            <Setter Property="MinWidth" Value="0" />
+            <Setter Property="IsVisible" Value="False" />
         </Style>
         <Style Selector="Button.tool-card">
-            <Setter Property="Padding" Value="14,13" />
+            <Setter Property="Padding" Value="16,13" />
             <Setter Property="Background" Value="{DynamicResource CardBackgroundBrush}" />
             <Setter Property="BorderBrush" Value="{DynamicResource CardBorderBrush}" />
             <Setter Property="BorderThickness" Value="1" />
@@ -805,18 +898,18 @@
             <Setter Property="VerticalContentAlignment" Value="Stretch" />
             <Setter Property="Cursor" Value="Hand" />
         </Style>
-        <Style Selector="Button.tool-card:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+        <Style Selector="Button.tool-card:pointerover /template/ ContentPresenter#PART_ContentPresenter, Grid.tool-tile:pointerover Button.tool-card /template/ ContentPresenter#PART_ContentPresenter, Grid.tool-tile.preview-hover Button.tool-card /template/ ContentPresenter#PART_ContentPresenter">
             <Setter Property="Background" Value="{DynamicResource CardHoverBackgroundBrush}" />
             <Setter Property="BorderBrush" Value="{DynamicResource CardBorderHoverBrush}" />
         </Style>
         <Style Selector="Button.tool-card:pressed /template/ ContentPresenter#PART_ContentPresenter">
             <Setter Property="Background" Value="{DynamicResource CardPressedBackgroundBrush}" />
         </Style>
-        <Style Selector="Button.tool-card:pointerover Border.tool-run-badge">
+        <Style Selector="Button.tool-card:pointerover Border.tool-run-badge, Grid.tool-tile:pointerover Border.tool-run-badge, Grid.tool-tile.preview-hover Border.tool-run-badge">
             <Setter Property="Background" Value="{DynamicResource AccentTintBrush}" />
             <Setter Property="BorderBrush" Value="{DynamicResource AccentTintBorderBrush}" />
         </Style>
-        <Style Selector="Button.tool-card:pointerover TextBlock.tool-run-text">
+        <Style Selector="Button.tool-card:pointerover TextBlock.tool-run-text, Grid.tool-tile:pointerover TextBlock.tool-run-text, Grid.tool-tile.preview-hover TextBlock.tool-run-text">
             <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
         </Style>
         <Style Selector="Button.tool-card:disabled">
@@ -1009,13 +1102,22 @@
                         </TextBox.InnerRightContent>
                     </TextBox>
 
-                    <Button x:Name="AssistantButton" Classes="titlebar-icon assistant" Click="OpenAssistant"
-                            ToolTip.Tip="{l:Localize AiAssistant}" AutomationProperties.Name="{l:Localize AiAssistant}">
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Spacing="6">
-                            <PathIcon Width="16" Height="16" Data="{StaticResource AiSparkle}" Foreground="{DynamicResource AccentBrush}" />
-                            <TextBlock VerticalAlignment="Center" Classes="ai-label" Text="{l:Localize AiAssistant}" FontWeight="SemiBold" />
+                    <Border x:Name="AiActionGroup" Classes="ai-header-group">
+                        <StackPanel Orientation="Horizontal" Spacing="0">
+                            <Button x:Name="AssistantButton" Classes="ai-header-main" Click="OpenAssistant"
+                                    ToolTip.Tip="{l:Localize AiAssistant}" AutomationProperties.Name="{l:Localize AiAssistant}">
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Spacing="6">
+                                    <PathIcon Width="15" Height="15" Data="{StaticResource AiSparkle}" Foreground="{DynamicResource AccentBrush}" />
+                                    <TextBlock VerticalAlignment="Center" Classes="ai-label" Text="{l:Localize AiAssistant}" FontWeight="SemiBold" />
+                                </StackPanel>
+                            </Button>
+                            <Border Classes="ai-header-divider" />
+                            <Button x:Name="AiSettingsButton" Classes="ai-header-settings" Click="OpenAiSettings"
+                                    ToolTip.Tip="{l:Localize AiSettings}" AutomationProperties.Name="{l:Localize AiSettings}">
+                                <PathIcon Width="14" Height="14" Data="{StaticResource AiSettingsIcon}" />
+                            </Button>
                         </StackPanel>
-                    </Button>
+                    </Border>
                     <Border
                         Width="1"
                         Height="18"
@@ -1121,11 +1223,6 @@
                         </Button.Flyout>
                     </Button>
 
-                    <Button x:Name="AiSettingsButton" Classes="titlebar-icon" Click="OpenAiSettings"
-                            ToolTip.Tip="{l:Localize AiSettings}" AutomationProperties.Name="{l:Localize AiSettings}">
-                        <PathIcon Width="16" Height="16" Foreground="{DynamicResource TitleBarIconForegroundBrush}"
-                                  Data="M12 0 Q12.8 3.2 16 4 Q12.8 4.8 12 8 Q11.2 4.8 8 4 Q11.2 3.2 12 0 Z M0 4 H2 V3 A1 1 0 0 1 4 3 V4 H7 V5.5 H4 V6.5 A1 1 0 0 1 2 6.5 V5.5 H0 Z M0 11 H8 V10 A1 1 0 0 1 10 10 V11 H16 V12.5 H10 V14 A1 1 0 0 1 8 14 V12.5 H0 Z" />
-                    </Button>
                     <!-- Settings -->
                     <Button Classes="titlebar-icon" ToolTip.Tip="{l:Localize Settings}">
                         <TextBlock Classes="titlebar-glyph-text" Text="&#xE713;" />
@@ -1343,11 +1440,7 @@
                                 </DataTemplate>
                                 <DataTemplate DataType="local:OptimizationItem" x:DataType="local:OptimizationItem">
                                     <Border Classes="setting-card" Margin="0,0,0,8">
-                                        <Grid ColumnDefinitions="* Auto Auto" RowDefinitions="Auto Auto">
-                                            <Button Grid.Column="2" Margin="10,0,0,0" Classes="ask-ai" Click="AskAssistant"
-                                                    ToolTip.Tip="{l:Localize AiAsk}" AutomationProperties.Name="{l:Localize AiAsk}">
-                                                <PathIcon Data="{StaticResource AiSparkle}" />
-                                            </Button>
+                                        <Grid ColumnDefinitions="* Auto" RowDefinitions="Auto Auto">
                                             <Grid Grid.Row="0" Grid.Column="0" ColumnDefinitions="Auto *" RowDefinitions="Auto Auto">
                                                 <CheckBox
                                                     Grid.Column="0"
@@ -1359,6 +1452,7 @@
                                                 <TextBlock
                                                     Grid.Column="1"
                                                     Grid.Row="0"
+                                                    Margin="0,0,16,0"
                                                     VerticalAlignment="Center"
                                                     Background="Transparent"
                                                     Cursor="Hand"
@@ -1378,36 +1472,51 @@
                                                     Text="{Binding Description}"
                                                     TextWrapping="Wrap" />
                                             </Grid>
-                                            <StackPanel
-                                                Grid.Row="0"
-                                                Grid.Column="1"
-                                                HorizontalAlignment="Right"
-                                                VerticalAlignment="Center"
-                                                Orientation="Horizontal"
-                                                Spacing="12">
-                                                <Border Classes="status-pill status-success" IsVisible="{Binding IsOptimized}">
-                                                    <StackPanel Orientation="Horizontal" Spacing="5">
-                                                        <Ellipse Width="6" Height="6" Fill="{DynamicResource SuccessDotBrush}" VerticalAlignment="Center" />
-                                                        <TextBlock FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource SuccessForegroundBrush}" Text="{l:Localize Optimized}" />
+                                            <Grid Grid.Row="0" Grid.Column="1" RowDefinitions="Auto *">
+                                                <Button
+                                                    Grid.Row="0"
+                                                    HorizontalAlignment="Right"
+                                                    VerticalAlignment="Top"
+                                                    Classes="ask-ai"
+                                                    Click="AskAssistant"
+                                                    ToolTip.Tip="{l:Localize AiAsk}"
+                                                    AutomationProperties.Name="{l:Localize AiAsk}">
+                                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Spacing="4">
+                                                        <PathIcon Data="{StaticResource AiSparkle}" />
+                                                        <TextBlock Classes="ask-ai-label" VerticalAlignment="Center" Text="{l:Localize AiAsk}" />
                                                     </StackPanel>
-                                                </Border>
-                                                <Border Classes="status-pill status-warning" IsVisible="{Binding IsPrerequisiteBlocked}">
-                                                    <StackPanel Orientation="Horizontal" Spacing="5">
-                                                        <TextBlock Classes="glyph" FontSize="11" Foreground="{DynamicResource WarningForegroundBrush}" Text="&#xE7BA;" />
-                                                        <TextBlock FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource WarningForegroundBrush}" Text="{Binding PrerequisiteBadgeText}" />
-                                                    </StackPanel>
-                                                </Border>
-                                                <Border Classes="status-pill status-neutral" IsVisible="{Binding ShowNeutralNotOptimizedPill}">
-                                                    <TextBlock FontSize="11.5" Foreground="{DynamicResource NeutralBadgeForegroundBrush}" Text="{l:Localize NotOptimized}" />
-                                                </Border>
-                                                <ToggleSwitch
+                                                </Button>
+                                                <StackPanel
+                                                    Grid.Row="1"
+                                                    Margin="0,6,0,0"
+                                                    HorizontalAlignment="Right"
                                                     VerticalAlignment="Center"
-                                                    OffContent=""
-                                                    OnContent=""
-                                                    IsChecked="{Binding IsOptimized, Mode=OneWay}"
-                                                    IsCheckedChanged="OptimizationSwitch_OnIsCheckedChanged"
-                                                    IsEnabled="{Binding $parent[Window].((local:MainViewModel)DataContext).AreOptimizationItemControlsEnabled}" />
-                                            </StackPanel>
+                                                    Orientation="Horizontal"
+                                                    Spacing="12">
+                                                    <Border Classes="status-pill status-success" IsVisible="{Binding IsOptimized}">
+                                                        <StackPanel Orientation="Horizontal" Spacing="5">
+                                                            <Ellipse Width="6" Height="6" Fill="{DynamicResource SuccessDotBrush}" VerticalAlignment="Center" />
+                                                            <TextBlock FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource SuccessForegroundBrush}" Text="{l:Localize Optimized}" />
+                                                        </StackPanel>
+                                                    </Border>
+                                                    <Border Classes="status-pill status-warning" IsVisible="{Binding IsPrerequisiteBlocked}">
+                                                        <StackPanel Orientation="Horizontal" Spacing="5">
+                                                            <TextBlock Classes="glyph" FontSize="11" Foreground="{DynamicResource WarningForegroundBrush}" Text="&#xE7BA;" />
+                                                            <TextBlock FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource WarningForegroundBrush}" Text="{Binding PrerequisiteBadgeText}" />
+                                                        </StackPanel>
+                                                    </Border>
+                                                    <Border Classes="status-pill status-neutral" IsVisible="{Binding ShowNeutralNotOptimizedPill}">
+                                                        <TextBlock FontSize="11.5" Foreground="{DynamicResource NeutralBadgeForegroundBrush}" Text="{l:Localize NotOptimized}" />
+                                                    </Border>
+                                                    <ToggleSwitch
+                                                        VerticalAlignment="Center"
+                                                        OffContent=""
+                                                        OnContent=""
+                                                        IsChecked="{Binding IsOptimized, Mode=OneWay}"
+                                                        IsCheckedChanged="OptimizationSwitch_OnIsCheckedChanged"
+                                                        IsEnabled="{Binding $parent[Window].((local:MainViewModel)DataContext).AreOptimizationItemControlsEnabled}" />
+                                                </StackPanel>
+                                            </Grid>
 
                                             <Border
                                                 Grid.Row="1"
@@ -1768,11 +1877,7 @@
                                 <!-- Cleanup Row -->
                                 <DataTemplate DataType="local:DiskSpaceCleanupItem" x:DataType="local:DiskSpaceCleanupItem">
                                     <Border Classes="setting-card" Margin="0,0,0,8" Classes.large-size="{Binding IsLargeSize}">
-                                        <Grid ColumnDefinitions="* Auto Auto">
-                                            <Button Grid.Column="2" Margin="10,0,0,0" Classes="ask-ai" Click="AskAssistant"
-                                                    ToolTip.Tip="{l:Localize AiAsk}" AutomationProperties.Name="{l:Localize AiAsk}">
-                                                <PathIcon Data="{StaticResource AiSparkle}" />
-                                            </Button>
+                                        <Grid ColumnDefinitions="* Auto">
                                             <Grid ColumnDefinitions="Auto *" RowDefinitions="Auto Auto Auto Auto">
                                                 <CheckBox
                                                     Grid.Column="0"
@@ -1784,6 +1889,7 @@
                                                 <TextBlock
                                                     Grid.Column="1"
                                                     Grid.Row="0"
+                                                    Margin="0,0,16,0"
                                                     VerticalAlignment="Center"
                                                     Background="Transparent"
                                                     Cursor="Hand"
@@ -1832,34 +1938,55 @@
                                                     Minimum="0"
                                                     Value="{Binding ProgressPercent}" />
                                             </Grid>
-                                            <StackPanel
+                                            <Grid
                                                 Grid.Column="1"
                                                 MinWidth="98"
-                                                HorizontalAlignment="Right"
-                                                VerticalAlignment="Center"
-                                                Spacing="6">
-                                                <Border
-                                                    Classes="disk-size-badge"
-                                                    Classes.large="{Binding IsLargeSize}">
-                                                    <TextBlock
-                                                        Classes="disk-size"
-                                                        Classes.nonzero="{Binding HasNonZeroSize}"
-                                                        Classes.large="{Binding IsLargeSize}"
-                                                        Text="{Binding SizeText}" />
-                                                </Border>
-                                                <TextBlock
-                                                    HorizontalAlignment="Right"
-                                                    FontSize="11"
-                                                    Foreground="{DynamicResource TertiaryTextBrush}"
-                                                    IsVisible="{Binding IsSlow}"
-                                                    Text="{l:Localize DiskSpaceSlowHint}" />
+                                                RowDefinitions="Auto *">
                                                 <Button
+                                                    Grid.Row="0"
                                                     HorizontalAlignment="Right"
-                                                    Classes="cta-compact"
-                                                    Command="{Binding $parent[Window].((local:MainViewModel)DataContext).CleanDiskSpaceItemCommand}"
-                                                    CommandParameter="{Binding}"
-                                                    Content="{Binding CleanButtonText}" />
-                                            </StackPanel>
+                                                    VerticalAlignment="Top"
+                                                    Classes="ask-ai"
+                                                    Click="AskAssistant"
+                                                    ToolTip.Tip="{l:Localize AiAsk}"
+                                                    AutomationProperties.Name="{l:Localize AiAsk}">
+                                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Spacing="4">
+                                                        <PathIcon Data="{StaticResource AiSparkle}" />
+                                                        <TextBlock Classes="ask-ai-label" VerticalAlignment="Center" Text="{l:Localize AiAsk}" />
+                                                    </StackPanel>
+                                                </Button>
+                                                <StackPanel
+                                                    Grid.Row="1"
+                                                    Margin="0,8,0,0"
+                                                    HorizontalAlignment="Right"
+                                                    VerticalAlignment="Center"
+                                                    Orientation="Horizontal"
+                                                    Spacing="12">
+                                                    <StackPanel VerticalAlignment="Center" HorizontalAlignment="Right" Spacing="1">
+                                                        <Border
+                                                            Classes="disk-size-badge"
+                                                            Classes.large="{Binding IsLargeSize}">
+                                                            <TextBlock
+                                                                Classes="disk-size"
+                                                                Classes.nonzero="{Binding HasNonZeroSize}"
+                                                                Classes.large="{Binding IsLargeSize}"
+                                                                Text="{Binding SizeText}" />
+                                                        </Border>
+                                                        <TextBlock
+                                                            HorizontalAlignment="Right"
+                                                            FontSize="11"
+                                                            Foreground="{DynamicResource TertiaryTextBrush}"
+                                                            IsVisible="{Binding IsSlow}"
+                                                            Text="{l:Localize DiskSpaceSlowHint}" />
+                                                    </StackPanel>
+                                                    <Button
+                                                        VerticalAlignment="Center"
+                                                        Classes="cta-compact"
+                                                        Command="{Binding $parent[Window].((local:MainViewModel)DataContext).CleanDiskSpaceItemCommand}"
+                                                        CommandParameter="{Binding}"
+                                                        Content="{Binding CleanButtonText}" />
+                                                </StackPanel>
+                                            </Grid>
                                         </Grid>
                                     </Border>
                                 </DataTemplate>
@@ -1867,11 +1994,7 @@
                                 <!-- Hibernation Row -->
                                 <DataTemplate DataType="local:HibernationDiskSpaceItem" x:DataType="local:HibernationDiskSpaceItem">
                                     <Border Classes="setting-card" Margin="0,0,0,8" Classes.large-size="{Binding IsLargeSize}">
-                                        <Grid ColumnDefinitions="* Auto Auto">
-                                            <Button Grid.Column="2" Margin="10,0,0,0" Classes="ask-ai" Click="AskAssistant"
-                                                    ToolTip.Tip="{l:Localize AiAsk}" AutomationProperties.Name="{l:Localize AiAsk}">
-                                                <PathIcon Data="{StaticResource AiSparkle}" />
-                                            </Button>
+                                        <Grid ColumnDefinitions="* Auto">
                                             <StackPanel Grid.Column="0" Margin="0,0,24,0" Spacing="5">
                                                 <StackPanel Orientation="Horizontal" Spacing="8">
                                                     <TextBlock
@@ -1900,34 +2023,55 @@
                                                     <TextBlock FontSize="12" Text="{Binding StatusText}" TextWrapping="Wrap" />
                                                 </Border>
                                             </StackPanel>
-                                            <StackPanel Grid.Column="1" Spacing="8" VerticalAlignment="Center">
-                                                <Border
-                                                    Classes="disk-size-badge"
-                                                    Classes.large="{Binding IsLargeSize}">
-                                                    <TextBlock
-                                                        Classes="disk-size"
-                                                        Classes.nonzero="{Binding HasNonZeroSize}"
-                                                        Classes.large="{Binding IsLargeSize}"
-                                                        Text="{Binding SizeText}" />
-                                                </Border>
-                                                <StackPanel Orientation="Horizontal" Spacing="6" IsEnabled="{Binding !IsBusy}">
-                                                    <Button
-                                                        Classes="group-toolbar"
-                                                        Content="{l:Localize HibernationReduce}"
-                                                        Command="{Binding $parent[Window].((local:MainViewModel)DataContext).SetHibernationModeCommand}"
-                                                        CommandParameter="Reduced" />
-                                                    <Button
-                                                        Classes="group-toolbar"
-                                                        Content="{l:Localize HibernationOff}"
-                                                        Command="{Binding $parent[Window].((local:MainViewModel)DataContext).SetHibernationModeCommand}"
-                                                        CommandParameter="Off" />
-                                                    <Button
-                                                        Classes="group-toolbar"
-                                                        Content="{l:Localize HibernationRestore}"
-                                                        Command="{Binding $parent[Window].((local:MainViewModel)DataContext).SetHibernationModeCommand}"
-                                                        CommandParameter="Full" />
+                                            <Grid Grid.Column="1" RowDefinitions="Auto *">
+                                                <Button
+                                                    Grid.Row="0"
+                                                    HorizontalAlignment="Right"
+                                                    VerticalAlignment="Top"
+                                                    Classes="ask-ai"
+                                                    Click="AskAssistant"
+                                                    ToolTip.Tip="{l:Localize AiAsk}"
+                                                    AutomationProperties.Name="{l:Localize AiAsk}">
+                                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Spacing="4">
+                                                        <PathIcon Data="{StaticResource AiSparkle}" />
+                                                        <TextBlock Classes="ask-ai-label" VerticalAlignment="Center" Text="{l:Localize AiAsk}" />
+                                                    </StackPanel>
+                                                </Button>
+                                                <StackPanel
+                                                    Grid.Row="1"
+                                                    Margin="0,6,0,0"
+                                                    HorizontalAlignment="Right"
+                                                    VerticalAlignment="Center"
+                                                    Spacing="8">
+                                                    <Border
+                                                        HorizontalAlignment="Right"
+                                                        Classes="disk-size-badge"
+                                                        Classes.large="{Binding IsLargeSize}">
+                                                        <TextBlock
+                                                            Classes="disk-size"
+                                                            Classes.nonzero="{Binding HasNonZeroSize}"
+                                                            Classes.large="{Binding IsLargeSize}"
+                                                            Text="{Binding SizeText}" />
+                                                    </Border>
+                                                    <StackPanel HorizontalAlignment="Right" Orientation="Horizontal" Spacing="6" IsEnabled="{Binding !IsBusy}">
+                                                        <Button
+                                                            Classes="group-toolbar"
+                                                            Content="{l:Localize HibernationReduce}"
+                                                            Command="{Binding $parent[Window].((local:MainViewModel)DataContext).SetHibernationModeCommand}"
+                                                            CommandParameter="Reduced" />
+                                                        <Button
+                                                            Classes="group-toolbar"
+                                                            Content="{l:Localize HibernationOff}"
+                                                            Command="{Binding $parent[Window].((local:MainViewModel)DataContext).SetHibernationModeCommand}"
+                                                            CommandParameter="Off" />
+                                                        <Button
+                                                            Classes="group-toolbar"
+                                                            Content="{l:Localize HibernationRestore}"
+                                                            Command="{Binding $parent[Window].((local:MainViewModel)DataContext).SetHibernationModeCommand}"
+                                                            CommandParameter="Full" />
+                                                    </StackPanel>
                                                 </StackPanel>
-                                            </StackPanel>
+                                            </Grid>
                                         </Grid>
                                     </Border>
                                 </DataTemplate>
@@ -1935,11 +2079,7 @@
                                 <!-- Relocation Row -->
                                 <DataTemplate DataType="local:DiskSpaceRelocationItem" x:DataType="local:DiskSpaceRelocationItem">
                                     <Border Classes="setting-card" Margin="0,0,0,8" Classes.large-size="{Binding IsLargeSize}">
-                                        <Grid ColumnDefinitions="* Auto Auto">
-                                            <Button Grid.Column="2" Margin="10,0,0,0" Classes="ask-ai" Click="AskAssistant"
-                                                    ToolTip.Tip="{l:Localize AiAsk}" AutomationProperties.Name="{l:Localize AiAsk}">
-                                                <PathIcon Data="{StaticResource AiSparkle}" />
-                                            </Button>
+                                        <Grid ColumnDefinitions="* Auto">
                                             <Grid Grid.Column="0" ColumnDefinitions="Auto *" RowDefinitions="Auto Auto Auto Auto Auto">
                                                 <CheckBox
                                                     Grid.Column="0"
@@ -1951,6 +2091,7 @@
                                                 <TextBlock
                                                     Grid.Column="1"
                                                     Grid.Row="0"
+                                                    Margin="0,0,16,0"
                                                     VerticalAlignment="Center"
                                                     Background="Transparent"
                                                     Cursor="Hand"
@@ -2010,74 +2151,93 @@
                                                     Minimum="0"
                                                     Value="{Binding ProgressPercent}" />
                                             </Grid>
-                                            <StackPanel
+                                            <Grid
                                                 Grid.Column="1"
                                                 MinWidth="110"
-                                                HorizontalAlignment="Right"
-                                                VerticalAlignment="Center"
-                                                Spacing="6">
-                                                <Border
-                                                    Classes="disk-size-badge"
-                                                    Classes.large="{Binding IsLargeSize}">
-                                                    <TextBlock
-                                                        Classes="disk-size"
-                                                        Classes.nonzero="{Binding HasNonZeroSize}"
-                                                        Classes.large="{Binding IsLargeSize}"
-                                                        Text="{Binding SizeText}" />
-                                                </Border>
-                                                <StackPanel
-                                                    HorizontalAlignment="Right"
-                                                    IsVisible="{Binding ShowMoveControls}"
-                                                    Orientation="Horizontal"
-                                                    Spacing="8">
-                                                    <ComboBox
-                                                        MinWidth="165"
-                                                        VerticalAlignment="Center"
-                                                        FontSize="12.5"
-                                                        IsEnabled="{Binding !IsBusy}"
-                                                        ItemsSource="{Binding TargetDrives}"
-                                                        SelectedItem="{Binding SelectedTargetDrive}">
-                                                        <ComboBox.ItemTemplate>
-                                                            <DataTemplate x:DataType="local:DriveOption">
-                                                                <TextBlock Text="{Binding Label}" />
-                                                            </DataTemplate>
-                                                        </ComboBox.ItemTemplate>
-                                                    </ComboBox>
-                                                    <Button
-                                                        VerticalAlignment="Center"
-                                                        Classes="cta-compact"
-                                                        Command="{Binding $parent[Window].((local:MainViewModel)DataContext).MoveDiskSpaceItemCommand}"
-                                                        CommandParameter="{Binding}"
-                                                        Content="{Binding MoveButtonText}" />
-                                                </StackPanel>
-                                                <TextBlock
-                                                    HorizontalAlignment="Right"
-                                                    FontSize="11.5"
-                                                    Foreground="{DynamicResource TertiaryTextBrush}"
-                                                    IsVisible="{Binding ShowMoveControls}"
-                                                    MaxWidth="340"
-                                                    TextWrapping="Wrap"
-                                                    Text="{Binding TargetPreview}" />
+                                                RowDefinitions="Auto *">
                                                 <Button
-                                                    Classes="ghost-toolbar"
-                                                    Padding="6,2"
+                                                    Grid.Row="0"
                                                     HorizontalAlignment="Right"
-                                                    FontSize="12"
-                                                    Command="{Binding $parent[Window].((local:MainViewModel)DataContext).RestoreDiskSpaceItemDefaultCommand}"
-                                                    CommandParameter="{Binding}"
-                                                    IsVisible="{Binding CanRestoreDefault}">
-                                                    <StackPanel Orientation="Horizontal" Spacing="4">
-                                                        <TextBlock Classes="glyph" FontSize="11" Text="&#xE7A7;" />
-                                                        <TextBlock Text="{l:Localize DiskSpaceRestoreDefault}" />
+                                                    VerticalAlignment="Top"
+                                                    Classes="ask-ai"
+                                                    Click="AskAssistant"
+                                                    ToolTip.Tip="{l:Localize AiAsk}"
+                                                    AutomationProperties.Name="{l:Localize AiAsk}">
+                                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Spacing="4">
+                                                        <PathIcon Data="{StaticResource AiSparkle}" />
+                                                        <TextBlock Classes="ask-ai-label" VerticalAlignment="Center" Text="{l:Localize AiAsk}" />
                                                     </StackPanel>
                                                 </Button>
-                                                <TextBlock
+                                                <StackPanel
+                                                    Grid.Row="1"
+                                                    Margin="0,6,0,0"
                                                     HorizontalAlignment="Right"
-                                                    FontSize="12"
-                                                    Foreground="{DynamicResource TertiaryTextBrush}"
-                                                    IsVisible="{Binding ShowNoTargetDrive}"
-                                                    Text="{l:Localize DiskSpaceNoTargetDrive}" />
-                                            </StackPanel>
+                                                    VerticalAlignment="Center"
+                                                    Spacing="6">
+                                                    <Border
+                                                        HorizontalAlignment="Right"
+                                                        Classes="disk-size-badge"
+                                                        Classes.large="{Binding IsLargeSize}">
+                                                        <TextBlock
+                                                            Classes="disk-size"
+                                                            Classes.nonzero="{Binding HasNonZeroSize}"
+                                                            Classes.large="{Binding IsLargeSize}"
+                                                            Text="{Binding SizeText}" />
+                                                    </Border>
+                                                    <StackPanel
+                                                        HorizontalAlignment="Right"
+                                                        IsVisible="{Binding ShowMoveControls}"
+                                                        Orientation="Horizontal"
+                                                        Spacing="8">
+                                                        <ComboBox
+                                                            MinWidth="165"
+                                                            VerticalAlignment="Center"
+                                                            FontSize="12.5"
+                                                            IsEnabled="{Binding !IsBusy}"
+                                                            ItemsSource="{Binding TargetDrives}"
+                                                            SelectedItem="{Binding SelectedTargetDrive}">
+                                                            <ComboBox.ItemTemplate>
+                                                                <DataTemplate x:DataType="local:DriveOption">
+                                                                    <TextBlock Text="{Binding Label}" />
+                                                                </DataTemplate>
+                                                            </ComboBox.ItemTemplate>
+                                                        </ComboBox>
+                                                        <Button
+                                                            VerticalAlignment="Center"
+                                                            Classes="cta-compact"
+                                                            Command="{Binding $parent[Window].((local:MainViewModel)DataContext).MoveDiskSpaceItemCommand}"
+                                                            CommandParameter="{Binding}"
+                                                            Content="{Binding MoveButtonText}" />
+                                                    </StackPanel>
+                                                    <TextBlock
+                                                        HorizontalAlignment="Right"
+                                                        FontSize="11.5"
+                                                        Foreground="{DynamicResource TertiaryTextBrush}"
+                                                        IsVisible="{Binding ShowMoveControls}"
+                                                        MaxWidth="340"
+                                                        TextWrapping="Wrap"
+                                                        Text="{Binding TargetPreview}" />
+                                                    <Button
+                                                        Classes="ghost-toolbar"
+                                                        Padding="6,2"
+                                                        HorizontalAlignment="Right"
+                                                        FontSize="12"
+                                                        Command="{Binding $parent[Window].((local:MainViewModel)DataContext).RestoreDiskSpaceItemDefaultCommand}"
+                                                        CommandParameter="{Binding}"
+                                                        IsVisible="{Binding CanRestoreDefault}">
+                                                        <StackPanel Orientation="Horizontal" Spacing="4">
+                                                            <TextBlock Classes="glyph" FontSize="11" Text="&#xE7A7;" />
+                                                            <TextBlock Text="{l:Localize DiskSpaceRestoreDefault}" />
+                                                        </StackPanel>
+                                                    </Button>
+                                                    <TextBlock
+                                                        HorizontalAlignment="Right"
+                                                        FontSize="12"
+                                                        Foreground="{DynamicResource TertiaryTextBrush}"
+                                                        IsVisible="{Binding ShowNoTargetDrive}"
+                                                        Text="{l:Localize DiskSpaceNoTargetDrive}" />
+                                                </StackPanel>
+                                            </Grid>
                                         </Grid>
                                     </Border>
                                 </DataTemplate>
@@ -2329,12 +2489,8 @@
                                         Content="{Binding}" />
                                 </DataTemplate>
                                 <DataTemplate DataType="startup:StartupItem" x:DataType="startup:StartupItem">
-                                    <Border Classes="setting-card" Margin="0,0,0,8" Padding="16,12">
-                                        <Grid ColumnDefinitions="* Auto Auto">
-                                            <Button Grid.Column="2" Margin="10,0,0,0" Classes="ask-ai" Click="AskAssistant"
-                                                    ToolTip.Tip="{l:Localize AiAsk}" AutomationProperties.Name="{l:Localize AiAsk}">
-                                                <PathIcon Data="{StaticResource AiSparkle}" />
-                                            </Button>
+                                    <Border Classes="setting-card" Margin="0,0,0,8">
+                                        <Grid ColumnDefinitions="* Auto">
                                             <StackPanel Grid.Column="0" Margin="0,0,18,0" Spacing="4">
                                                 <WrapPanel Orientation="Horizontal">
                                                     <TextBlock
@@ -2482,87 +2638,106 @@
                                                 </Border>
                                             </StackPanel>
 
-                                            <StackPanel
+                                            <Grid
                                                 Grid.Column="1"
                                                 MinWidth="176"
-                                                HorizontalAlignment="Right"
-                                                VerticalAlignment="Center"
-                                                Spacing="7">
-                                                <!-- Semantic Status Pill -->
-                                                <Grid HorizontalAlignment="Right">
-                                                    <Border Classes="status-pill status-success" IsVisible="{Binding IsStatusSuccess}">
-                                                        <StackPanel Orientation="Horizontal" Spacing="5">
-                                                            <Ellipse Width="6" Height="6" Fill="{DynamicResource SuccessDotBrush}" VerticalAlignment="Center" />
-                                                            <TextBlock FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource SuccessForegroundBrush}" Text="{Binding StatusText}" />
-                                                        </StackPanel>
-                                                    </Border>
-                                                    <Border Classes="status-pill status-warning" IsVisible="{Binding IsStatusWarning}">
-                                                        <TextBlock FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource WarningForegroundBrush}" Text="{Binding StatusText}" TextWrapping="Wrap" />
-                                                    </Border>
-                                                    <Border Classes="status-pill status-danger" IsVisible="{Binding IsStatusDanger}">
-                                                        <TextBlock FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource DangerForegroundBrush}" Text="{Binding StatusText}" TextWrapping="Wrap" />
-                                                    </Border>
-                                                    <Border Classes="status-pill status-neutral" IsVisible="{Binding IsStatusNeutral}">
-                                                        <TextBlock FontSize="11.5" Foreground="{DynamicResource NeutralBadgeForegroundBrush}" Text="{Binding StatusText}" TextWrapping="Wrap" />
-                                                    </Border>
-                                                </Grid>
+                                                RowDefinitions="Auto *">
+                                                <Button
+                                                    Grid.Row="0"
+                                                    HorizontalAlignment="Right"
+                                                    VerticalAlignment="Top"
+                                                    Classes="ask-ai"
+                                                    Click="AskAssistant"
+                                                    ToolTip.Tip="{l:Localize AiAsk}"
+                                                    AutomationProperties.Name="{l:Localize AiAsk}">
+                                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Spacing="4">
+                                                        <PathIcon Data="{StaticResource AiSparkle}" />
+                                                        <TextBlock Classes="ask-ai-label" VerticalAlignment="Center" Text="{l:Localize AiAsk}" />
+                                                    </StackPanel>
+                                                </Button>
 
-                                                <!-- Action Buttons -->
-                                                <StackPanel HorizontalAlignment="Right" Orientation="Horizontal" Spacing="6">
-                                                    <Button
-                                                        Classes="startup-action startup-allow"
-                                                        Classes.active="{Binding IsAllowed}"
-                                                        IsVisible="{Binding !IsRunOnce}"
-                                                        IsEnabled="{Binding CanChoose}"
-                                                        Command="{Binding $parent[Window].((local:MainViewModel)DataContext).AllowStartupItemCommand}"
-                                                        CommandParameter="{Binding}"
-                                                        Content="{l:Localize StartupAllow}" />
-                                                    <Button
-                                                        Classes="startup-action startup-deny"
-                                                        Classes.active="{Binding IsDenied}"
-                                                        IsVisible="{Binding !IsRunOnce}"
-                                                        IsEnabled="{Binding CanChoose}"
-                                                        Command="{Binding $parent[Window].((local:MainViewModel)DataContext).DenyStartupItemCommand}"
-                                                        CommandParameter="{Binding}"
-                                                        Content="{l:Localize StartupDeny}" />
-                                                    <Button
-                                                        Classes="startup-action startup-run-once"
-                                                        Padding="10,5"
-                                                        IsVisible="{Binding CanRunOnceAndDelete}"
-                                                        IsEnabled="{Binding CanRunOnceAndDeleteNow}"
-                                                        Command="{Binding $parent[Window].((local:MainViewModel)DataContext).RunOnceAndDeleteStartupItemCommand}"
-                                                        CommandParameter="{Binding}"
-                                                        ToolTip.Tip="{l:Localize StartupRunOnceAndDeleteHint}">
-                                                        <StackPanel Orientation="Horizontal" Spacing="5">
-                                                            <TextBlock Classes="glyph" FontSize="12" Text="&#xE768;" />
-                                                            <TextBlock VerticalAlignment="Center" Text="{l:Localize StartupRunOnceAndDelete}" />
-                                                        </StackPanel>
-                                                    </Button>
-                                                    <Button
-                                                        Classes="startup-action startup-delete"
-                                                        Padding="10,5"
-                                                        IsVisible="{Binding CanDelete}"
-                                                        IsEnabled="{Binding CanDeleteNow}"
-                                                        Command="{Binding $parent[Window].((local:MainViewModel)DataContext).DeleteStartupItemCommand}"
-                                                        CommandParameter="{Binding}"
-                                                        ToolTip.Tip="{l:Localize StartupDeleteHint}">
-                                                        <StackPanel Orientation="Horizontal" Spacing="5">
-                                                            <TextBlock Classes="glyph" FontSize="12.5" Text="&#xE74D;" />
-                                                            <TextBlock VerticalAlignment="Center" Text="{l:Localize StartupDelete}" />
-                                                        </StackPanel>
-                                                    </Button>
-                                                    <Button
-                                                        Classes="startup-action"
-                                                        Padding="9,5"
-                                                        IsVisible="{Binding !CanDelete}"
-                                                        IsEnabled="{Binding CanReveal}"
-                                                        Command="{Binding $parent[Window].((local:MainViewModel)DataContext).OpenStartupItemLocationCommand}"
-                                                        CommandParameter="{Binding}"
-                                                        ToolTip.Tip="{l:Localize StartupReveal}">
-                                                        <TextBlock Classes="glyph" FontSize="13" Text="&#xE838;" />
-                                                    </Button>
+                                                <StackPanel
+                                                    Grid.Row="1"
+                                                    Margin="0,6,0,0"
+                                                    HorizontalAlignment="Right"
+                                                    VerticalAlignment="Center"
+                                                    Spacing="7">
+                                                    <!-- Semantic Status Pill -->
+                                                    <Grid HorizontalAlignment="Right" VerticalAlignment="Center">
+                                                        <Border Classes="status-pill status-success" IsVisible="{Binding IsStatusSuccess}">
+                                                            <StackPanel Orientation="Horizontal" Spacing="5">
+                                                                <Ellipse Width="6" Height="6" Fill="{DynamicResource SuccessDotBrush}" VerticalAlignment="Center" />
+                                                                <TextBlock FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource SuccessForegroundBrush}" Text="{Binding StatusText}" />
+                                                            </StackPanel>
+                                                        </Border>
+                                                        <Border Classes="status-pill status-warning" IsVisible="{Binding IsStatusWarning}">
+                                                            <TextBlock FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource WarningForegroundBrush}" Text="{Binding StatusText}" TextWrapping="Wrap" />
+                                                        </Border>
+                                                        <Border Classes="status-pill status-danger" IsVisible="{Binding IsStatusDanger}">
+                                                            <TextBlock FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource DangerForegroundBrush}" Text="{Binding StatusText}" TextWrapping="Wrap" />
+                                                        </Border>
+                                                        <Border Classes="status-pill status-neutral" IsVisible="{Binding IsStatusNeutral}">
+                                                            <TextBlock FontSize="11.5" Foreground="{DynamicResource NeutralBadgeForegroundBrush}" Text="{Binding StatusText}" TextWrapping="Wrap" />
+                                                        </Border>
+                                                    </Grid>
+
+                                                    <!-- Action Buttons -->
+                                                    <StackPanel HorizontalAlignment="Right" Orientation="Horizontal" Spacing="6">
+                                                        <Button
+                                                            Classes="startup-action startup-allow"
+                                                            Classes.active="{Binding IsAllowed}"
+                                                            IsVisible="{Binding !IsRunOnce}"
+                                                            IsEnabled="{Binding CanChoose}"
+                                                            Command="{Binding $parent[Window].((local:MainViewModel)DataContext).AllowStartupItemCommand}"
+                                                            CommandParameter="{Binding}"
+                                                            Content="{l:Localize StartupAllow}" />
+                                                        <Button
+                                                            Classes="startup-action startup-deny"
+                                                            Classes.active="{Binding IsDenied}"
+                                                            IsVisible="{Binding !IsRunOnce}"
+                                                            IsEnabled="{Binding CanChoose}"
+                                                            Command="{Binding $parent[Window].((local:MainViewModel)DataContext).DenyStartupItemCommand}"
+                                                            CommandParameter="{Binding}"
+                                                            Content="{l:Localize StartupDeny}" />
+                                                        <Button
+                                                            Classes="startup-action startup-run-once"
+                                                            Padding="10,5"
+                                                            IsVisible="{Binding CanRunOnceAndDelete}"
+                                                            IsEnabled="{Binding CanRunOnceAndDeleteNow}"
+                                                            Command="{Binding $parent[Window].((local:MainViewModel)DataContext).RunOnceAndDeleteStartupItemCommand}"
+                                                            CommandParameter="{Binding}"
+                                                            ToolTip.Tip="{l:Localize StartupRunOnceAndDeleteHint}">
+                                                            <StackPanel Orientation="Horizontal" Spacing="5">
+                                                                <TextBlock Classes="glyph" FontSize="12" Text="&#xE768;" />
+                                                                <TextBlock VerticalAlignment="Center" Text="{l:Localize StartupRunOnceAndDelete}" />
+                                                            </StackPanel>
+                                                        </Button>
+                                                        <Button
+                                                            Classes="startup-action startup-delete"
+                                                            Padding="10,5"
+                                                            IsVisible="{Binding CanDelete}"
+                                                            IsEnabled="{Binding CanDeleteNow}"
+                                                            Command="{Binding $parent[Window].((local:MainViewModel)DataContext).DeleteStartupItemCommand}"
+                                                            CommandParameter="{Binding}"
+                                                            ToolTip.Tip="{l:Localize StartupDeleteHint}">
+                                                            <StackPanel Orientation="Horizontal" Spacing="5">
+                                                                <TextBlock Classes="glyph" FontSize="12.5" Text="&#xE74D;" />
+                                                                <TextBlock VerticalAlignment="Center" Text="{l:Localize StartupDelete}" />
+                                                            </StackPanel>
+                                                        </Button>
+                                                        <Button
+                                                            Classes="startup-action"
+                                                            Padding="9,5"
+                                                            IsVisible="{Binding !CanDelete}"
+                                                            IsEnabled="{Binding CanReveal}"
+                                                            Command="{Binding $parent[Window].((local:MainViewModel)DataContext).OpenStartupItemLocationCommand}"
+                                                            CommandParameter="{Binding}"
+                                                            ToolTip.Tip="{l:Localize StartupReveal}">
+                                                            <TextBlock Classes="glyph" FontSize="13" Text="&#xE838;" />
+                                                        </Button>
+                                                    </StackPanel>
                                                 </StackPanel>
-                                            </StackPanel>
+                                            </Grid>
                                         </Grid>
                                     </Border>
                                 </DataTemplate>
@@ -2744,37 +2919,48 @@
                                                     TextWrapping="Wrap" />
                                             </StackPanel>
 
-                                            <!-- Subtle Run Badge -->
-                                            <Border
-                                                Grid.Column="2"
-                                                Classes="tool-run-badge"
-                                                Margin="0,24,0,0"
-                                                Padding="8,3"
-                                                VerticalAlignment="Bottom"
-                                                Background="{DynamicResource ToolRunHintBackgroundBrush}"
-                                                BorderBrush="{DynamicResource ToolRunHintBorderBrush}"
-                                                BorderThickness="1"
-                                                CornerRadius="6"
-                                                IsHitTestVisible="False">
-                                                <StackPanel Orientation="Horizontal" Spacing="4">
-                                                    <TextBlock
-                                                        Classes="tool-run-text"
-                                                        FontSize="12"
-                                                        FontWeight="Medium"
-                                                        Foreground="{DynamicResource ToolRunHintForegroundBrush}"
-                                                        Text="{l:Localize RunTool}" />
-                                                    <TextBlock
-                                                        Classes="glyph tool-run-text"
-                                                        FontSize="10"
-                                                        Foreground="{DynamicResource ToolRunHintForegroundBrush}"
-                                                        Text="&#xE8A7;" />
-                                                </StackPanel>
-                                            </Border>
+                                            <!-- Right Action Slot (reserves top space for Ask AI & anchors Run badge bottom-right) -->
+                                            <Grid Grid.Column="2" Classes="tool-action-col">
+                                                <Border
+                                                    Classes="tool-run-badge"
+                                                    Margin="0,30,0,0"
+                                                    Padding="8,3"
+                                                    HorizontalAlignment="Right"
+                                                    VerticalAlignment="Bottom"
+                                                    Background="{DynamicResource ToolRunHintBackgroundBrush}"
+                                                    BorderBrush="{DynamicResource ToolRunHintBorderBrush}"
+                                                    BorderThickness="1"
+                                                    CornerRadius="6"
+                                                    IsHitTestVisible="False">
+                                                    <StackPanel Orientation="Horizontal" Spacing="4">
+                                                        <TextBlock
+                                                            Classes="tool-run-text"
+                                                            FontSize="12"
+                                                            FontWeight="Medium"
+                                                            Foreground="{DynamicResource ToolRunHintForegroundBrush}"
+                                                            Text="{l:Localize RunTool}" />
+                                                        <TextBlock
+                                                            Classes="glyph tool-run-text"
+                                                            FontSize="10"
+                                                            Foreground="{DynamicResource ToolRunHintForegroundBrush}"
+                                                            Text="&#xE8A7;" />
+                                                    </StackPanel>
+                                                </Border>
+                                            </Grid>
                                         </Grid>
                                     </Button>
-                                    <Button HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,6,7,0" Classes="ask-ai" Click="AskAssistant"
-                                            ToolTip.Tip="{l:Localize AiAsk}" AutomationProperties.Name="{l:Localize AiAsk}">
-                                        <PathIcon Data="{StaticResource AiSparkle}" />
+                                    <Button
+                                        HorizontalAlignment="Right"
+                                        VerticalAlignment="Top"
+                                        Margin="0,14,17,0"
+                                        Classes="ask-ai tool-ask-ai"
+                                        Click="AskAssistant"
+                                        ToolTip.Tip="{l:Localize AiAsk}"
+                                        AutomationProperties.Name="{l:Localize AiAsk}">
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Spacing="4">
+                                            <PathIcon Data="{StaticResource AiSparkle}" />
+                                            <TextBlock Classes="ask-ai-label" VerticalAlignment="Center" Text="{l:Localize AiAsk}" />
+                                        </StackPanel>
                                     </Button>
                                     </Grid>
                                 </DataTemplate>

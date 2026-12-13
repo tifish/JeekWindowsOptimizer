@@ -40,7 +40,13 @@ public static class DebugMcpContract
                 ["path"] = Prop("string", "Starting Visual ('MainWindow' or '#ControlName'; default 'MainWindow')."),
                 ["max_depth"] = Prop("integer", "Maximum depth (default 12)."),
             }),
-        Tool("screenshot", "Render the main window to PNG.", new()),
+        Tool("screenshot", "Render the main window to PNG, optionally previewing a theme, width, or hovered card state without persisting changes.",
+            new()
+            {
+                ["theme"] = Prop("string", "Optional temporary theme override: dark | light."),
+                ["hover_card_index"] = Prop("integer", "Optional 0-based visible card index to render in hover state."),
+                ["width"] = Prop("integer", "Optional temporary window width (920-2400)."),
+            }),
         Tool("select_tab", "Switch the main window to a tab, e.g. before a screenshot.",
             new()
             {
