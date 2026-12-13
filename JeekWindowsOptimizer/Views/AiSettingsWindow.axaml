@@ -1,0 +1,39 @@
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:v="using:JeekWindowsOptimizer.Views" xmlns:l="using:Jeek.Avalonia.Localization"
+        x:Class="JeekWindowsOptimizer.Views.AiSettingsWindow" x:DataType="v:AiAssistantViewModel"
+        Title="{l:Localize AiSettings}" Icon="/Assets/App.ico" Width="520" Height="620" MinWidth="460" MinHeight="450"
+        WindowStartupLocation="CenterScreen">
+    <Window.Styles>
+        <Style Selector="Button">
+            <Setter Property="Height" Value="32" />
+            <Setter Property="Padding" Value="10,0" />
+            <Setter Property="CornerRadius" Value="6" />
+            <Setter Property="HorizontalContentAlignment" Value="Center" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+        </Style>
+    </Window.Styles>
+    <ScrollViewer>
+        <StackPanel Margin="22" Spacing="12" IsEnabled="{Binding !Busy}">
+            <Grid ColumnDefinitions="* Auto">
+                <TextBlock Text="{l:Localize AiProvider}" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center" />
+                <Button Grid.Column="1" Content="{l:Localize AiRefresh}" Click="Refresh" />
+            </Grid>
+            <ComboBox HorizontalAlignment="Stretch" ItemsSource="{Binding Providers}" SelectedItem="{Binding Provider, Mode=TwoWay}" />
+            <TextBlock Text="{l:Localize AiMode}" FontWeight="SemiBold" />
+            <ComboBox HorizontalAlignment="Stretch" ItemsSource="{Binding Modes}" SelectedItem="{Binding Mode, Mode=TwoWay}" />
+            <SelectableTextBlock Text="{Binding Hint}" TextWrapping="Wrap" />
+            <Separator />
+            <Grid ColumnDefinitions="* 130">
+                <TextBlock Text="{l:Localize AiFont}" VerticalAlignment="Center" />
+                <NumericUpDown Grid.Column="1" Minimum="10" Maximum="28" ClipValueToMinMax="True"
+                               Value="{Binding FontSize, Mode=TwoWay}" FormatString="0" />
+            </Grid>
+            <CheckBox IsChecked="{Binding KeepSession, Mode=TwoWay}" Content="{l:Localize AiKeep}" />
+            <Separator />
+            <Button Content="{l:Localize AiConfigOpen}" Click="EditConfig" />
+            <TextBlock Text="{l:Localize AiConfigHint}" TextWrapping="Wrap" />
+            <SelectableTextBlock Text="{Binding ConfigNotice}" TextWrapping="Wrap" />
+            <SelectableTextBlock Text="{Binding Error}" TextWrapping="Wrap" Foreground="#D95754" />
+        </StackPanel>
+    </ScrollViewer>
+</Window>

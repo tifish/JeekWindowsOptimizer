@@ -5,17 +5,25 @@ using JeekTools.Agents.Windows.Terminal;
 
 namespace JeekWindowsOptimizer.Views;
 
-internal sealed class AiSessionProbe : IAgentProvider, IAgentLauncher
+internal sealed class AiSessionProbe(string id = "echo") : IAgentProvider, IAgentLauncher
 {
-    public AgentDescriptor Descriptor { get; } = new("echo", "Echo",
-        [new("cli", "CLI", AgentSurface.Terminal, [AgentLaunchMode.EmbeddedTerminal], new())]);
+    public AgentDescriptor Descriptor { get; } = new(id, id,
+        [new("cli", "CLI", AgentSurface.Terminal, [AgentLaunchMode.EmbeddedTerminal, AgentLaunchMode.ExternalTerminal,
+            AgentLaunchMode.Desktop, AgentLaunchMode.Ide], new())]);
+    internal bool Installed { get; set; } = true;
+    internal List<AgentLaunchMode> Launches { get; } = [];
 
     public Task<IReadOnlyList<AgentProviderInfo>> ProbeAsync(CancellationToken cancellationToken) =>
-        Task.FromResult<IReadOnlyList<AgentProviderInfo>>([new(Descriptor, Descriptor.Surfaces[0], AgentAvailability.Installed)]);
+        Task.FromResult<IReadOnlyList<AgentProviderInfo>>([new(Descriptor, Descriptor.Surfaces[0], Installed ? AgentAvailability.Installed : AgentAvailability.Missing)]);
 
     public AgentLaunchPlan Plan(AgentLaunchRequest request, AgentProviderInfo provider) => new(request, provider);
-    public Task<AgentLaunchResult> LaunchAsync(AgentLaunchPlan plan, CancellationToken cancellationToken) =>
-        Task.FromResult(new AgentLaunchResult(AgentLaunchStatus.TerminalCreated, new Echo()));
+    public Task<AgentLaunchResult> LaunchAsync(AgentLaunchPlan plan, CancellationToken cancellationToken)
+    {
+        Launches.Add(plan.Request.LaunchMode);
+        return Task.FromResult(plan.Request.LaunchMode == AgentLaunchMode.EmbeddedTerminal
+            ? new AgentLaunchResult(AgentLaunchStatus.TerminalCreated, new Echo())
+            : new AgentLaunchResult(AgentLaunchStatus.ExternalOpened));
+    }
 
     private sealed class Echo : IAgentTerminalSession
     {

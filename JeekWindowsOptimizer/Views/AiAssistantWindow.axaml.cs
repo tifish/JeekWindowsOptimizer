@@ -12,21 +12,26 @@ internal partial class AiAssistantWindow : Window
     private readonly Func<AiItemContext?> _current;
     private readonly Func<Task<bool>> _locate;
     private readonly Action _clear;
+    private readonly Action _settings;
+    private readonly Func<Task> _restart;
     private bool _shutdown;
 
-    internal AiAssistantWindow(AiAssistantViewModel model, Func<AiItemContext?> current, Func<Task<bool>> locate, Action clear)
+    internal AiAssistantWindow(AiAssistantViewModel model, Func<AiItemContext?> current, Func<Task<bool>> locate, Action clear,
+        Action settings, Func<Task> restart)
     {
         InitializeComponent();
         DataContext = _model = model;
         _current = current;
         _locate = locate;
         _clear = clear;
+        _settings = settings;
+        _restart = restart;
         Terminal.FontSize = model.FontSize;
         model.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName == nameof(model.FontSize)) Terminal.FontSize = model.FontSize;
         };
-        model.Controller.Stopped += (_, _, _) =>
+        model.SessionStopped += () =>
         {
             if (Dispatcher.UIThread.CheckAccess()) Terminal.Disconnect();
             else Dispatcher.UIThread.Post(() => { if (model.Controller.Session == null) Terminal.Disconnect(); });
@@ -53,13 +58,15 @@ internal partial class AiAssistantWindow : Window
         Close();
     }
 
-    private async void Start(object? sender, RoutedEventArgs e)
+    private async void Start(object? sender, RoutedEventArgs e) => await _restart();
+    private void Settings(object? sender, RoutedEventArgs e) => _settings();
+
+    internal async Task EnsureSessionAsync(bool restart)
     {
-        await _model.StartAsync(Terminal);
+        if (restart || !_model.CanReuse) await _model.StartAsync(Terminal);
         if (_model.Running) Terminal.Focus();
     }
     private async void Stop(object? sender, RoutedEventArgs e) => await _model.StopAsync();
-    private async void Refresh(object? sender, RoutedEventArgs e) => await _model.DiscoverAsync(true);
     private void Clear(object? sender, RoutedEventArgs e) => _clear();
     private async void Locate(object? sender, RoutedEventArgs e)
     {

@@ -3,25 +3,25 @@
         x:Class="JeekWindowsOptimizer.Views.AiAssistantWindow" x:DataType="v:AiAssistantViewModel"
         Title="{l:Localize AiAssistant}" Icon="/Assets/App.ico" Width="900" Height="680" MinWidth="620" MinHeight="490"
         WindowStartupLocation="CenterScreen">
+    <Window.Styles>
+        <Style Selector="Button">
+            <Setter Property="Height" Value="32" />
+            <Setter Property="Padding" Value="10,0" />
+            <Setter Property="CornerRadius" Value="6" />
+            <Setter Property="HorizontalContentAlignment" Value="Center" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+        </Style>
+    </Window.Styles>
     <Grid RowDefinitions="Auto Auto Auto * Auto Auto" Margin="12" RowSpacing="8">
-        <WrapPanel IsEnabled="{Binding !Busy}">
-            <ComboBox Width="198" Margin="0,0,6,4" ItemsSource="{Binding Providers}" SelectedItem="{Binding Provider, Mode=TwoWay}" />
-            <ComboBox Width="176" Margin="0,0,6,4" ItemsSource="{Binding Modes}" SelectedItem="{Binding Mode, Mode=TwoWay}" />
-            <Button Margin="0,0,6,4" Content="{l:Localize AiNew}" Click="Start" IsEnabled="{Binding Available}" />
-            <Button Margin="0,0,6,4" Content="{l:Localize AiStop}" Click="Stop" IsEnabled="{Binding Running}" />
-            <Button Margin="0,0,6,4" Content="{l:Localize AiRefresh}" Click="Refresh" />
-            <Button Margin="0,0,0,4" Content="{l:Localize Settings}">
-                <Button.Flyout>
-                    <Flyout>
-                        <StackPanel Spacing="6">
-                            <TextBlock Text="{l:Localize AiFont}" />
-                            <NumericUpDown Minimum="10" Maximum="28" Value="{Binding FontSize, Mode=TwoWay}" FormatString="0" />
-                            <CheckBox IsChecked="{Binding KeepSession, Mode=TwoWay}" Content="{l:Localize AiKeep}" />
-                        </StackPanel>
-                    </Flyout>
-                </Button.Flyout>
+        <Grid ColumnDefinitions="* Auto Auto Auto" ColumnSpacing="6" IsEnabled="{Binding !Busy}">
+            <TextBlock Text="{Binding AgentName}" FontWeight="SemiBold" FontSize="16" VerticalAlignment="Center" />
+            <Button Grid.Column="1" Content="{l:Localize AiNew}" Click="Start" />
+            <Button Grid.Column="2" Content="{l:Localize AiStop}" Click="Stop" IsEnabled="{Binding Running}" />
+            <Button Grid.Column="3" Width="32" Height="32" Padding="0" Click="Settings" ToolTip.Tip="{l:Localize AiSettings}"
+                    AutomationProperties.Name="{l:Localize AiSettings}">
+                <TextBlock FontFamily="Segoe Fluent Icons,Segoe MDL2 Assets" Text="&#xE713;" VerticalAlignment="Center" />
             </Button>
-        </WrapPanel>
+        </Grid>
         <Grid Grid.Row="1" ColumnDefinitions="Auto * Auto Auto Auto" ColumnSpacing="6" IsVisible="{Binding Linked}">
             <Border CornerRadius="5" Background="#28678FDD" Padding="8,4" VerticalAlignment="Center">
                 <TextBlock Text="{Binding KindLabel}" FontWeight="SemiBold" />
@@ -39,7 +39,7 @@
             <Button Grid.Column="3" Content="{l:Localize AiLocate}" Click="Locate" />
             <Button Grid.Column="4" Content="{l:Localize AiClear}" Click="Clear" />
         </Grid>
-        <Grid Grid.Row="2" ColumnDefinitions="* Auto" ColumnSpacing="8">
+        <Grid IsVisible="{Binding Linked}" Grid.Row="2" ColumnDefinitions="* Auto" ColumnSpacing="8">
             <TextBox Text="{Binding Draft, Mode=TwoWay}" PlaceholderText="{l:Localize AiDraft}" AcceptsReturn="True"
                      TextWrapping="Wrap" MinHeight="74" MaxHeight="112" />
             <StackPanel Grid.Column="1" Spacing="5">
@@ -52,15 +52,17 @@
                 <v:AgentTerminalControl x:Name="Terminal" IsVisible="{Binding Running}" RightClickAction="ContextMenu" />
                 <StackPanel IsVisible="{Binding !Running}" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="12" Margin="20">
                     <SelectableTextBlock Text="{Binding Hint}" TextWrapping="Wrap" TextAlignment="Center" />
-                    <Button Content="{l:Localize AiRefresh}" Click="Refresh" HorizontalAlignment="Center" IsVisible="{Binding !Available}" />
                 </StackPanel>
             </Grid>
         </Border>
         <SelectableTextBlock Grid.Row="4" Text="{Binding Error}" TextWrapping="Wrap" MaxHeight="60" Foreground="#D95754" />
-        <WrapPanel Grid.Row="5">
-            <TextBlock Text="{Binding Status}" Margin="0,0,16,0" />
-            <TextBlock Text="{Binding Permission}" FontWeight="SemiBold" Margin="0,0,16,0" />
-            <TextBlock Text="{Binding Mcp}" />
-        </WrapPanel>
+        <StackPanel Grid.Row="5">
+            <TextBlock Text="{l:Localize AiBrowser}" IsVisible="{Binding BrowserSession}" TextWrapping="Wrap" />
+            <WrapPanel>
+                <TextBlock Text="{Binding Status}" Margin="0,0,16,0" />
+                <TextBlock Text="{Binding Permission}" FontWeight="SemiBold" Margin="0,0,16,0" />
+                <TextBlock Text="{Binding Mcp}" />
+            </WrapPanel>
+        </StackPanel>
     </Grid>
 </Window>

@@ -599,7 +599,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     partial void OnShowOnlyNotOptimizedChanged(bool value)
     {
-        if (!_probe && !_isLoadingAutoUpdateSetting)
+        if (!_probe && !_isLoadingAutoUpdateSetting && _probeScope.Value == null)
             AppSettingsStore.SetShowOnlyNotOptimized(value);
         if (IsOptimizationTabSelected)
         {

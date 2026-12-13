@@ -112,12 +112,14 @@ public partial class MainWindow
 {
     private AiAssistantService? _assistant;
     internal AiAssistantService Assistant => _assistant ??= new(this, (MainViewModel)DataContext!);
-    private void OpenAssistant(object? sender, RoutedEventArgs e) => Assistant.Open();
+    private Task AssistantClick { get; set; } = Task.CompletedTask;
+    private void OpenAssistant(object? sender, RoutedEventArgs e) => AssistantClick = Assistant.OpenAsync();
+    private void OpenAiSettings(object? sender, RoutedEventArgs e) => Assistant.OpenSettings();
     private void AskAssistant(object? sender, RoutedEventArgs e)
     {
         if (sender is Control { DataContext: { } item } &&
-            AiItemContext.Items((MainViewModel)DataContext!).FirstOrDefault(x => x.Item == item) is { } context)
-            Assistant.Prepare(context);
+            Assistant.Find(item) is { } context)
+            AssistantClick = Assistant.OpenAsync(context);
     }
 
     internal async Task<bool> LocateAsync(AiItemContext target)

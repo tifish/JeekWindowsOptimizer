@@ -11,10 +11,14 @@ public static class DebugMcpContract
     public static JsonArray BuildToolList() => new(
         Tool("ai_status", "Read assistant window, provider, mode, session, permissions and association.", new()),
         Tool("ai_list_agents", "Refresh local agent availability and supported launch modes.", new()),
+        Tool("ai_open_settings", "Show agent preferences without launching a client.", new()),
+        Tool("ai_close_settings", "Close agent preferences.", new()),
         Tool("ai_open", "Open the non-modal AI assistant without starting a session.", new()),
         Tool("ai_close", "Hide the assistant respecting the keep-session setting.", new()),
         Tool("ai_stop", "Stop only the embedded agent.", new()),
+        Tool("ai_config_probe", "Check isolated agent overrides, fallback and DeepSeek Harness launch plans.", new()),
         Tool("ai_workspace_probe", "Verify workspace files in an isolated temporary directory.", new()),
+        Tool("ai_entry_probe", "Exercise one-click launch, reuse, preferences and card drafts using only simulated agents.", new()),
         Tool("ai_session_probe", "Exercise the embedded terminal with an isolated echo session and a local ConPTY round trip and exit.", new()),
         Tool("assistant_get_context", "Read the latest linked item snapshot, or hasContext=false.", new()),
         Tool("assistant_locate_item", "Locate a card in the main window.", new()

@@ -62,8 +62,8 @@ internal static class DebugMcpServer
 
         foreach (var name in new[]
                  {
-                     "ai_status", "ai_list_agents", "ai_open", "ai_close", "ai_stop", "ai_prepare_question",
-                     "ai_workspace_probe", "ai_session_probe", "assistant_get_context", "assistant_locate_item"
+                     "ai_open_settings", "ai_close_settings", "ai_status", "ai_list_agents", "ai_open", "ai_close", "ai_stop", "ai_prepare_question",
+                     "ai_entry_probe", "ai_config_probe", "ai_workspace_probe", "ai_session_probe", "assistant_get_context", "assistant_locate_item"
                  })
             host.AddTool(name, async args =>
             {

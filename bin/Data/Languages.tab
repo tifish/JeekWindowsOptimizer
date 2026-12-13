@@ -1088,6 +1088,11 @@ DeveloperRelocationBunName	Bun install cache	Bun 安装包缓存
 DeveloperRelocationBunDescription	Moves Bun's install cache to <Drive>:\UserProfile\.bun\install\cache using BUN_INSTALL_CACHE_DIR.	通过 BUN_INSTALL_CACHE_DIR 将 Bun 安装包缓存迁移到 <盘>:\UserProfile\.bun\install\cache。
 AiNotScanned	Not scanned	尚未扫描
 AiAssistant	AI assistant	AI 助手
+AiSettings	AI Agent settings	AI Agent 设置
+AiProvider	Default agent	默认 Agent
+AiMode	Launch mode	启动模式
+AiCopyFailed	Client opened. Clipboard unavailable. Ask the agent to read assistant_get_context.	客户端已打开，剪贴板不可用。请让 Agent 读取 assistant_get_context。
+AiCopied	Question copied. Paste it into the agent.	问题已复制，请粘贴到 Agent 对话框。
 AiAsk	Ask AI	问 AI
 AiAvailable	Available	可用
 AiMissing	Unavailable	未安装
@@ -1095,8 +1100,14 @@ AiEmbeddedTerminal	Embedded	内嵌终端
 AiExternalTerminal	External terminal	外部终端
 AiDesktop	Desktop	桌面客户端
 AiIde	IDE	IDE
-AiNew	New session	启动新会话
+AiNew	New session	新会话
 AiStop	Stop	停止
+AiConfigOpen	Edit Agents.json	编辑自定义配置 (Agents.json)
+AiConfigHint	Customize agents and MCP targets. Save, then click Detect again.	可自定义 Agent 和 MCP 目标。保存后点击“重新检测”。
+AiConfigPending	Stop the current session and click Detect again to apply changes.	请停止当前会话后点击“重新检测”以应用更改。
+AiConfigInvalid	Cannot load Agents.json. Using built-in settings.	无法加载 Agents.json，已使用内置配置。
+AiBrowser	Open the terminal URL in your browser. Copy and paste your question there.	请在浏览器打开终端显示的网址，复制问题并粘贴到网页中。
+AiManualWorkspace	Open this workspace manually in the client: {0}	请在客户端手动打开工作区：{0}
 AiRefresh	Detect again	重新检测
 AiFont	Terminal font size	终端字号
 AiKeep	Keep embedded session on close	关闭窗口后保留内嵌会话
@@ -1116,10 +1127,10 @@ AiStarting	Starting…	正在启动…
 AiExited	Exited	已退出
 AiExternal	Opened externally	已在外部打开
 AiFailed	Launch failed	启动失败
-AiReady	Start a session to chat here. Complete sign-in before sending your draft.	启动会话后可在此聊天。请先完成登录，再发送草稿。
-AiExternalHint	Start the client, then copy your question into its chat.	启动客户端后，请将问题复制到其对话框中。
+AiReady	Use New session to start again.	点击“新会话”可重新启动。
+AiExternalHint	Ask AI copies the question before opening this client.	点击“问 AI”会复制问题并打开此客户端。
 AiInstaller	Installer	安装程序
-AiInstallerHint	The desktop app is not installed. Starting opens its installer. Detect again after installation.	尚未安装桌面客户端，点击启动将打开安装程序。安装完成后请重新检测。
+AiInstallerHint	Install the desktop client and detect again.	请安装桌面客户端后重新检测。
 AiInstall	Install the selected client, then detect again.	请按以下指引安装所选客户端，然后重新检测。
 AiGone	This item is no longer available.	此项目已不可用。
 AiKindoptimization	Optimization	优化

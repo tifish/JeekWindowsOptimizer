@@ -1,18 +1,23 @@
 using System.Security.Principal;
 using System.Text.Json.Nodes;
 using Avalonia.Controls;
+using Avalonia.Input.Platform;
 using Jeek.Avalonia.Localization;
 using JeekTools.Agents;
 using JeekWindowsOptimizer.Mcp;
 
 namespace JeekWindowsOptimizer.Views;
 
-internal sealed class AiAssistantService(MainWindow main, MainViewModel vm)
+internal sealed partial class AiAssistantService(MainWindow main, MainViewModel vm, AiAssistantViewModel? model = null, Func<string, Task>? copy = null)
 {
     private AiAssistantWindow? _window;
-    private readonly AiAssistantViewModel _model = new();
+    private readonly AiAssistantViewModel _model = model ?? new();
+    private AiSettingsWindow? _settings;
+    private bool _opening;
+    private bool _shutdown;
     private (string Kind, string Id)? _key;
     private AiItemContext? Current => _key is { } key ? Find(key.Kind, key.Id) : null;
+    internal AiItemContext? Find(object item) => AiItemContext.Items(vm).FirstOrDefault(x => x.Item == item);
     private AiItemContext? Find(string kind, string id) => AiItemContext.Items(vm).FirstOrDefault(
         x => x.Kind.Equals(kind, StringComparison.OrdinalIgnoreCase) && x.Id.Equals(id, StringComparison.OrdinalIgnoreCase));
 
@@ -35,20 +40,20 @@ internal sealed class AiAssistantService(MainWindow main, MainViewModel vm)
 #endif
         ), new(McpApprovalMode.AllowServer, DebugMcpContract.BuildToolList().Select(t => t!["name"]!.ToString()).ToArray()));
 
-    internal static string EnsureWorkspace(string? root = null)
+    internal static string EnsureWorkspace(AgentRuntime runtime, string? root = null)
     {
         var body = "# JeekWindowsOptimizer\n\n" + Localizer.Get("AiInstructions") + "\n\n" +
             string.Join(", ", Server.Approval.Tools!) + "\n";
-        return new McpConfigManager("JeekWindowsOptimizer").EnsureWorkspace(root ?? Root,
+        return new McpConfigManager("JeekWindowsOptimizer", targets: runtime.Targets).EnsureWorkspace(root ?? Root,
             new AgentWorkspaceContent(McpAdapterRegistration.InstanceId, body, Server));
     }
 
-    private static JsonObject WorkspaceProbe()
+    internal static JsonObject WorkspaceProbe(AgentRuntime runtime)
     {
         var temp = Directory.CreateTempSubdirectory("jwo-agent-");
         try
         {
-            var dir = EnsureWorkspace(temp.FullName);
+            var dir = EnsureWorkspace(runtime, temp.FullName);
             var ok = File.ReadAllText(Path.Combine(dir, "AGENTS.md")).Contains("assistant_get_context")
                 && File.ReadAllText(Path.Combine(dir, "CLAUDE.md")).Contains("AGENTS.md")
                 && File.Exists(McpAdapterRegistry.AdapterPath);
@@ -57,35 +62,123 @@ internal sealed class AiAssistantService(MainWindow main, MainViewModel vm)
 #else
             ok &= !Server.Command.HasArguments;
 #endif
-            foreach (var target in McpConfigCatalog.All)
+            foreach (var target in runtime.Targets.Projects)
             {
-                var content = File.ReadAllText(target.ResolvePath(dir));
-                if (target.Format == McpConfigCatalog.ConfigFormat.Toml)
-                    ok &= content.Contains(McpConfigCatalog.BuildTomlEntry(target, Server));
-                else
+                var path = target.ResolvePath(dir);
+                ok &= target.Format switch
                 {
-                    var entry = JsonNode.Parse(content)![target.JsonRootKey!]![Server.Name]!;
-                    ok &= JsonNode.DeepEquals(entry, McpConfigCatalog.BuildJsonEntry(target, Server.Command));
-                }
+                    McpConfigCatalog.ConfigFormat.Json => JsonNode.DeepEquals(
+                        JsonNode.Parse(File.ReadAllText(path))?[target.JsonRootKey!]?[Server.Name],
+                        McpConfigCatalog.BuildJsonEntry(target, Server.Command)),
+                    McpConfigCatalog.ConfigFormat.Toml => File.ReadAllText(path).Contains(McpConfigCatalog.BuildTomlEntry(target, Server)),
+                    McpConfigCatalog.ConfigFormat.CordisPatch => CordisPatch.ContainsManagedServer(path, Server.Name),
+                    _ => false
+                };
             }
-            return new() { ["pass"] = ok, ["count"] = McpConfigCatalog.All.Count,
+            return new() { ["pass"] = ok, ["count"] = runtime.Targets.Projects.Count,
                 ["adapter"] = Server.Command.Command, ["arguments"] = string.Join(" ", Server.Command.Arguments) };
         }
         finally { temp.Delete(true); }
     }
 
-    public void Open()
+    private static void Show(Window window)
     {
-        if (_window == null)
+        if (!window.IsVisible) window.Show();
+        if (window.WindowState == WindowState.Minimized) window.WindowState = WindowState.Normal;
+        window.Activate();
+    }
+
+    private void ObserveLanguage()
+    {
+        if (_window == null && _settings == null) Localizer.LanguageChanged += RefreshLanguage;
+    }
+
+    internal void OpenSettings()
+    {
+        ObserveLanguage();
+        if (_settings == null)
         {
-            _window = new(_model, () => Current, LocateCurrent, Clear);
-            Localizer.LanguageChanged += RefreshLanguage;
+            _settings = new(_model);
+            _settings.Closed += (_, _) =>
+            {
+                _settings = null;
+                if (_window == null) Localizer.LanguageChanged -= RefreshLanguage;
+            };
         }
-        Refresh();
-        if (!_window.IsVisible) _window.Show();
-        if (_window.WindowState == WindowState.Minimized) _window.WindowState = WindowState.Normal;
-        _window.Activate();
-        _ = _model.DiscoverAsync();
+        Show(_settings);
+        _ = _model.DiscoverAsync(true);
+    }
+
+    private AiAssistantWindow ShowAssistant()
+    {
+        ObserveLanguage();
+        _window ??= new(_model, () => Current, LocateCurrent, Clear, OpenSettings, () => OpenAsync(restart: true));
+        Show(_window);
+        return _window;
+    }
+
+    internal async Task OpenAsync(AiItemContext? item = null, bool restart = false, bool preview = false)
+    {
+        if (item != null)
+        {
+            _key = (item.Kind, item.Id);
+            _model.UpdateContext(item, true);
+        }
+        if (_opening || _shutdown) return;
+        _opening = true;
+        try
+        {
+            if (restart && _model.Running) await _model.StopAsync();
+            await _model.DiscoverAsync(!preview);
+            if (_shutdown) return;
+            if (preview)
+            {
+                Refresh();
+                ShowAssistant();
+                return;
+            }
+            if (!_model.SelectAvailable())
+            {
+                OpenSettings();
+                return;
+            }
+            if (_model.Mode!.Value == AgentLaunchMode.EmbeddedTerminal)
+            {
+                if (_model.CanReuse && !restart) Refresh();
+                else _model.UpdateContext(Current);
+                await ShowAssistant().EnsureSessionAsync(restart);
+                return;
+            }
+
+            var copied = false;
+            if (item != null)
+            {
+                try
+                {
+                    if (copy != null) await copy(_model.Draft);
+                    else if (main.Clipboard != null) await main.Clipboard.SetTextAsync(_model.Draft);
+                    copied = copy != null || main.Clipboard != null;
+                }
+                catch (Exception) { /* A locked clipboard should not block launching the client. */ }
+            }
+            if (_shutdown) return;
+            await _model.StartAsync(null);
+            if (_model.State == "External")
+            {
+                _window?.Hide();
+                var status = item == null ? "AiExternal" : copied ? "AiCopied" : "AiCopyFailed";
+                var hint = _model.BrowserMode ? "AiBrowser" :
+                    _model.Mode.Info.Surface.Capabilities.SupportsWorkspace ? null : "AiManualWorkspace";
+                vm.SetStatus(() => Localizer.Get(status) + (hint == null ? "" : " " + string.Format(Localizer.Get(hint), Workspace)));
+            }
+            else OpenSettings();
+        }
+        catch (Exception ex)
+        {
+            _model.Error = ex.Message;
+            if (!_shutdown) OpenSettings();
+        }
+        finally { _opening = false; }
     }
 
     private void RefreshLanguage(object? sender, EventArgs e)
@@ -96,16 +189,9 @@ internal sealed class AiAssistantService(MainWindow main, MainViewModel vm)
 
     private void Refresh()
     {
-        try { EnsureWorkspace(); }
+        try { _model.PrepareWorkspace(); }
         catch (Exception ex) { _model.Error = ex.Message; }
         _model.UpdateContext(Current);
-    }
-
-    public void Prepare(AiItemContext item)
-    {
-        _key = (item.Kind, item.Id);
-        Open();
-        _model.UpdateContext(item, true);
     }
 
     private void Clear()
@@ -119,6 +205,8 @@ internal sealed class AiAssistantService(MainWindow main, MainViewModel vm)
     public void Shutdown()
     {
         Localizer.LanguageChanged -= RefreshLanguage;
+        _shutdown = true;
+        _settings?.Close();
         _window?.Shutdown();
         _ = _model.Controller.DisposeAsync();
     }
@@ -128,6 +216,9 @@ internal sealed class AiAssistantService(MainWindow main, MainViewModel vm)
         var context = Current?.Snapshot();
         return new()
         {
+            ["settingsOpen"] = _settings?.IsVisible == true,
+            ["defaultProvider"] = _model.Settings.Provider,
+            ["defaultMode"] = _model.Settings.Mode,
             ["open"] = _window?.IsVisible == true, ["provider"] = _model.Provider?.Id,
             ["mode"] = _model.Mode?.Value.ToString(), ["session"] = _model.State,
             ["running"] = _model.Controller.Session != null, ["administrator"] = Elevated,
@@ -144,14 +235,20 @@ internal sealed class AiAssistantService(MainWindow main, MainViewModel vm)
     {
         switch (name)
         {
-            case "ai_workspace_probe": return WorkspaceProbe();
+            case "ai_entry_probe": return await main.ProbeAssistantAsync(vm);
+            case "ai_config_probe": return await AiConfigProbe.RunAsync();
+            case "ai_workspace_probe":
+                await _model.DiscoverAsync();
+                return WorkspaceProbe(_model.Runtime);
             case "ai_session_probe": return await AiSessionProbe.RunAsync();
             case "assistant_get_context": return Current?.Snapshot() ?? new() { ["hasContext"] = false };
             case "ai_list_agents":
                 await _model.DiscoverAsync(true);
                 return new() { ["agents"] = _model.AgentList() };
             case "ai_status": await _model.DiscoverAsync(); break;
-            case "ai_open": Open(); await _model.DiscoverAsync(); break;
+            case "ai_open": await OpenAsync(preview: true); break;
+            case "ai_open_settings": OpenSettings(); await _model.DiscoverAsync(); break;
+            case "ai_close_settings": _settings?.Close(); break;
             case "ai_close":
                 if (_window?.IsVisible == true) await _window.HideAssistantAsync();
                 break;
@@ -165,9 +262,8 @@ internal sealed class AiAssistantService(MainWindow main, MainViewModel vm)
                     return new() { ["error"] = "Item not found" };
                 if (name == "assistant_locate_item")
                     return new() { ["located"] = await main.LocateAsync(item), ["tab"] = vm.SelectedTabIndex };
-                Prepare(item);
+                await OpenAsync(item, preview: true);
                 var generatedDraft = _model.Draft;
-                await _model.DiscoverAsync();
                 var status = Status();
                 status["draft"] = generatedDraft;
                 return status;

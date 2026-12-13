@@ -275,17 +275,34 @@
         </Style>
 
         <!-- Header Utility Icon Buttons -->
+        <Style Selector="Button.ask-ai, Button.titlebar-icon">
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="HorizontalContentAlignment" Value="Center" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="CornerRadius" Value="6" />
+            <Setter Property="Padding" Value="0" />
+        </Style>
+        <Style Selector="Button.ask-ai">
+            <Setter Property="Height" Value="30" />
+            <Setter Property="MinHeight" Value="30" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Padding" Value="9,0" />
+        </Style>
         <Style Selector="Button.titlebar-icon">
             <Setter Property="Width" Value="32" />
             <Setter Property="Height" Value="32" />
-            <Setter Property="Padding" Value="0" />
             <Setter Property="Background" Value="Transparent" />
             <Setter Property="BorderThickness" Value="0" />
-            <Setter Property="CornerRadius" Value="6" />
             <Setter Property="Cursor" Value="Hand" />
         </Style>
+        <Style Selector="Border#AppHeaderBar">
+            <Setter Property="Padding" Value="16,9" />
+        </Style>
+        <Style Selector="Window.compact Border#AppHeaderBar">
+            <Setter Property="Padding" Value="8,9" />
+        </Style>
         <Style Selector="Window.compact TabStrip.app-nav-tabs TabItem">
-            <Setter Property="Padding" Value="3,4" />
+            <Setter Property="Padding" Value="1,4" />
             <Setter Property="FontSize" Value="12" />
         </Style>
         <Style Selector="Window.compact TabStrip.app-nav-tabs Border.tab-badge, Window.compact TabStrip.app-nav-tabs Border.tab-badge-warn">
@@ -295,6 +312,8 @@
             <Setter Property="IsVisible" Value="False" />
         </Style>
         <Style Selector="Button.titlebar-icon.assistant">
+            <Setter Property="Background" Value="{DynamicResource SubtleSurfaceBrush}" />
+            <Setter Property="FontSize" Value="13" />
             <Setter Property="Width" Value="NaN" />
             <Setter Property="MinWidth" Value="32" />
             <Setter Property="Padding" Value="6,0" />
@@ -836,7 +855,6 @@
         <Border
             x:Name="AppHeaderBar"
             Grid.Row="0"
-            Padding="16,9,16,9"
             Background="{DynamicResource SurfaceSidebarBrush}"
             BorderBrush="{DynamicResource DividerBrush}"
             BorderThickness="0,0,0,1">
@@ -924,10 +942,10 @@
                 <!-- Right: Inline Search + Compact Utility Controls -->
                 <StackPanel
                     Grid.Column="1"
-                    Margin="12,0,0,0"
+                    Margin="6,0,0,0"
                     VerticalAlignment="Center"
                     Orientation="Horizontal"
-                    Spacing="6">
+                    Spacing="4">
 
                     <TextBox
                         x:Name="SearchTextBox"
@@ -959,6 +977,13 @@
                         </TextBox.InnerRightContent>
                     </TextBox>
 
+                    <Button x:Name="AssistantButton" Classes="titlebar-icon assistant" Click="OpenAssistant"
+                            ToolTip.Tip="{l:Localize AiAssistant}" AutomationProperties.Name="{l:Localize AiAssistant}">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock VerticalAlignment="Center" Classes="ai-label" Text="{l:Localize AiAssistant}" FontWeight="SemiBold" />
+                            <TextBlock VerticalAlignment="Center" Classes="ai-short" Text="AI" FontWeight="Bold" />
+                        </StackPanel>
+                    </Button>
                     <Border
                         Width="1"
                         Height="18"
@@ -1064,12 +1089,9 @@
                         </Button.Flyout>
                     </Button>
 
-                    <Button x:Name="AssistantButton" Classes="titlebar-icon assistant" Click="OpenAssistant"
-                            ToolTip.Tip="{l:Localize AiAssistant}" AutomationProperties.Name="{l:Localize AiAssistant}">
-                        <StackPanel Orientation="Horizontal">
-                            <TextBlock Classes="ai-label" Text="{l:Localize AiAssistant}" FontWeight="SemiBold" />
-                            <TextBlock Classes="ai-short" Text="AI" FontWeight="Bold" />
-                        </StackPanel>
+                    <Button x:Name="AiSettingsButton" Classes="titlebar-icon" Click="OpenAiSettings"
+                            ToolTip.Tip="{l:Localize AiSettings}" AutomationProperties.Name="{l:Localize AiSettings}">
+                        <TextBlock Classes="titlebar-glyph-text" Text="&#xE99A;" />
                     </Button>
                     <!-- Settings -->
                     <Button Classes="titlebar-icon" ToolTip.Tip="{l:Localize Settings}">
@@ -1289,8 +1311,7 @@
                                 <DataTemplate DataType="local:OptimizationItem" x:DataType="local:OptimizationItem">
                                     <Border Classes="setting-card" Margin="0,0,0,8">
                                         <Grid ColumnDefinitions="* Auto Auto" RowDefinitions="Auto Auto">
-                                            <Button Grid.Column="2" Margin="6,0,0,0" VerticalAlignment="Center" Padding="6,3"
-                                                    FontSize="12" Classes="ask-ai" Click="AskAssistant" Content="{l:Localize AiAsk}" />
+                                            <Button Grid.Column="2" Margin="6,0,0,0" Classes="ask-ai" Click="AskAssistant" Content="{l:Localize AiAsk}" />
                                             <Grid Grid.Row="0" Grid.Column="0" ColumnDefinitions="Auto *" RowDefinitions="Auto Auto">
                                                 <CheckBox
                                                     Grid.Column="0"
@@ -1712,8 +1733,7 @@
                                 <DataTemplate DataType="local:DiskSpaceCleanupItem" x:DataType="local:DiskSpaceCleanupItem">
                                     <Border Classes="setting-card" Margin="0,0,0,8" Classes.large-size="{Binding IsLargeSize}">
                                         <Grid ColumnDefinitions="* Auto Auto">
-                                            <Button Grid.Column="2" Margin="6,0,0,0" VerticalAlignment="Center" Padding="6,3"
-                                                    FontSize="12" Classes="ask-ai" Click="AskAssistant" Content="{l:Localize AiAsk}" />
+                                            <Button Grid.Column="2" Margin="6,0,0,0" Classes="ask-ai" Click="AskAssistant" Content="{l:Localize AiAsk}" />
                                             <Grid ColumnDefinitions="Auto *" RowDefinitions="Auto Auto Auto Auto">
                                                 <CheckBox
                                                     Grid.Column="0"
@@ -1809,8 +1829,7 @@
                                 <DataTemplate DataType="local:HibernationDiskSpaceItem" x:DataType="local:HibernationDiskSpaceItem">
                                     <Border Classes="setting-card" Margin="0,0,0,8" Classes.large-size="{Binding IsLargeSize}">
                                         <Grid ColumnDefinitions="* Auto Auto">
-                                            <Button Grid.Column="2" Margin="6,0,0,0" VerticalAlignment="Center" Padding="6,3"
-                                                    FontSize="12" Classes="ask-ai" Click="AskAssistant" Content="{l:Localize AiAsk}" />
+                                            <Button Grid.Column="2" Margin="6,0,0,0" Classes="ask-ai" Click="AskAssistant" Content="{l:Localize AiAsk}" />
                                             <StackPanel Grid.Column="0" Margin="0,0,24,0" Spacing="5">
                                                 <StackPanel Orientation="Horizontal" Spacing="8">
                                                     <TextBlock
@@ -1875,8 +1894,7 @@
                                 <DataTemplate DataType="local:DiskSpaceRelocationItem" x:DataType="local:DiskSpaceRelocationItem">
                                     <Border Classes="setting-card" Margin="0,0,0,8" Classes.large-size="{Binding IsLargeSize}">
                                         <Grid ColumnDefinitions="* Auto Auto">
-                                            <Button Grid.Column="2" Margin="6,0,0,0" VerticalAlignment="Center" Padding="6,3"
-                                                    FontSize="12" Classes="ask-ai" Click="AskAssistant" Content="{l:Localize AiAsk}" />
+                                            <Button Grid.Column="2" Margin="6,0,0,0" Classes="ask-ai" Click="AskAssistant" Content="{l:Localize AiAsk}" />
                                             <Grid Grid.Column="0" ColumnDefinitions="Auto *" RowDefinitions="Auto Auto Auto Auto Auto">
                                                 <CheckBox
                                                     Grid.Column="0"
@@ -2268,8 +2286,7 @@
                                 <DataTemplate DataType="startup:StartupItem" x:DataType="startup:StartupItem">
                                     <Border Classes="setting-card" Margin="0,0,0,8" Padding="16,12">
                                         <Grid ColumnDefinitions="* Auto Auto">
-                                            <Button Grid.Column="2" Margin="6,0,0,0" VerticalAlignment="Center" Padding="6,3"
-                                                    FontSize="12" Classes="ask-ai" Click="AskAssistant" Content="{l:Localize AiAsk}" />
+                                            <Button Grid.Column="2" Margin="6,0,0,0" Classes="ask-ai" Click="AskAssistant" Content="{l:Localize AiAsk}" />
                                             <StackPanel Grid.Column="0" Margin="0,0,18,0" Spacing="4">
                                                 <WrapPanel Orientation="Horizontal">
                                                     <TextBlock
@@ -2602,7 +2619,7 @@
                         Grid.Row="1"
                         VerticalAlignment="Stretch"
                         VerticalScrollBarVisibility="Visible">
-                        <ItemsControl x:Name="ToolGroupsItemsControl" Margin="0,0,4,16" ItemsSource="{Binding ToolDisplayRows}">
+                        <ItemsControl x:Name="ToolGroupsItemsControl" Margin="0,0,16,16" ItemsSource="{Binding ToolDisplayRows}">
                             <ItemsControl.ItemsPanel>
                                 <ItemsPanelTemplate>
                                     <VirtualizingStackPanel />
@@ -2706,8 +2723,7 @@
                                             </Border>
                                         </Grid>
                                     </Button>
-                                    <Button Grid.Column="1" Margin="2,0,6,8" Padding="5,3" VerticalAlignment="Center"
-                                            FontSize="12" Classes="ask-ai" Click="AskAssistant" Content="{l:Localize AiAsk}" />
+                                    <Button Grid.Column="1" Margin="2,0,6,10" Classes="ask-ai" Click="AskAssistant" Content="{l:Localize AiAsk}" />
                                     </Grid>
                                 </DataTemplate>
                             </ItemsControl.DataTemplates>
