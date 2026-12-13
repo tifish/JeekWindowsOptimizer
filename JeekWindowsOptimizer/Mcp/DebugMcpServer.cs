@@ -179,6 +179,11 @@ internal static class DebugMcpServer
             var text = await task;
             return ToolText(text, isError: !text.TrimEnd().EndsWith("All checks passed.", StringComparison.Ordinal));
         });
+        host.AddTool("startup_driver_probe", async _ =>
+        {
+            var text = await Task.Run(StartupDeleteProbe.RunDriverChecks);
+            return ToolText(text, isError: text.Contains("FAIL", StringComparison.Ordinal));
+        });
         host.AddTool("startup_delete_probe", async _ =>
         {
             var task = await OnUiAsync(StartupDeleteProbe.RunAsync);
@@ -1394,6 +1399,13 @@ internal static class DebugMcpServer
             sb.AppendLine($"  command={item.Command}");
         sb.AppendLine($"  signer={item.SignerKind} publisher={item.Publisher ?? "(none)"}");
         sb.AppendLine($"  enabled={item.IsEnabled} canToggle={item.CanToggle} orphaned={item.IsOrphaned} canDelete={item.CanDelete} canRunOnceAndDelete={item.CanRunOnceAndDelete}");
+        if (item.Kind == StartupItemKind.Driver)
+        {
+            var start = (int?)new WindowsService(item.Name).GetStartModeFromRegistry();
+            sb.AppendLine($"  start={start} bootCritical={start is 0 or 1} protected={item.ReadOnlyReasonKey == "StartupStatusBootCritical"}");
+            if (start == 4)
+                sb.AppendLine($"  restoreStart={StartupLocalState.RecallServiceStart(item.Name)}");
+        }
         sb.AppendLine($"  applying={item.IsApplying} deleting={item.IsDeleting} runningOnce={item.IsRunningOnce} canChoose={item.CanChoose} canDeleteNow={item.CanDeleteNow} canRunOnceAndDeleteNow={item.CanRunOnceAndDeleteNow}");
         if (item.IsScheduledTask)
         {

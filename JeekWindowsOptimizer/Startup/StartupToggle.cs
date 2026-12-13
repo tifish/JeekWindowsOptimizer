@@ -213,17 +213,21 @@ public static class StartupToggle
     private static StartupToggleResult ApplyService(StartupItem item, bool enabled)
     {
         var isDriver = item.Kind == StartupItemKind.Driver;
-        var current = ServiceRegistryScanner.ReadMutableStart(item);
+        var start = StartupLocalState.RecallServiceStart(item.Name);
+        var current = ServiceRegistryScanner.ReadMutableStart(item, start);
 
         if (enabled)
         {
             if (current != StartDisabled)
                 return StartupToggleResult.Ok(serviceState: isDriver ? null : ServiceRegistryScanner.ReadRuntimeSnapshot(item.Name));
             // Put back the start type the service had before it was denied, not a guessed default.
-            var start = StartupLocalState.RecallServiceStart(item.Name);
+            if (!isDriver && start is 0 or 1)
+                return StartupToggleResult.Fail(Localizer.Get("StartupRegistrationChanged"));
             if (!ServiceRegistryScanner.SetStartMode(item.Name, start, out var enableError))
                 return StartupToggleResult.Fail(enableError);
 
+            if (isDriver && (int?)new WindowsService(item.Name).GetStartModeFromRegistry() != start)
+                return StartupToggleResult.Fail(Localizer.Get("StartupRegistrationChanged"));
             StartupLocalState.ForgetServiceStart(item.Name);
 
             if (isDriver)

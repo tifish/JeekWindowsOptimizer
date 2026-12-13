@@ -281,7 +281,7 @@ public class WindowsService(string serviceName)
         return found;
     }
 
-    private StartMode? GetStartModeFromRegistry()
+    internal StartMode? GetStartModeFromRegistry()
     {
         try
         {

@@ -15,7 +15,7 @@ internal sealed class StartupLocalSettings
 
     /// <summary>
     ///     Start type a service or driver had before it was denied, so allowing it again restores
-    ///     Automatic or Manual exactly as it was instead of guessing.
+    ///     Boot, System, Automatic or Manual exactly as it was instead of guessing.
     /// </summary>
     public Dictionary<string, int>? OriginalServiceStart { get; set; }
 }
@@ -50,7 +50,8 @@ public static class StartupLocalState
             var starts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
             if (settings.OriginalServiceStart is { } saved)
                 foreach (var pair in saved)
-                    starts.TryAdd(pair.Key, pair.Value);
+                    if (pair.Value is >= 0 and <= 3)
+                        starts.TryAdd(pair.Key, pair.Value);
             settings.OriginalServiceStart = starts;
             _settings = settings;
             _loaded = true;
@@ -114,17 +115,24 @@ public static class StartupLocalState
             EnsureLoaded();
             // Only the pre-denial value is interesting. Overwriting it with the disabled value we
             // just wrote would destroy the only record of what to restore.
-            if (start == 4 || _settings.OriginalServiceStart!.ContainsKey(serviceName))
+            if (start is < 0 or > 3)
                 return;
 
-            _settings.OriginalServiceStart[serviceName] = start;
+            var starts = _settings.OriginalServiceStart!;
+            var hadPrevious = starts.TryGetValue(serviceName, out var previous);
+            if (hadPrevious && previous == start)
+                return;
+            starts[serviceName] = start;
             try
             {
                 SharedDataFile.WriteAllTextAtomic(FilePath, JsonSettingsFile.Serialize(_settings, OptimizerJsonContext.Default.StartupLocalSettings));
             }
             catch
             {
-                _settings.OriginalServiceStart.Remove(serviceName);
+                if (hadPrevious)
+                    starts[serviceName] = previous;
+                else
+                    starts.Remove(serviceName);
                 throw;
             }
         }

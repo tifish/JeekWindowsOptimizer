@@ -123,7 +123,7 @@ public static class StartupItemManager
             {
                 SignatureTrust.Valid when signature.IsWindowsComponent => StartupSignerKind.Windows,
                 SignatureTrust.Valid when signature.IsMicrosoft => StartupSignerKind.Microsoft,
-                SignatureTrust.Valid => StartupSignerKind.ThirdParty,
+                SignatureTrust.Valid when signature.IsThirdParty => StartupSignerKind.ThirdParty,
                 SignatureTrust.Invalid => StartupSignerKind.Invalid,
                 _ => StartupSignerKind.Unsigned,
             };

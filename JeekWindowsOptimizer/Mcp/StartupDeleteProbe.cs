@@ -285,7 +285,7 @@ internal static class StartupDeleteProbe
 
             check("orphaned service is scanned as deletable",
                 svcItem is { IsOrphaned: true, CanDelete: true });
-            check("boot-critical driver stays non-deletable even when orphaned",
+            check("unidentified boot-critical driver stays non-deletable even when orphaned",
                 bootItem is { IsOrphaned: true, CanToggle: false, CanDelete: false });
 
             if (svcItem is not null)
@@ -301,10 +301,10 @@ internal static class StartupDeleteProbe
 
             if (bootItem is not null)
             {
-                check("live guard rejects changing a boot driver", !CanChangeStart(bootItem));
+                check("live guard rejects changing an unidentified boot driver", !CanChangeStart(bootItem));
                 var refused = StartupToggle.Delete(bootItem);
                 using var probe = Registry.LocalMachine.OpenSubKey($@"{ServicesPath}\{bootName}");
-                check("delete refuses a boot-critical driver and leaves its key intact",
+                check("delete refuses an unidentified boot-critical driver and leaves its key intact",
                     !refused.Succeeded && probe is not null);
             }
         }
@@ -316,9 +316,200 @@ internal static class StartupDeleteProbe
         }
     }
 
+    internal static string RunDriverChecks()
+    {
+        var report = new StringBuilder();
+        void Check(string label, bool ok) => report.AppendLine($"{(ok ? "PASS" : "FAIL")}  {label}");
+
+        var vendor = new FileSignature(SignatureTrust.Valid, "Vendor", false, false);
+        Check("valid third party", vendor.IsThirdParty);
+        Check("Windows protected", !(vendor with { IsWindowsComponent = true }).IsThirdParty);
+        Check("Microsoft protected", !(vendor with { IsMicrosoft = true }).IsThirdParty);
+        Check("unknown signer protected", !(vendor with { SignerName = null }).IsThirdParty);
+        Check("invalid protected", !(vendor with { Trust = SignatureTrust.Invalid }).IsThirdParty);
+        Check("unsigned protected", !FileSignature.None.IsThirdParty);
+
+        const string whql = "Microsoft Windows Hardware Compatibility Publisher";
+        Check("nvlddmkm Windows platform name allowed", FileSignatureInfo.Classify(0, whql,
+            "NVIDIA Corporation", "Copyright NVIDIA Corporation", "NVIDIA Windows Kernel Mode Driver")
+            is { IsThirdParty: true, IsMicrosoft: false });
+        Check("Windows OS product protected", !FileSignatureInfo.Classify(0, whql, "Vendor", null,
+            "Windows® Operating System").IsThirdParty);
+        Check("Windows company protected", !FileSignatureInfo.Classify(0, whql, "Windows", null, null).IsThirdParty);
+        Check("WHQL Microsoft PE protected", !FileSignatureInfo.Classify(0, whql, "Microsoft Corporation",
+            null, "Microsoft Gaming Filesystem Driver").IsThirdParty);
+        Check("WHQL missing company protected", !FileSignatureInfo.Classify(0, whql, null, null, null).IsThirdParty);
+        Check("Third Party unknown company protected", !FileSignatureInfo.Classify(0,
+            "Microsoft Windows Third Party Component CA", "Unknown", null, null).IsThirdParty);
+        Check("WHQL vendor allowed", FileSignatureInfo.Classify(0, whql, "Vendor", null, null).IsThirdParty);
+        Check("WHQL conflicting copyright protected",
+            !FileSignatureInfo.Classify(0, whql, "Vendor", "Copyright Microsoft", null).IsThirdParty);
+        Check("direct signer conflicting product protected",
+            !FileSignatureInfo.Classify(0, "Vendor", "Vendor", null, "Xbox").IsThirdParty);
+        string[] infLines = ["[Version]", "Provider=%Vendor%", "[Strings]", "Vendor=\"Vendor\""];
+        Check("INF vendor confirmed", ServiceRegistryScanner.MatchesVendorInf("Vendor", infLines));
+        Check("INF mismatch protected", !ServiceRegistryScanner.MatchesVendorInf("Other", infLines));
+        Check("INF Microsoft copyright protected",
+            !ServiceRegistryScanner.MatchesVendorInf("Vendor", [.. infLines, "; Copyright Microsoft Corporation"]));
+        Check("INF unresolved provider protected",
+            !ServiceRegistryScanner.MatchesVendorInf("Vendor", ["[Version]", "Provider=%Missing%"]));
+        Check("INF conflicting localized provider protected",
+            !ServiceRegistryScanner.MatchesVendorInf("Vendor", [.. infLines, "[Strings.0409]", "Vendor=Other"]));
+        Check("INF MSFT provider token protected", !ServiceRegistryScanner.MatchesVendorInf("Vendor",
+            ["[Version]", "Provider=%MSFT%", "[Strings]", "MSFT=Vendor"]));
+        string[] nvidia = ["; Copyright (C) NVIDIA Corporation", "[Version]", "Provider=%ManufacturerName%",
+            "[Manufacturer]", "%Mfg%=Standard,NTamd64", "[SourceDisksNames]", "3426 = windows cd",
+            "[Strings]", "ManufacturerName=\"NVIDIA\"", "[Strings.0409]", "Mfg=NVIDIA"];
+        Check("oem16 NVIDIA Windows CD allowed", ServiceRegistryScanner.MatchesVendorInf("NVIDIA", nvidia));
+        Check("INF localized Xbox manufacturer protected", !ServiceRegistryScanner.MatchesVendorInf("NVIDIA",
+            [.. nvidia, "[Strings.0407]", "Mfg=Xbox"]));
+        Check("INF MSFT manufacturer token protected", !ServiceRegistryScanner.MatchesVendorInf("NVIDIA",
+            [.. nvidia, "MSFT=NVIDIA", "[Manufacturer]", "%MSFT%=Models"]));
+        Check("INF copyright string protected", !ServiceRegistryScanner.MatchesVendorInf("NVIDIA",
+            [.. nvidia, "Notice=\"© Microsoft Corporation\""]));
+        Check("INF Xbox alias protected", !ServiceRegistryScanner.MatchesVendorInf("Xbox",
+            ["; Copyright Microsoft Corporation", "[Version]", "Provider=%MSFT%", "[Strings]", "MSFT=\"Xbox\""]));
+
+        var name = $"JeekDriverProbe_{Guid.NewGuid():N}";
+        var path = $@"{ServicesPath}\{name}";
+        StartupItem Read() => Materialize(ServiceRegistryScanner.ScanSingle(name)
+            ?? throw new InvalidOperationException("Missing driver fixture."));
+        try
+        {
+            using var key = Registry.LocalMachine.CreateSubKey(path, true, RegistryOptions.Volatile);
+            key.SetValue("Type", 1);
+            key.SetValue("Start", 0);
+            var unknown = Read();
+            Check("default image, unknown owner", unknown is { IsOrphaned: true, CanToggle: false, CanDelete: false }
+                && !CanChangeStart(unknown));
+            key.SetValue("Start", 3);
+            Check("manual driver unchanged", Read() is { CanToggle: true, CanDelete: true });
+            key.SetValue("Start", 0);
+
+            // Borrow only paths and owner names. All state changes target our volatile key.
+            using var files = Registry.LocalMachine.OpenSubKey(@"SYSTEM\DriverDatabase\DriverInfFiles");
+            var packages = files?.GetSubKeyNames() ?? [];
+            foreach (var (source, allowed) in new[] { ("Xvdd", false), ("nvlddmkm", true), ("amdpsp", true), ("aehd", true), ("disk", false) })
+            {
+                using var installed = Registry.LocalMachine.OpenSubKey($@"{ServicesPath}\{source}");
+                if (installed?.GetValue("ImagePath") is not string image
+                    || !File.Exists(StartupIdentity.ExpandPath(StartupIdentity.ExtractImagePath(image))))
+                {
+                    report.AppendLine($"SKIP  {source} image unavailable.");
+                    continue;
+                }
+                key.SetValue("ImagePath", image);
+                var binary = Read();
+                Check($"{source} boot image without package", !binary.IsOrphaned && binary.CanToggle == allowed
+                    && CanChangeStart(binary) == allowed && !binary.CanDelete);
+                key.SetValue("Start", 1);
+                var system = Read();
+                Check($"{source} system image without package", system.CanToggle == allowed && CanChangeStart(system) == allowed);
+                key.SetValue("Start", 0);
+                if (installed.GetValue("Owners") is string[] owners)
+                {
+                    key.SetValue("Owners", owners);
+                    var registered = owners.All(inf => packages.Contains(inf, StringComparer.OrdinalIgnoreCase));
+                    var canToggle = allowed && registered;
+                    Check($"{source} boot image with owners (registered={registered})",
+                        Read().CanToggle == canToggle && CanChangeStart(binary) == canToggle);
+                    if (source == "Xvdd")
+                    {
+                        key.DeleteValue("ImagePath");
+                        var orphan = Read();
+                        Check("missing Xvdd with Xbox OEM owner protected",
+                            orphan is { IsOrphaned: true, CanToggle: false, CanDelete: false }
+                            && !CanChangeStart(orphan) && !StartupToggle.Delete(orphan).Succeeded);
+                    }
+                    key.DeleteValue("Owners");
+                }
+                key.DeleteValue("ImagePath", false);
+            }
+
+            foreach (var mode in new[] { 0, 1 })
+            {
+                StartupLocalState.RememberServiceStart(name, mode);
+                StartupLocalState.RememberServiceStart(name, 4);
+                StartupLocalState.Load();
+                Check($"persist {mode} across repeated deny", StartupLocalState.RecallServiceStart(name) == mode);
+            }
+            StartupLocalState.ForgetServiceStart(name);
+
+            var nvidiaInf = packages.FirstOrDefault(inf =>
+            {
+                if (!inf.StartsWith("oem", StringComparison.OrdinalIgnoreCase))
+                    return false;
+                using var file = files!.OpenSubKey(inf);
+                return file?.GetValue("Active") is string id && id.StartsWith("nvppc.inf_", StringComparison.OrdinalIgnoreCase);
+            });
+            if (nvidiaInf is not null)
+            {
+                key.SetValue("Owners", new[] { nvidiaInf });
+                Check($"missing NVIDIA image with {nvidiaInf}", Read() is { IsOrphaned: true, CanToggle: true, CanDelete: true });
+            }
+            var owner = nvidiaInf ?? packages.FirstOrDefault(inf =>
+            {
+                if (!inf.StartsWith("oem", StringComparison.OrdinalIgnoreCase))
+                    return false;
+                key.SetValue("Owners", new[] { inf });
+                return Read().CanToggle;
+            });
+            if (owner is null)
+                return report.AppendLine("SKIP  No installed third-party OEM package for orphan round-trip.").ToString();
+
+            using var xbox = Registry.LocalMachine.OpenSubKey($@"{ServicesPath}\Xvdd");
+            if (xbox?.GetValue("Owners") is string[] xboxOwners)
+            {
+                var stale = Read();
+                key.SetValue("Owners", xboxOwners);
+                Check("Xbox owner blocks stale toggle and deletion", stale.CanToggle && stale.CanDelete
+                    && !StartupToggle.Apply(stale, false).Succeeded && key.GetValue("Start") is 0
+                    && !StartupToggle.Delete(stale).Succeeded && Read() is { CanToggle: false, CanDelete: false });
+            }
+
+            foreach (var (type, original) in new[] { (1, 0), (2, 1), (8, 0) })
+            {
+                key.SetValue("Type", type);
+                key.SetValue("Start", original);
+                key.SetValue("Owners", new[] { owner });
+                var item = Read();
+                item.Decision = StartupDecision.Deny;
+                Check($"type {type} third-party orphan", item.CanChoose && item.CanDelete && item.NeedsEnforcement);
+                key.SetValue("Owners", new[] { owner, "disk.inf" });
+                Check("mixed owners block stale toggle and deletion", !CanChangeStart(item)
+                    && !StartupToggle.Delete(item).Succeeded && !Read().CanDelete);
+                key.SetValue("Owners", new[] { owner });
+                StartupLocalState.RememberServiceStart(name, 2);
+                var deny = StartupToggle.Apply(item, false);
+                Check($"disable {original} -> 4", deny.Succeeded && key.GetValue("Start") is 4);
+                StartupLocalState.Load();
+                var disabled = Read();
+                Check("persist original mode", StartupLocalState.RecallServiceStart(name.ToUpperInvariant()) == original);
+                key.DeleteValue("Owners");
+                Check("restore guard", !Read().CanToggle && !StartupToggle.Apply(disabled, true).Succeeded
+                    && key.GetValue("Start") is 4);
+                key.SetValue("Owners", new[] { owner });
+                var allow = StartupToggle.Apply(disabled, true);
+                Check($"restore 4 -> {original}", allow.Succeeded && key.GetValue("Start") is int value
+                    && value == original && StartupLocalState.RecallServiceStart(name) == 3);
+            }
+            var deleted = StartupToggle.Delete(Read());
+            using var remaining = Registry.LocalMachine.OpenSubKey(path);
+            Check("delete confirmed third-party boot orphan", deleted.Succeeded && remaining is null);
+        }
+        finally
+        {
+            Registry.LocalMachine.DeleteSubKeyTree(path, false);
+            StartupLocalState.ForgetServiceStart(name);
+        }
+        if (!report.ToString().Contains("FAIL", StringComparison.Ordinal))
+            report.AppendLine("All checks passed.");
+        return report.ToString();
+    }
+
     private static bool CanChangeStart(StartupItem item)
     {
-        try { ServiceRegistryScanner.ReadMutableStart(item); return true; }
+        try { ServiceRegistryScanner.ReadMutableStart(item, StartupLocalState.RecallServiceStart(item.Name)); return true; }
         catch (InvalidOperationException) { return false; }
     }
 

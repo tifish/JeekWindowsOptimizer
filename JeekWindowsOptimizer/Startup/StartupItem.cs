@@ -128,7 +128,7 @@ public partial class StartupItem : ObservableObject
     /// <summary>How to delete this registration when <see cref="IsOrphaned" /> is true.</summary>
     public StartupDeleteTarget? DeleteTarget { get; init; }
 
-    /// <summary>False for entries this build refuses to touch, such as boot-start drivers.</summary>
+    /// <summary>False for entries this build refuses to touch, such as protected Windows drivers.</summary>
     public bool CanToggle { get; init; } = true;
 
     /// <summary>Why <see cref="CanToggle" /> is false, shown as the row's status.</summary>

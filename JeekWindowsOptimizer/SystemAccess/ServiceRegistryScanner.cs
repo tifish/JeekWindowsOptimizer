@@ -33,7 +33,7 @@ public static class ServiceRegistryScanner
     private const int StartSystem = 1;
     private const int StartDisabled = 4;
 
-    internal static int ReadMutableStart(StartupItem item)
+    internal static int ReadMutableStart(StartupItem item, int restoreStart)
     {
         using var key = Registry.LocalMachine.OpenSubKey($@"{ServicesPath}\{item.Name}");
         if (key?.GetValue("Type") is not int type || key.GetValue("Start") is not int start
@@ -43,9 +43,141 @@ public static class ServiceRegistryScanner
         var command = key.GetValue("ImagePath", null, RegistryValueOptions.DoNotExpandEnvironmentNames) as string ?? "";
         if (isDriver != (item.Kind == StartupItemKind.Driver) || command != item.Command)
             throw new InvalidOperationException(Jeek.Avalonia.Localization.Localizer.Get("StartupRegistrationChanged"));
-        if (isDriver && start is StartBoot or StartSystem)
-            throw new InvalidOperationException(Jeek.Avalonia.Localization.Localizer.Get("StartupStatusBootCritical"));
+        if (isDriver)
+        {
+            var path = StartupIdentity.ExpandPath(DriverImage(item.Name, command));
+            if (!string.Equals(path, item.ImagePath, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException(Jeek.Avalonia.Localization.Localizer.Get("StartupRegistrationChanged"));
+            if (IsProtectedDriver(key, start == StartDisabled ? restoreStart : start, path, refresh: true))
+                throw new InvalidOperationException(Jeek.Avalonia.Localization.Localizer.Get("StartupStatusBootCritical"));
+        }
         return start;
+    }
+
+    private static string DriverImage(string name, string command) =>
+        StartupIdentity.ExtractImagePath(string.IsNullOrWhiteSpace(command)
+            ? $@"System32\drivers\{name}.sys" : command);
+
+    private static bool IsProtectedDriver(RegistryKey key, int effectiveStart, string path, bool refresh)
+    {
+        if (effectiveStart is not (StartBoot or StartSystem))
+            return false;
+        if (!Path.IsPathFullyQualified(path))
+            return true;
+        try
+        {
+            var missing = StartupIdentity.IsMissingTarget(path);
+            var signature = missing ? null : FileSignatureInfo.Get(path, refresh);
+            if (signature is { IsThirdParty: false })
+                return true;
+
+            // A signed standalone driver may have no package. For a missing image,
+            // every owner must independently establish third-party provenance.
+            var owners = key.GetValue("Owners");
+            if (owners is null)
+                return missing;
+            return owners is not string[] { Length: > 0 } names
+                || !HasThirdPartyOwners(names, signature?.CompanyName);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException
+            or ArgumentException or NotSupportedException)
+        {
+            return true;
+        }
+    }
+
+    private static bool HasThirdPartyOwners(string[] owners, string? company)
+    {
+        const string database = @"SYSTEM\DriverDatabase";
+        foreach (var inf in owners)
+        {
+            if (inf.Length <= 7 || !inf.StartsWith("oem", StringComparison.OrdinalIgnoreCase)
+                || !inf.EndsWith(".inf", StringComparison.OrdinalIgnoreCase)
+                || inf.AsSpan(3, inf.Length - 7).ContainsAnyExceptInRange('0', '9'))
+                return false;
+            using var file = Registry.LocalMachine.OpenSubKey($@"{database}\DriverInfFiles\{inf}");
+            if (file?.GetValue("Active") is not string id || string.IsNullOrWhiteSpace(id) || id.Contains('\\'))
+                return false;
+            using var package = Registry.LocalMachine.OpenSubKey($@"{database}\DriverPackages\{id}");
+            if (package?.GetValue("Provider") is not string provider || !FileSignatureInfo.IsVendor(provider)
+                || (!string.IsNullOrWhiteSpace(company) && !SameVendor(company, provider)))
+                return false;
+
+            var path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "INF", inf);
+            if (!MatchesVendorInf(provider, File.ReadAllLines(path)))
+                return false;
+        }
+        return true;
+    }
+
+    private static bool SameVendor(string left, string right) =>
+        string.Equals(string.Concat(left.Where(char.IsLetterOrDigit)), string.Concat(right.Where(char.IsLetterOrDigit)),
+            StringComparison.OrdinalIgnoreCase);
+
+    internal static bool MatchesVendorInf(string provider, string[] lines)
+    {
+        if (!FileSignatureInfo.IsVendor(provider))
+            return false;
+
+        string? declaredProvider = null;
+        var manufacturers = new List<string>();
+        var strings = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+        var section = "";
+        foreach (var line in lines)
+        {
+            if (line.Contains('\0') || line.Contains('\uFFFD'))
+                return false;
+            // Copyright notices often live in comments. Ordinary device and disk
+            // descriptions outside ownership fields do not identify the publisher.
+            if ((line.Contains("Copyright", StringComparison.OrdinalIgnoreCase) || line.Contains('©'))
+                && FileSignatureInfo.HasMicrosoftBrand(line))
+                return false;
+
+            var entry = line.Split(';', 2)[0].Trim();
+            if (entry.Length == 0)
+                continue;
+            if (entry.StartsWith('['))
+            {
+                if (!entry.EndsWith(']'))
+                    return false;
+                section = entry[1..^1].Trim().ToUpperInvariant();
+                continue;
+            }
+
+            var fields = entry.Split('=', 2, StringSplitOptions.TrimEntries);
+            var key = fields[0].Trim('"');
+            if (section == "MANUFACTURER")
+                manufacturers.Add(key);
+            else if (section == "VERSION" && key.Equals("Provider", StringComparison.OrdinalIgnoreCase))
+            {
+                if (declaredProvider is not null || fields.Length != 2)
+                    return false;
+                declaredProvider = fields[1].Trim('"');
+            }
+            else if (fields.Length == 2 && (section == "STRINGS" || section.StartsWith("STRINGS.", StringComparison.Ordinal)))
+            {
+                if (!strings.TryGetValue(key, out var values))
+                    strings[key] = values = [];
+                values.Add(fields[1].Trim('"'));
+            }
+        }
+
+        // Require every localized expansion to agree with the database. An
+        // unresolved token or an explicit Microsoft alias cannot establish ownership.
+        bool MatchesOwner(string value)
+        {
+            if (value.Length > 2 && value.StartsWith('%') && value.EndsWith('%'))
+            {
+                var token = value[1..^1];
+                return !FileSignatureInfo.IsMicrosoftPublisher(token)
+                    && strings.TryGetValue(token, out var values) && values.All(MatchesLiteral);
+            }
+            return MatchesLiteral(value);
+        }
+
+        bool MatchesLiteral(string value) => provider.Equals(value, StringComparison.OrdinalIgnoreCase);
+
+        return declaredProvider is not null && MatchesOwner(declaredProvider) && manufacturers.All(MatchesOwner);
     }
 
     public static List<RawStartupEntry> Scan()
@@ -139,19 +271,18 @@ public static class ServiceRegistryScanner
         // loader then uses System32\drivers\<service name>.sys by convention. Without
         // this default the entry has no file, so it can neither be shown in Explorer
         // nor signature-checked, and Windows drivers end up listed as unsigned.
-        var imagePath = isDriver && string.IsNullOrWhiteSpace(registeredImagePath)
-            ? $@"System32\drivers\{name}.sys"
-            : registeredImagePath;
+        var imagePath = isDriver ? DriverImage(name, registeredImagePath)
+            : StartupIdentity.ExtractImagePath(registeredImagePath);
 
         var rawDisplayName = ResolveIndirectString(key.GetValue("DisplayName") as string);
         var displayName = !string.IsNullOrWhiteSpace(rawDisplayName) && rawDisplayName[0] != '@'
             ? rawDisplayName.Trim()
             : null;
 
-        // Boot- and system-start drivers load before almost everything else. Turning one
-        // off can leave a machine that will not boot, and no allow-list is worth that,
-        // so they are listed for visibility but never toggled.
-        var critical = isDriver && start is StartBoot or StartSystem;
+        // Also protect a disabled driver whose saved mode would restore Boot/System.
+        var effectiveStart = isDriver && start == StartDisabled ? StartupLocalState.RecallServiceStart(name) : start;
+        var protectedDriver = isDriver && IsProtectedDriver(key, effectiveStart,
+            StartupIdentity.ExpandPath(imagePath), refresh: false);
 
         ServiceRuntimeSnapshot? serviceRuntime = null;
         if (!isDriver)
@@ -179,14 +310,12 @@ public static class ServiceRegistryScanner
             DisplayName = displayName ?? (isDriver ? null : name),
             Location = $@"HKLM\{ServicesPath}\{name}",
             Command = registeredImagePath,
-            ImagePath = StartupIdentity.ExtractImagePath(imagePath),
+            ImagePath = imagePath,
             IsEnabled = start != StartDisabled,
-            CanToggle = !critical,
-            ReadOnlyReasonKey = critical ? "StartupStatusBootCritical" : null,
-            // Remember the exact original start type so allowing an item again puts
-            // it back to Manual or Automatic as it was, not to a guessed value.
+            CanToggle = !protectedDriver,
+            ReadOnlyReasonKey = protectedDriver ? "StartupStatusBootCritical" : null,
             RestoreState = start.ToString(),
-            DeleteTarget = critical ? null : new ServiceDeleteTarget(name),
+            DeleteTarget = protectedDriver ? null : new ServiceDeleteTarget(name),
             ServiceRuntime = serviceRuntime,
         };
     }
@@ -337,7 +466,7 @@ public static class ServiceRegistryScanner
         }
     }
 
-    /// <summary>Stops if needed and deletes an orphaned service or non-boot-critical driver registration.</summary>
+    /// <summary>Stops if needed and deletes an orphaned service or unprotected driver registration.</summary>
     public static bool Delete(string serviceName, out string? error)
     {
         error = null;

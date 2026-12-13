@@ -905,7 +905,7 @@ StartupStatusDeniedNotApplied	Denied (still running)	已禁止（仍在运行）
 StartupStatusReadOnly	Read-only	只读
 StartupStatusPolicyManaged	Managed by Group Policy	由组策略管理
 StartupStatusRunOnce	Runs once, then removes itself	仅运行一次，随后自动删除
-StartupStatusBootCritical	Boot-critical driver (protected)	开机关键驱动（受保护，不作修改）
+StartupStatusBootCritical	Microsoft or unidentified boot-critical driver (protected)	微软或归属不明的开机关键驱动（受保护）
 StartupStatusTaskProtected	Protected by system permissions	受系统权限保护
 StartupApplyFailed	Failed to apply: {0}	应用失败：{0}
 StartupDecidedOnOtherMachine	Decided on {0}	在 {0} 上已决定

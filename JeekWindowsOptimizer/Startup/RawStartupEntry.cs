@@ -46,7 +46,7 @@ public sealed record RawStartupEntry
 
     /// <summary>
     ///     How to remove this registration if its target file is missing. Null for protected
-    ///     entries (Group Policy runs, protected tasks, boot-critical drivers).
+    ///     entries (Group Policy runs, protected tasks, protected Windows drivers).
     /// </summary>
     public StartupDeleteTarget? DeleteTarget { get; init; }
 

@@ -78,7 +78,7 @@
 `StartupLocalState` 存在 `%LocalAppData%`，永不漫游：
 
 - `BaselineTakenUtc`：本机首次基线是否已接受。
-- `OriginalServiceStart`：服务/驱动被禁止前的启动类型，用于精确还原成原来的自动或手动，而不是猜一个默认值。
+- `OriginalServiceStart`：服务/驱动被禁止前的启动类型，用于精确还原成原来的 Boot、System、自动或手动，而不是猜一个默认值。
 
 分界线是：**漫游的只有用户的意图，本地的只有怎么把这台机器改回去**。同一个服务在一台机器上合理地是自动、在另一台是手动，同步还原值会是错的。
 
@@ -154,7 +154,7 @@ IE 本体在 Windows 11 已经移除，但这些加载项仍然会被 Edge 的 I
 
 `startup_service_probe` 用一个真实服务（默认 W32Time）走一遍禁止和允许，核对启动类型、停止、启动和原状态（含 DelayedAutostart）的精确恢复，不写账本。
 
-引导关键驱动（Start 为 Boot 或 System）只显示不修改：关掉可能导致开不了机，没有哪条白名单值这个代价。
+开机关键驱动（Type 为 1、2 或 8，Start 为 Boot 或 System）仅在确认属于第三方时允许切换和自动应用。扫描与写入前都核验签名及版本归属。硬件兼容性或 Third Party 共享签名还须有明确的第三方 PE 厂商。存在 Owners 时逐一核对 OEM 包的 DriverDatabase 提供商和 INF 归属，文件缺失时必须有此证据。微软、Windows、Xbox 等归属或证据冲突、缺失时均保护。禁用前保存实际 Start，恢复到 0 或 1 前再次检查归属。
 
 用户在本机点"允许"或"禁止"会立即生效——那是此时此地的明确操作。仅仅从同步过来的决策不会自动执行，等"应用决定"按钮；`AutoEnforceStartupDecisions` 可选开启自动执行，默认关闭。
 

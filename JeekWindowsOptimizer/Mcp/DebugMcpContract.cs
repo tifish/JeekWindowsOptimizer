@@ -172,7 +172,7 @@ public static class DebugMcpContract
             }, ["item"]),
         Tool("startup_items",
             "List the Startup tab's items: kind, name, publisher and signature class, command, location, image path, whether the file is missing (orphaned), whether it can be deleted, "
-                + "whether it runs at startup now, the remembered decision and where that decision was made. "
+                + "driver Start, bootCritical and protected flags, whether it runs at startup now, the remembered decision and where that decision was made. "
                 + "Runs the scan first if the tab has not been visited yet.",
             new()
             {
@@ -213,6 +213,9 @@ public static class DebugMcpContract
             "Run isolated end-to-end checks for RunOnce run-and-delete, scheduled task enabled/disabled status and trigger timing, "
                 + "and system service startup mode and running status (including localization and ViewModel flow). "
                 + "Cleans up all scratch fixtures and never touches real user startup entries or the decision ledger.",
+            new()),
+        Tool("startup_driver_probe",
+            "Check driver protection, orphan deletion and Boot/System persistence using a temporary volatile registration. Never loads a driver.",
             new()),
         Tool("startup_delete_probe",
             "Run isolated end-to-end deletion checks against temporary scratch fixtures (Run, RunOnce, Startup folder shortcut, "

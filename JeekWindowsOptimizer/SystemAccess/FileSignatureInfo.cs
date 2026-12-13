@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography.X509Certificates;
 using JeekTools;
@@ -24,13 +25,20 @@ public enum SignatureTrust
 /// <param name="Trust">Whether the signature verified.</param>
 /// <param name="SignerName">The CN of the signing certificate, or null when it could not be read.</param>
 /// <param name="IsWindowsComponent">True only for a valid signature whose CN starts with "Microsoft Windows".</param>
-/// <param name="IsMicrosoft">True only for a valid signature whose CN mentions Microsoft.</param>
+/// <param name="IsMicrosoft">Microsoft publisher or Microsoft ownership evidence on a verified file.</param>
 public sealed record FileSignature(
     SignatureTrust Trust,
     string? SignerName,
     bool IsWindowsComponent,
     bool IsMicrosoft)
 {
+    internal string? CompanyName { get; init; }
+
+    public bool IsThirdParty => Trust == SignatureTrust.Valid && !string.IsNullOrWhiteSpace(SignerName)
+        && !IsWindowsComponent && !IsMicrosoft
+        && (FileSignatureInfo.IsSharedPublisher(SignerName)
+            ? FileSignatureInfo.IsVendor(CompanyName) : FileSignatureInfo.IsVendor(SignerName));
+
     /// <summary>The result used for unsigned files, missing files and unexpected failures.</summary>
     public static readonly FileSignature None = new(SignatureTrust.Unsigned, null, false, false);
 }
@@ -43,7 +51,7 @@ public static class FileSignatureInfo
     private static readonly ConcurrentDictionary<CacheKey, FileSignature> Cache = new(CacheKeyComparer.Instance);
 
     /// <summary>Verifies a file's Authenticode signature, embedded or via a security catalog. Cached.</summary>
-    public static FileSignature Get(string path)
+    public static FileSignature Get(string path, bool refresh = false)
     {
         try
         {
@@ -55,6 +63,8 @@ public static class FileSignatureInfo
                 return FileSignature.None;
 
             var key = new CacheKey(file.FullName, file.Length, file.LastWriteTimeUtc.Ticks);
+            if (refresh)
+                return Cache[key] = Verify(key.Path);
             return Cache.GetOrAdd(key, static k => Verify(k.Path));
         }
         catch (Exception ex)
@@ -99,7 +109,8 @@ public static class FileSignatureInfo
             if (result is TrustENoSignature or TrustESubjectFormUnknown or TrustEProviderUnknown)
                 (result, signer) = VerifyCatalog(path);
 
-            return Classify(result, signer);
+            var version = result == 0 ? FileVersionInfo.GetVersionInfo(path) : null;
+            return Classify(result, signer, version?.CompanyName, version?.LegalCopyright, version?.ProductName);
         }
         catch (Exception ex)
         {
@@ -108,7 +119,25 @@ public static class FileSignatureInfo
         }
     }
 
-    private static FileSignature Classify(int result, string? signer)
+    internal static bool IsSharedPublisher(string signer) =>
+        signer.Contains("Hardware Compatibility", StringComparison.OrdinalIgnoreCase)
+        || signer.Contains("Third Party", StringComparison.OrdinalIgnoreCase);
+
+    internal static bool HasMicrosoftBrand(string? text) => text is not null
+        && (text.Contains("Microsoft", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("Xbox", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("MSFT", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("微软", StringComparison.Ordinal)
+            || text.Contains("微軟", StringComparison.Ordinal));
+
+    internal static bool IsMicrosoftPublisher(string? name) => HasMicrosoftBrand(name)
+        || name?.Trim().TrimEnd('®').Equals("Windows", StringComparison.OrdinalIgnoreCase) == true;
+
+    internal static bool IsVendor(string? name) => !string.IsNullOrWhiteSpace(name)
+        && name.Any(char.IsLetter) && !name.Contains('%') && !IsMicrosoftPublisher(name)
+        && name.Trim().ToUpperInvariant() is not ("UNKNOWN" or "N/A" or "NONE" or "OEM" or "NOT AVAILABLE");
+
+    internal static FileSignature Classify(int result, string? signer, string? company, string? copyright, string? product)
     {
         var trust = result switch
         {
@@ -121,17 +150,16 @@ public static class FileSignatureInfo
         if (trust != SignatureTrust.Valid)
             return new FileSignature(trust, signer, false, false);
 
-        var isThirdPartyMicrosoftSigned = signer is not null
-            && (signer.Contains("Hardware Compatibility", StringComparison.OrdinalIgnoreCase)
-                || signer.Contains("Third Party", StringComparison.OrdinalIgnoreCase));
-        var isWindowsComponent = signer is not null
-            && !isThirdPartyMicrosoftSigned
-            && signer.StartsWith("Microsoft Windows", StringComparison.OrdinalIgnoreCase);
-        var isMicrosoft = !isThirdPartyMicrosoftSigned
-            && (isWindowsComponent
-                || (signer is not null && signer.Contains("Microsoft", StringComparison.OrdinalIgnoreCase)));
+        // WHQL signs both first-party and vendor binaries. Only an explicit vendor
+        // can disambiguate that publisher, and conflicting version fields always veto it.
+        var shared = signer is not null && IsSharedPublisher(signer);
+        var windows = !shared && signer?.StartsWith("Microsoft Windows", StringComparison.OrdinalIgnoreCase) == true;
+        // "Windows" alone often describes the target platform of a vendor product.
+        var microsoft = IsMicrosoftPublisher(company) || HasMicrosoftBrand(copyright) || HasMicrosoftBrand(product)
+            || product?.Trim().Replace("®", "").Equals("Windows Operating System", StringComparison.OrdinalIgnoreCase) == true
+            || (IsMicrosoftPublisher(signer) && (!shared || !IsVendor(company)));
 
-        return new FileSignature(trust, signer, isWindowsComponent, isMicrosoft);
+        return new FileSignature(trust, signer, windows, microsoft) { CompanyName = company };
     }
 
     private static (int Result, string? Signer) VerifyEmbedded(string path)
