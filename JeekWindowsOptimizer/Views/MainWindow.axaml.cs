@@ -32,6 +32,7 @@ public partial class MainWindow : Window
     internal MainWindow(bool probe)
     {
         InitializeComponent();
+        SizeChanged += (_, e) => Classes.Set("compact", e.NewSize.Width < 1150);
         foreach (var navigation in new[]
                  {
                      OptimizationGroupNavigation, DiskSpaceGroupNavigation,
@@ -124,6 +125,7 @@ public partial class MainWindow : Window
             return;
         }
 
+        _assistant?.Shutdown();
         SaveUncheckedOptimizationItemsIfChanged();
         Localizer.LanguageChanged -= OnLanguageChanged;
         if (_subscribedViewModel is not null)
@@ -645,7 +647,7 @@ public partial class MainWindow : Window
         }
 
         model.IsBusy = true;
-        model.StatusMessage = string.Format(Localizer.Get("OperatingItem"), optimizationItem.Name);
+        model.SetStatus(() => string.Format(Localizer.Get("OperatingItem"), optimizationItem.Name));
 
         var oldIsOptimized = optimizationItem.IsOptimized;
 
@@ -672,10 +674,7 @@ public partial class MainWindow : Window
                 Dispatcher.UIThread.Post(RestoreSwitch);
 
             model.IsBusy = false;
-            model.StatusMessage = string.Format(
-                Localizer.Get("OperatingItemFinished"),
-                optimizationItem.Name
-            );
+            model.SetStatus(() => string.Format(Localizer.Get("OperatingItemFinished"), optimizationItem.Name));
         }
     }
 

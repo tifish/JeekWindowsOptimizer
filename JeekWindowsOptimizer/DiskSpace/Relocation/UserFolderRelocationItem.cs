@@ -265,7 +265,7 @@ public class UserFolderRelocationItem(
         {
             if (update.Deleting)
             {
-                ReportProgress(Localizer.Get("DiskSpaceMoveProgressDeleting"));
+                ReportProgress(() => Localizer.Get("DiskSpaceMoveProgressDeleting"));
                 return;
             }
 
@@ -273,7 +273,7 @@ public class UserFolderRelocationItem(
                 ? 95
                 : Math.Clamp(update.CopiedBytes * 95.0 / update.TotalBytes, 0, 95);
             ReportProgress(
-                string.Format(
+                () => string.Format(
                     Localizer.Get("DiskSpaceMoveProgressCopying"),
                     ByteSize.Format(update.CopiedBytes),
                     ByteSize.Format(update.TotalBytes),
@@ -293,7 +293,7 @@ public class UserFolderRelocationItem(
             OwnerWindowHandle,
             SimulateShellRedirectFailure
         );
-        ReportProgress("");
+        ReportProgress(() => "");
 
         return result;
     }

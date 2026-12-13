@@ -3,17 +3,52 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Styling;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
+using Jeek.Avalonia.Localization;
 using JeekWindowsOptimizer.Views;
 
 namespace JeekWindowsOptimizer.Mcp;
 
 internal static class UiLayoutProbe
 {
+    private static async Task VerifyStatusRestoreAsync()
+    {
+        using var vm = new MainViewModel(probe: true);
+        foreach (var writeTemporary in new[] { false, true })
+        {
+            vm.SetStatus(static () => "scanning");
+            var finish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            async Task FinishScanAsync()
+            {
+                await finish.Task;
+                vm.SetStatus(static () => "finished");
+            }
+
+            var scan = FinishScanAsync();
+            using (vm.BeginProbe())
+            {
+                if (writeTemporary) vm.SetStatus(static () => "temporary");
+                finish.SetResult();
+                await scan;
+                DiskSpaceCleanupProbe.Require(vm.StatusMessage == (writeTemporary ? "temporary" : "finished"),
+                    "Unexpected status during probe");
+                if (writeTemporary) vm.SetStatus(static () => "temporary again");
+            }
+            DiskSpaceCleanupProbe.Require(vm.StatusMessage == "finished", "Probe lost the completed scan status");
+        }
+
+        using (vm.BeginProbe())
+            vm.SetStatus(static () => "temporary");
+        DiskSpaceCleanupProbe.Require(vm.StatusMessage == "finished", "Probe did not restore original status");
+    }
+
     internal static async Task<string> RunAsync(MainWindow window, MainViewModel vm)
     {
-        using var status = new ProbeStatusScope(vm);
+        await VerifyStatusRestoreAsync();
+        using var status = vm.BeginProbe();
         var restoreLists = window.CaptureProbeListState(vm);
-        var savedScannedOnce = vm.DiskSpaceScannedOnce;
+        var savedLanguage = Localizer.Language;
+        var savedWidth = window.Width;
         var savedTab = vm.SelectedTabIndex;
         var savedSearch = vm.SearchText;
         var savedTheme = Application.Current?.RequestedThemeVariant ?? ThemeVariant.Default;
@@ -27,7 +62,8 @@ internal static class UiLayoutProbe
 
         try
         {
-            vm.DiskSpaceScannedOnce = true;
+            window.Width = window.MinWidth;
+            await Layout();
             var headerBar = window.FindControl<Border>("AppHeaderBar")
                 ?? throw new InvalidOperationException("Missing #AppHeaderBar");
             var statusBar = window.FindControl<Border>("AppStatusBar")
@@ -46,8 +82,26 @@ internal static class UiLayoutProbe
             double? expectedHeaderHeight = null;
             double? expectedStatusHeight = null;
 
+            using var startup = new MainViewModel(probe: true);
+            Localizer.Language = "en";
+            DiskSpaceCleanupProbe.Require(startup.StatusMessage == Localizer.Get("Initializing"),
+                "Initialization did not follow the language");
+            startup.SetStatus("InitializationFinished");
+            using var overlay = startup.BeginProbe();
+            startup.SetStatus("DiskSpaceScanningAll");
+
+            foreach (var language in new[] { "en", "zh" })
             foreach (var theme in new[] { ThemeVariant.Dark, ThemeVariant.Light })
             {
+                Localizer.Language = language;
+                if (language == "zh" && theme == ThemeVariant.Dark)
+                {
+                    DiskSpaceCleanupProbe.Require(startup.StatusMessage == Localizer.Get("DiskSpaceScanningAll"),
+                        "Probe progress did not follow the language");
+                    overlay.Dispose();
+                    DiskSpaceCleanupProbe.Require(startup.StatusMessage == Localizer.Get("InitializationFinished"),
+                        "Initialization status retained the probe language");
+                }
                 if (Application.Current is { } app)
                     app.RequestedThemeVariant = theme;
 
@@ -55,6 +109,27 @@ internal static class UiLayoutProbe
                 {
                     vm.SelectedTabIndex = tab;
                     await Layout();
+
+                    var assistant = window.FindControl<Button>("AssistantButton")!;
+                    var askButtons = window.GetVisualDescendants().OfType<Button>()
+                        .Where(b => b.IsEffectivelyVisible && b.Classes.Contains("ask-ai")).ToArray();
+                    DiskSpaceCleanupProbe.Require(assistant.IsEffectivelyVisible && assistant.Bounds.Width >= 30,
+                        $"Theme={theme} Tab={tab}: missing AI assistant entry");
+                    DiskSpaceCleanupProbe.Require(navScroll == null || navScroll.Extent.Width <= navScroll.Viewport.Width + 1,
+                        $"{language} {theme} tab {tab}: header overflow {navScroll?.Extent.Width}/{navScroll?.Viewport.Width}");
+                    var realizedItems = window.GetVisualDescendants().OfType<Border>().Count(b =>
+                        b.IsEffectivelyVisible && b.Classes.Contains("setting-card"));
+                    DiskSpaceCleanupProbe.Require(askButtons.Length >= realizedItems,
+                        $"{language} {theme} tab {tab}: {realizedItems} cards but only {askButtons.Length} Ask AI buttons");
+                    foreach (var ask in askButtons)
+                    {
+                        var origin = ask.TranslatePoint(default, window);
+                        DiskSpaceCleanupProbe.Require(origin.HasValue && origin.Value.X >= 0
+                            && origin.Value.X + ask.Bounds.Width <= window.ClientSize.Width + 1
+                            && ask.Bounds.Width >= 26 && ask.Bounds.Height >= 20
+                            && !ask.GetVisualAncestors().OfType<Button>().Any(),
+                            $"Theme={theme} Tab={tab}: clipped or nested Ask AI button {origin} {ask.Bounds}");
+                    }
 
                     var headerBounds = headerBar.Bounds;
                     var statusBounds = statusBar.Bounds;
@@ -96,7 +171,7 @@ internal static class UiLayoutProbe
                     );
                 }
 
-                results.Add($"{theme} 6 tabs header/footer invariant");
+                results.Add($"{language} {theme} 6 tabs header/footer invariant, AI controls fit");
             }
 
             // Search interaction check on Tools tab
@@ -133,9 +208,10 @@ internal static class UiLayoutProbe
         {
             if (Application.Current is { } app)
                 app.RequestedThemeVariant = savedTheme;
+            Localizer.Language = savedLanguage;
+            window.Width = savedWidth;
             vm.SearchText = savedSearch;
             vm.SelectedTabIndex = savedTab;
-            vm.DiskSpaceScannedOnce = savedScannedOnce;
             await restoreLists();
         }
     }

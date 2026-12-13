@@ -46,7 +46,7 @@ internal sealed class DeveloperCacheRelocationStorage
 {
     private static readonly ILogger Log = LogManager.CreateLogger(nameof(DeveloperCacheRelocationStorage));
 
-    internal readonly record struct ProgressUpdate(string Text, double? Percent, long? TransferredBytes = null);
+    internal readonly record struct ProgressUpdate(Func<string> Text, double? Percent, long? TransferredBytes = null);
 
     internal sealed record KindSpec(
         string Kind,
@@ -413,7 +413,7 @@ internal sealed class DeveloperCacheRelocationStorage
                     {
                         var percent = Math.Clamp(bytes * 85.0 / totalBytes, 0, 85);
                         progress.Report(new ProgressUpdate(
-                            string.Format(
+                            () => string.Format(
                                 Localizer.Get("DiskSpaceMoveProgressCopying"),
                                 ByteSize.Format(bytes),
                                 ByteSize.Format(totalBytes),
@@ -481,7 +481,7 @@ internal sealed class DeveloperCacheRelocationStorage
         if (Directory.Exists(source))
         {
             var finalCopied = Volatile.Read(ref copiedBytes);
-            progress?.Report(new ProgressUpdate(Localizer.Get("DiskSpaceMoveProgressDeleting"), 90, finalCopied));
+            progress?.Report(new ProgressUpdate(() => Localizer.Get("DiskSpaceMoveProgressDeleting"), 90, finalCopied));
             var leftovers = FastFileOperations.DeleteCollectedSourceParallel(
                 source,
                 tree,
@@ -494,7 +494,7 @@ internal sealed class DeveloperCacheRelocationStorage
             }
         }
 
-        progress?.Report(new ProgressUpdate("", 100, Volatile.Read(ref copiedBytes)));
+        progress?.Report(new ProgressUpdate(() => "", 100, Volatile.Read(ref copiedBytes)));
     }
 
     /// <summary>

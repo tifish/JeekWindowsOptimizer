@@ -30,7 +30,7 @@ public partial class MainViewModel
     private int _diskSpaceScanCompleted;
     private int _diskSpaceScanTotal;
     private long _diskSpaceScanStartedTick;
-    internal bool DiskSpaceScannedOnce { get; set; }
+    internal bool DiskSpaceScannedOnce { get; private set; }
     private readonly Dictionary<string, bool> _pendingCleanupSelections = new(StringComparer.Ordinal);
 
     public void SaveDiskSpaceCleanupSelectionsIfChanged()
@@ -428,7 +428,7 @@ public partial class MainViewModel
     private void OnDiskSpaceTabSelected()
     {
         EnsureDiskSpaceItems();
-        if (!DiskSpaceScannedOnce && !IsDiskSpaceBusy)
+        if (!SuppressTabScan && !DiskSpaceScannedOnce && !IsDiskSpaceBusy)
             _ = ScanDiskSpaceAsync();
     }
 
@@ -462,7 +462,7 @@ public partial class MainViewModel
         IsDiskSpaceScanning = true;
         DiskSpaceScannedOnce = true;
         NotifyDiskSpaceProgressChanged();
-        StatusMessage = Localizer.Get("DiskSpaceScanningAll");
+        SetStatus("DiskSpaceScanningAll");
         try
         {
             RefreshSystemDriveUsage();
@@ -557,10 +557,8 @@ public partial class MainViewModel
             if (!IsDiskSpaceBusy)
             {
                 var scanned = DiskSpaceCleanupItems.ToList();
-                StatusMessage = string.Format(
-                    ReclaimableTemplate("DiskSpaceScanFinished", scanned),
-                    ReclaimableSize(scanned)
-                );
+                SetStatus(HasUpperBoundReclaimable(scanned) ? "DiskSpaceScanFinishedUpTo" : "DiskSpaceScanFinished",
+                    ReclaimableSize(scanned));
             }
         }
     }
@@ -707,7 +705,7 @@ public partial class MainViewModel
         if (targets.Count == 0)
         {
             if (!OperationQueue.IsRunning)
-                StatusMessage = Localizer.Get("DiskSpaceNothingToClean");
+                SetStatus("DiskSpaceNothingToClean");
             return 0;
         }
 
@@ -789,53 +787,49 @@ public partial class MainViewModel
 
     private void UpdateOperationQueueStatusMessage()
     {
-        if (OperationQueue.IsRunning)
+        if (!OperationQueue.IsRunning)
         {
-            if (OperationQueue.IsCancelling)
+            RefreshSystemDriveUsage();
+            var cancelled = OperationQueue.WasCancelled;
+            SetStatus(cancelled ? "DiskSpaceOperationQueueCancelled" : "DiskSpaceOperationQueueCompleted",
+                OperationQueue.CompletedCount - OperationQueue.FailedCount,
+                cancelled ? OperationQueue.CancelledCount : OperationQueue.FailedCount,
+                ByteSize.Format(OperationQueue.FreedBytes));
+            return;
+        }
+
+        var item = OperationQueue.CurrentItem;
+        var pending = OperationQueue.PendingCount;
+        string ItemName() => item?.Name ?? Localizer.Get("DiskSpaceQueuedButton");
+        if (OperationQueue.IsCancelling)
+            SetStatus(() => string.Format(Localizer.Get("DiskSpaceStoppingOperation"), ItemName()));
+        else if (OperationQueue.IsPaused)
+        {
+            if (item is DiskSpaceCleanupItem { HasDeterminateProgress: true } cleanup)
             {
-                var itemName = OperationQueue.CurrentItem?.Name ?? Localizer.Get("DiskSpaceQueuedButton");
-                StatusMessage = string.Format(Localizer.Get("DiskSpaceStoppingOperation"), itemName);
+                var percent = (int)Math.Round(cleanup.ProgressPercent);
+                SetStatus(() => string.Format(Localizer.Get("DiskSpaceOperationQueuePausedItemProgress"),
+                    cleanup.Name, percent, pending));
             }
-            else if (OperationQueue.IsPaused)
-            {
-                if (OperationQueue.CurrentItem is DiskSpaceCleanupItem { HasDeterminateProgress: true } pausedCleanup)
-                    StatusMessage = string.Format(Localizer.Get("DiskSpaceOperationQueuePausedItemProgress"),
-                        pausedCleanup.Name, (int)Math.Round(pausedCleanup.ProgressPercent), OperationQueue.PendingCount);
-                else if (OperationQueue.CurrentItem is { } pausedItem)
-                    StatusMessage = string.Format(Localizer.Get("DiskSpaceOperationQueuePausedItem"),
-                        pausedItem.Name, OperationQueue.PendingCount);
-                else
-                    StatusMessage = string.Format(Localizer.Get("DiskSpaceOperationQueuePaused"),
-                        OperationQueue.PendingCount);
-            }
+            else if (item is not null)
+                SetStatus(() => string.Format(Localizer.Get("DiskSpaceOperationQueuePausedItem"), item.Name, pending));
             else
-            {
-                var progress = OperationQueue.CurrentItem switch
-                {
-                    DiskSpaceCleanupItem { ProgressText.Length: > 0 } cleanup => cleanup.ProgressText,
-                    DiskSpaceRelocationItem { ProgressText.Length: > 0 } relocation => relocation.ProgressText,
-                    _ => null,
-                };
-                var itemName = OperationQueue.CurrentItem?.Name ?? Localizer.Get("DiskSpaceQueuedButton");
-                StatusMessage = progress is not null
-                    ? string.Format(Localizer.Get("DiskSpaceOperationQueueRunningProgress"),
-                        itemName, progress, OperationQueue.PendingCount)
-                    : string.Format(Localizer.Get("DiskSpaceOperationQueueRunning"),
-                        itemName, OperationQueue.PendingCount);
-            }
+                SetStatus("DiskSpaceOperationQueuePaused", pending);
         }
         else
         {
-            RefreshSystemDriveUsage();
-            StatusMessage = OperationQueue.WasCancelled
-                ? string.Format(Localizer.Get("DiskSpaceOperationQueueCancelled"),
-                    OperationQueue.CompletedCount - OperationQueue.FailedCount,
-                    OperationQueue.CancelledCount,
-                    ByteSize.Format(OperationQueue.FreedBytes))
-                : string.Format(Localizer.Get("DiskSpaceOperationQueueCompleted"),
-                    OperationQueue.CompletedCount - OperationQueue.FailedCount,
-                    OperationQueue.FailedCount,
-                    ByteSize.Format(OperationQueue.FreedBytes));
+            SetStatus(() =>
+            {
+                var progress = item switch
+                {
+                    DiskSpaceCleanupItem cleanup => cleanup.ProgressText,
+                    DiskSpaceRelocationItem relocation => relocation.ProgressText,
+                    _ => null,
+                };
+                return string.IsNullOrEmpty(progress)
+                    ? string.Format(Localizer.Get("DiskSpaceOperationQueueRunning"), ItemName(), pending)
+                    : string.Format(Localizer.Get("DiskSpaceOperationQueueRunningProgress"), ItemName(), progress, pending);
+            });
         }
     }
 
@@ -927,7 +921,7 @@ public partial class MainViewModel
 
         if (moves.Count == 0)
         {
-            StatusMessage = Localizer.Get("DiskSpaceNoItemsCheckedToMove");
+            SetStatus("DiskSpaceNoItemsCheckedToMove");
             return (0, 0);
         }
 
@@ -948,17 +942,16 @@ public partial class MainViewModel
 
             if (needed > available)
             {
-                var text = string.Format(
-                    Localizer.Get("DiskSpaceBatchMoveInsufficientSpace"),
-                    group.First().Drive.Letter,
-                    ByteSize.Format(needed),
-                    ByteSize.Format(available)
-                );
-                StatusMessage = text;
+                var drive = group.First().Drive.Letter;
+                var requiredSize = ByteSize.Format(needed);
+                var availableSize = ByteSize.Format(available);
+                string Message() => string.Format(Localizer.Get("DiskSpaceBatchMoveInsufficientSpace"),
+                    drive, requiredSize, availableSize);
+                SetStatus(Message);
                 if (confirm)
                     await ShowMessageDialogAsync(
                         Localizer.Get("DiskSpaceBatchMoveConfirmTitle"),
-                        text,
+                        Message(),
                         ButtonEnum.Ok,
                         MsBox.Avalonia.Enums.Icon.Warning
                     );

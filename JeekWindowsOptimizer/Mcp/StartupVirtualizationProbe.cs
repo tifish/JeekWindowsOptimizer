@@ -14,7 +14,7 @@ internal static class StartupVirtualizationProbe
 {
     internal static async Task<string> RunAsync(MainWindow window, MainViewModel vm)
     {
-        using var status = new ProbeStatusScope(vm);
+        using var status = vm.BeginProbe();
         var restoreLists = window.CaptureProbeListState(vm);
         var savedTab = vm.SelectedTabIndex;
         var savedSearch = vm.SearchText;

@@ -15,7 +15,7 @@ internal static class DiskSpaceOperationQueueProbe
     {
         if (vm.IsDiskSpaceActive)
             throw new InvalidOperationException("Wait until the current disk operation/scan finishes.");
-        using var status = new ProbeStatusScope(vm);
+        using var status = vm.BeginProbe();
         var trace = new List<string>();
         var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var first = new Cleanup("A", trace, gate.Task);
@@ -93,11 +93,10 @@ internal static class DiskSpaceOperationQueueProbe
             throw new InvalidOperationException("Wait until the current disk operation/scan finishes.");
 
         vm.EnsureDiskSpaceItems();
-        using var status = new ProbeStatusScope(vm);
+        using var status = vm.BeginProbe();
         var restoreLists = window.CaptureProbeListState(vm);
         var savedTab = vm.SelectedTabIndex;
         var savedSearch = vm.SearchText;
-        var savedScannedOnce = vm.DiskSpaceScannedOnce;
         var savedAllGroups = vm.AllDiskSpaceGroups.ToList();
         var savedDisplayedGroups = vm.DiskSpaceGroups.ToList();
 
@@ -122,13 +121,12 @@ internal static class DiskSpaceOperationQueueProbe
             var uncheckedItem = new SteppedCleanup("UncheckedC", stepCount: 1) { IsChecked = false };
             steppedItems.AddRange([checkedItem, secondChecked, uncheckedItem]);
 
-            vm.DiskSpaceScannedOnce = true;
             vm.SearchText = "";
             vm.SelectedTabIndex = MainViewModel.DiskSpaceTabIndex;
             vm.AllDiskSpaceGroups.Clear();
             vm.AllDiskSpaceGroups.Add(new DiskSpaceGroup("DiskSpaceCleanup", [checkedItem, secondChecked, uncheckedItem]));
             vm.DiskRows.Replace(vm.AllDiskSpaceGroups, restoreExpansion: false);
-            vm.StatusMessage = "";
+            vm.SetStatus(static () => "");
             await Layout();
 
             var cleanBtn = window.FindControl<Button>("CleanCheckedDiskSpaceItemsButton")
@@ -335,7 +333,6 @@ internal static class DiskSpaceOperationQueueProbe
             vm.AllDiskSpaceGroups.Clear();
             vm.AllDiskSpaceGroups.AddRange(savedAllGroups);
             vm.DiskRows.Replace(savedDisplayedGroups, restoreExpansion: false);
-            vm.DiskSpaceScannedOnce = savedScannedOnce;
             vm.SearchText = savedSearch;
             vm.SelectedTabIndex = savedTab;
             vm.NotifyDiskSpaceTestSummaryRefresh();
@@ -351,11 +348,10 @@ internal static class DiskSpaceOperationQueueProbe
             throw new InvalidOperationException("Wait until the current disk operation/scan finishes.");
 
         vm.EnsureDiskSpaceItems();
-        using var status = new ProbeStatusScope(vm);
+        using var status = vm.BeginProbe();
         var restoreLists = window.CaptureProbeListState(vm);
         var savedTab = vm.SelectedTabIndex;
         var savedSearch = vm.SearchText;
-        var savedScannedOnce = vm.DiskSpaceScannedOnce;
         var savedAllGroups = vm.AllDiskSpaceGroups.ToList();
         var savedDisplayedGroups = vm.DiskSpaceGroups.ToList();
 
@@ -393,7 +389,6 @@ internal static class DiskSpaceOperationQueueProbe
             var drive = new DriveOption(Path.GetPathRoot(AppPaths.ProgramDir)!, long.MaxValue, true);
             relocItem = new ProgressRelocation("RelocItem", drive);
 
-            vm.DiskSpaceScannedOnce = true;
             vm.SearchText = "";
             vm.SelectedTabIndex = MainViewModel.DiskSpaceTabIndex;
             vm.AllDiskSpaceGroups.Clear();
@@ -576,7 +571,6 @@ internal static class DiskSpaceOperationQueueProbe
             vm.AllDiskSpaceGroups.Clear();
             vm.AllDiskSpaceGroups.AddRange(savedAllGroups);
             vm.DiskRows.Replace(savedDisplayedGroups, restoreExpansion: false);
-            vm.DiskSpaceScannedOnce = savedScannedOnce;
             vm.SearchText = savedSearch;
             vm.SelectedTabIndex = savedTab;
             vm.NotifyDiskSpaceTestSummaryRefresh();
@@ -595,7 +589,7 @@ internal static class DiskSpaceOperationQueueProbe
         if (vm.IsDiskSpaceActive)
             throw new InvalidOperationException("Wait until the current disk operation/scan finishes.");
 
-        using var status = new ProbeStatusScope(vm);
+        using var status = vm.BeginProbe();
         Check(!vm.ShouldConfirmExit(out _, out _, out _, out _), "no exit confirmation when idle");
 
         var itemA = new SteppedCleanup("ExitA", stepCount: 2);
@@ -802,7 +796,7 @@ internal static class DiskSpaceOperationQueueProbe
             SelectedTargetDrive = drive;
         }
 
-        public void SetProgress(string text, double? percent) => ReportProgress(text, percent);
+        public void SetProgress(string text, double? percent) => ReportProgress(() => text, percent);
 
         public override string GetTargetPath(DriveOption drive) => Path.Join(drive.Root, "ProbeDestination");
 

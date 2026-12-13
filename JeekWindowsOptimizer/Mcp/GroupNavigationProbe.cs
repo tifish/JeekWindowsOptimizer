@@ -41,12 +41,11 @@ internal static class GroupNavigationProbe
     {
         if (vm.IsDiskSpaceActive) throw new InvalidOperationException("Wait until disk scanning/operations finish.");
         vm.EnsureDiskSpaceItems();
-        using var status = new ProbeStatusScope(vm);
+        using var status = vm.BeginProbe();
         var restoreLists = window.CaptureProbeListState(vm);
         var shortGroup = new DiskSpaceGroup("RestoreProbeShort", [new TempFilesCleanupItem()]);
         var tab = vm.SelectedTabIndex;
         var search = vm.SearchText;
-        var scanned = vm.DiskSpaceScannedOnce;
         var viewer = window.FindControl<ScrollViewer>("DiskSpaceContentScrollViewer")!;
         var items = window.FindControl<ItemsControl>("DiskSpaceGroupsItemsControl")!;
         var results = new List<string>();
@@ -93,7 +92,6 @@ internal static class GroupNavigationProbe
 
         try
         {
-            vm.DiskSpaceScannedOnce = true;
             vm.SelectedTabIndex = MainViewModel.DiskSpaceTabIndex;
             vm.SearchText = "";
             await Layout();
@@ -149,7 +147,6 @@ internal static class GroupNavigationProbe
             vm.SearchText = search + " ";
             vm.SearchText = search;
             vm.SelectedTabIndex = tab;
-            vm.DiskSpaceScannedOnce = scanned;
             await restoreLists();
         }
     }
@@ -158,11 +155,10 @@ internal static class GroupNavigationProbe
     {
         if (vm.IsDiskSpaceActive) throw new InvalidOperationException("Wait until disk scanning/operations finish.");
         vm.EnsureDiskSpaceItems();
-        using var status = new ProbeStatusScope(vm);
+        using var status = vm.BeginProbe();
         var restoreLists = window.CaptureProbeListState(vm);
         var savedTab = vm.SelectedTabIndex;
         var savedSearch = vm.SearchText;
-        var scanned = vm.DiskSpaceScannedOnce;
         var groups = vm.AllDiskSpaceGroups.ToDictionary(g => g, g => g.IsExpanded);
         var scroll = window.FindControl<ScrollViewer>("DiskSpaceContentScrollViewer")!;
         var items = window.FindControl<ItemsControl>("DiskSpaceGroupsItemsControl")!;
@@ -195,7 +191,6 @@ internal static class GroupNavigationProbe
         }
         try
         {
-            vm.DiskSpaceScannedOnce = true;
             vm.SearchText = "";
             vm.SelectedTabIndex = 3;
             await Layout();
@@ -324,7 +319,6 @@ internal static class GroupNavigationProbe
             vm.SearchText = savedSearch;
             vm.SelectedTabIndex = savedTab;
             await restoreLists();
-            vm.DiskSpaceScannedOnce = scanned;
         }
     }
 }

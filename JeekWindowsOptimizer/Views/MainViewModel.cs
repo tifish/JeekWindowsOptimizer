@@ -98,7 +98,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             ShowOnlyNotOptimized = AppSettingsStore.Roaming.ShowOnlyNotOptimized;
             _isLoadingAutoUpdateSetting = false;
             LoadStartupSettings();
-            if (_startupScannedOnce)
+            if (StartupScannedOnce)
             {
                 RefreshDisplayedStartupGroups();
                 UpdateStartupSummary();
@@ -244,6 +244,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
         NotifyDiskSpaceLanguageChanged();
         NotifyStartupLanguageChanged();
+        OnPropertyChanged(nameof(StatusMessage));
 
         RefreshDisplayedGroups();
         UpdateOptimizationTabHeaders();
@@ -521,8 +522,54 @@ public partial class MainViewModel : ObservableObject, IDisposable
             ? Localizer.Get("NoSearchResultsInCurrentTab")
             : Localizer.Get("NoUnoptimizedItemsInCurrentTab");
 
-    [ObservableProperty]
-    public partial string StatusMessage { get; set; } = Localizer.Get("Initializing");
+    // AsyncLocal follows probe continuations, but not scans already running on the same UI thread.
+    private readonly AsyncLocal<ProbeStatusScope?> _probeScope = new();
+    private bool SuppressTabScan => _probe || _probeScope.Value is { Disposed: false };
+    private readonly List<ProbeStatusScope> _statusOverrides = [];
+    // Resolve both real and temporary messages in the language active when they are displayed.
+    private Func<string> _businessStatus = static () => Localizer.Get("Initializing");
+
+    internal void SetStatus(string key, params object[] arguments) =>
+        SetStatus(() => string.Format(Localizer.Get(key), arguments));
+
+    internal IDisposable BeginProbe() => _probeScope.Value = new ProbeStatusScope(this, _probeScope.Value);
+
+    private sealed class ProbeStatusScope(MainViewModel vm, ProbeStatusScope? parent) : IDisposable
+    {
+        public bool Disposed { get; private set; }
+        public Func<string> Message { get; set; } = static () => "";
+
+        public void Dispose()
+        {
+            if (Disposed) return;
+            Disposed = true;
+            vm._probeScope.Value = parent;
+            var before = vm.StatusMessage;
+            if (vm._statusOverrides.Remove(this) && before != vm.StatusMessage)
+                vm.OnPropertyChanged(nameof(StatusMessage));
+        }
+    }
+
+    public string StatusMessage =>
+        _statusOverrides.Count == 0 ? _businessStatus() : _statusOverrides[^1].Message();
+
+    internal void SetStatus(Func<string> message)
+    {
+        var scope = _probeScope.Value;
+        if (scope == null)
+        {
+            _businessStatus = message;
+            if (_statusOverrides.Count != 0) return;
+        }
+        else
+        {
+            if (scope.Disposed) return;
+            _statusOverrides.Remove(scope);
+            scope.Message = message;
+            _statusOverrides.Add(scope);
+        }
+        OnPropertyChanged(nameof(StatusMessage));
+    }
 
     [ObservableProperty]
     public partial bool IsBusy { get; set; } = true;
@@ -718,13 +765,13 @@ public partial class MainViewModel : ObservableObject, IDisposable
             UpdateOptimizeButtonText();
 
             IsBusy = false;
-            StatusMessage = Localizer.Get("InitializationFinished");
+            SetStatus("InitializationFinished");
         }
         catch (Exception ex)
         {
             Log.ZLogError(ex, $"Failed to initialize items");
             IsBusy = false;
-            StatusMessage = Localizer.Get("InitializationFailed");
+            SetStatus("InitializationFailed");
         }
     }
 
@@ -742,7 +789,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             return;
 
         IsBusy = true;
-        StatusMessage = Localizer.Get("RefreshingOptimizationStatus");
+        SetStatus("RefreshingOptimizationStatus");
         try
         {
             // Keep the existing items and their selections; only re-read system state.
@@ -751,14 +798,15 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 GetOptimizationItems().Select(item => InitializeItemAsync(item, recordTiming: false))
             );
             var failures = results.Count(success => !success);
-            StatusMessage = failures == 0
-                ? Localizer.Get("OptimizationStatusRefreshFinished")
-                : string.Format(Localizer.Get("OptimizationStatusRefreshPartial"), failures);
+            if (failures == 0)
+                SetStatus("OptimizationStatusRefreshFinished");
+            else
+                SetStatus("OptimizationStatusRefreshPartial", failures);
         }
         catch (Exception ex)
         {
             Log.ZLogError(ex, $"Failed to refresh optimization status");
-            StatusMessage = Localizer.Get("OptimizationStatusRefreshFailed");
+            SetStatus("OptimizationStatusRefreshFailed");
         }
         finally
         {
@@ -1211,7 +1259,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
         try
         {
-            StatusMessage = Localizer.Get("PreOptimizationPreparations");
+            SetStatus("PreOptimizationPreparations");
 
             var shouldTurnOffTamperProtection = false;
             var shouldTurnOffOnAccessProtection = false;
@@ -1248,7 +1296,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
             foreach (var item in itemsToOptimize)
             {
-                StatusMessage = string.Format(Localizer.Get("OptimizingItem"), item.Name);
+                SetStatus(() => string.Format(Localizer.Get("OptimizingItem"), item.Name));
                 try
                 {
                     await item.SetIsOptimized(true);
@@ -1265,7 +1313,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 shouldRestartExplorer |= item.ShouldRestartExplorer;
             }
 
-            StatusMessage = Localizer.Get("PostOptimizationProcessing");
+            SetStatus("PostOptimizationProcessing");
 
             if (shouldUpdateGroupPolicy)
                 await OptimizationItem.UpdateGroupPolicy();
@@ -1280,9 +1328,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         {
             OptimizationItem.InBatching = false;
             IsBusy = false;
-            StatusMessage = cancelled
-                ? Localizer.Get("OptimizationCancelled")
-                : Localizer.Get("OptimizationCompleted");
+            SetStatus(cancelled ? "OptimizationCancelled" : "OptimizationCompleted");
             if (ShowOnlyNotOptimized)
                 RefreshDisplayedOptimizationGroups();
             UpdateOptimizeButtonText();
@@ -1464,7 +1510,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         try
         {
             if (manual)
-                StatusMessage = Localizer.Get("UpdateChecking");
+                SetStatus("UpdateChecking");
 
             Log.ZLogInformation($"AutoUpdate check started (manual={manual})");
             var outcome = await AutoUpdate.HasUpdateAsync(
@@ -1520,7 +1566,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             CheckForUpdatesCommand.NotifyCanExecuteChanged();
 
             if (manual)
-                StatusMessage = Localizer.Get("UpdateCheckFinished");
+                SetStatus("UpdateCheckFinished");
         }
     }
 
@@ -1528,10 +1574,10 @@ public partial class MainViewModel : ObservableObject, IDisposable
     {
         // Spec: do not ask before download; stage the package first (or reuse a
         // still-valid postponed package), then ask once whether to install now.
-        StatusMessage = string.Format(Localizer.Get("UpdateDownloading"), 0);
+        SetStatus("UpdateDownloading", 0);
         var staged = await AutoUpdate.DownloadAndStageAsync(percent =>
             Dispatcher.UIThread.Post(() =>
-                StatusMessage = string.Format(Localizer.Get("UpdateDownloading"), (int)percent)
+                SetStatus("UpdateDownloading", (int)percent)
             )
         );
 

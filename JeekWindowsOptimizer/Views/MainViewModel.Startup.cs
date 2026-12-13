@@ -32,7 +32,7 @@ public partial class MainViewModel
     public FastObservableCollection<GroupNavItem> StartupGroupNavItems { get; } = [];
 
     private string? _selectedStartupNavKey;
-    private bool _startupScannedOnce;
+    internal bool StartupScannedOnce { get; private set; }
     private Task? _startupScanTask;
     private bool _startupHandlersAttached;
     private bool _isLoadingStartupSettings;
@@ -137,7 +137,7 @@ public partial class MainViewModel
             return;
         AppSettingsStore.SetShowWindowsStartupEntries(value);
         RefreshDisplayedStartupGroups();
-        if (_startupScannedOnce)
+        if (StartupScannedOnce)
             UpdateStartupSummary();
     }
 
@@ -147,7 +147,7 @@ public partial class MainViewModel
             return;
         AppSettingsStore.SetHideMicrosoftStartupEntries(value);
         RefreshDisplayedStartupGroups();
-        if (_startupScannedOnce)
+        if (StartupScannedOnce)
             UpdateStartupSummary();
     }
 
@@ -157,7 +157,7 @@ public partial class MainViewModel
             return;
         AppSettingsStore.SetShowOnlyPendingStartupItems(value);
         RefreshDisplayedStartupGroups();
-        if (_startupScannedOnce)
+        if (StartupScannedOnce)
             UpdateStartupSummary();
     }
 
@@ -249,10 +249,10 @@ public partial class MainViewModel
     {
         AttachStartupHandlers();
 
-        if (_startupScannedOnce || IsStartupActive)
+        if (SuppressTabScan || StartupScannedOnce || IsStartupActive)
             return;
 
-        _startupScannedOnce = true;
+        StartupScannedOnce = true;
         _ = ScanStartupCommand.ExecuteAsync(null);
     }
 
@@ -320,7 +320,7 @@ public partial class MainViewModel
         AttachStartupHandlers();
 
         IsStartupScanning = true;
-        StatusMessage = Localizer.Get("StartupScanning");
+        SetStatus("StartupScanning");
         string? scanError = null;
         _startupScanError = null;
 
@@ -337,7 +337,7 @@ public partial class MainViewModel
         catch (Exception ex)
         {
             StartupLog.ZLogError(ex, $"Startup scan failed");
-            scanError = string.Format(Localizer.Get("StartupScanFailed"), ErrorInfo.Describe(ex));
+            scanError = ErrorInfo.Describe(ex);
             _startupScanError = scanError;
         }
         finally
@@ -347,11 +347,11 @@ public partial class MainViewModel
         }
         if (scanError is not null)
         {
-            StatusMessage = scanError;
+            SetStatus("StartupScanFailed", scanError);
             return;
         }
         var visible = VisibleStartupItems.ToList();
-        StatusMessage = string.Format(Localizer.Get("StartupScanFinished"), visible.Count, visible.Count(item => item.IsPending));
+        SetStatus("StartupScanFinished", visible.Count, visible.Count(item => item.IsPending));
     }
 
     private void RebuildStartupGroups(List<StartupItem> items)
@@ -440,7 +440,7 @@ public partial class MainViewModel
         var parts = new List<string>();
 
         if (_startupScanError is { } scanError)
-            parts.Add(scanError);
+            parts.Add(string.Format(Localizer.Get("StartupScanFailed"), scanError));
 
         if (StartupDecisionStore.IsPoisoned)
             parts.Add(
@@ -630,10 +630,7 @@ public partial class MainViewModel
             {
                 RemoveStartupItemFromGroups(item);
                 RefreshDisplayedStartupGroups();
-                StatusMessage = string.Format(
-                    Localizer.Get("StartupDeleteSucceeded"),
-                    item.DisplayName
-                );
+                SetStatus("StartupDeleteSucceeded", item.DisplayName);
                 StartupLog.ZLogInformation(
                     $"Deleted orphaned startup entry {item.Name} ({item.Kind}) at {item.Location}"
                 );
@@ -696,10 +693,7 @@ public partial class MainViewModel
             {
                 RemoveStartupItemFromGroups(item);
                 RefreshDisplayedStartupGroups();
-                StatusMessage = string.Format(
-                    Localizer.Get("StartupRunOnceSucceeded"),
-                    item.DisplayName
-                );
+                SetStatus("StartupRunOnceSucceeded", item.DisplayName);
                 StartupLog.ZLogInformation(
                     $"Ran and deleted RunOnce startup entry {item.Name} at {item.Location}"
                 );
@@ -954,9 +948,9 @@ public partial class MainViewModel
             await inFlight;
             return;
         }
-        if (_startupScannedOnce)
+        if (StartupScannedOnce)
             return;
-        _startupScannedOnce = true;
+        StartupScannedOnce = true;
         await ScanStartup();
     }
 }

@@ -284,6 +284,24 @@
             <Setter Property="CornerRadius" Value="6" />
             <Setter Property="Cursor" Value="Hand" />
         </Style>
+        <Style Selector="Window.compact TabStrip.app-nav-tabs TabItem">
+            <Setter Property="Padding" Value="3,4" />
+            <Setter Property="FontSize" Value="12" />
+        </Style>
+        <Style Selector="Window.compact TabStrip.app-nav-tabs Border.tab-badge, Window.compact TabStrip.app-nav-tabs Border.tab-badge-warn">
+            <Setter Property="Padding" Value="2,1" />
+        </Style>
+        <Style Selector="Window.compact TextBlock.tab-icon, Window.compact Border.tool-run-badge, Window.compact TextBlock.ai-label">
+            <Setter Property="IsVisible" Value="False" />
+        </Style>
+        <Style Selector="Button.titlebar-icon.assistant">
+            <Setter Property="Width" Value="NaN" />
+            <Setter Property="MinWidth" Value="32" />
+            <Setter Property="Padding" Value="6,0" />
+        </Style>
+        <Style Selector="Window:not(.compact) TextBlock.ai-short">
+            <Setter Property="IsVisible" Value="False" />
+        </Style>
         <Style Selector="Button.titlebar-icon:pointerover /template/ ContentPresenter#PART_ContentPresenter">
             <Setter Property="Background" Value="{DynamicResource SubtleHoverBrush}" />
         </Style>
@@ -836,7 +854,7 @@
 
                         <TabItem>
                             <TabItem.Header>
-                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                <StackPanel Orientation="Horizontal" Spacing="4">
                                     <TextBlock Classes="glyph tab-icon" FontSize="13.5" Text="&#xE945;" />
                                     <TextBlock VerticalAlignment="Center" Text="{Binding OptimizingTabLabel}" />
                                     <Border Classes="tab-badge" IsVisible="{Binding OptimizingTabBadge, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
@@ -848,7 +866,7 @@
 
                         <TabItem>
                             <TabItem.Header>
-                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                <StackPanel Orientation="Horizontal" Spacing="4">
                                     <TextBlock Classes="glyph tab-icon" FontSize="13.5" Text="&#xEA18;" />
                                     <TextBlock VerticalAlignment="Center" Text="{Binding AntivirusTabLabel}" />
                                     <Border Classes="tab-badge" IsVisible="{Binding AntivirusTabBadge, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
@@ -860,7 +878,7 @@
 
                         <TabItem>
                             <TabItem.Header>
-                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                <StackPanel Orientation="Horizontal" Spacing="4">
                                     <TextBlock Classes="glyph tab-icon" FontSize="13.5" Text="&#xE771;" />
                                     <TextBlock VerticalAlignment="Center" Text="{Binding PersonalTabLabel}" />
                                     <Border Classes="tab-badge" IsVisible="{Binding PersonalTabBadge, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
@@ -872,7 +890,7 @@
 
                         <TabItem>
                             <TabItem.Header>
-                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                <StackPanel Orientation="Horizontal" Spacing="4">
                                     <TextBlock Classes="glyph tab-icon" FontSize="13.5" Text="&#xEDA2;" />
                                     <TextBlock VerticalAlignment="Center" Text="{Binding DiskSpaceTabHeader}" />
                                 </StackPanel>
@@ -881,7 +899,7 @@
 
                         <TabItem>
                             <TabItem.Header>
-                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                <StackPanel Orientation="Horizontal" Spacing="4">
                                     <TextBlock Classes="glyph tab-icon" FontSize="13.5" Text="&#xE7E8;" />
                                     <TextBlock VerticalAlignment="Center" Text="{Binding StartupTabHeader}" />
                                     <Border Classes="tab-badge-warn" IsVisible="{Binding HasStartupPending}">
@@ -893,7 +911,7 @@
 
                         <TabItem>
                             <TabItem.Header>
-                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                <StackPanel Orientation="Horizontal" Spacing="4">
                                     <TextBlock Classes="glyph tab-icon" FontSize="13.5" Text="&#xEC7A;" />
                                     <TextBlock VerticalAlignment="Center" Text="{Binding ToolsTabHeader}" />
                                 </StackPanel>
@@ -913,7 +931,7 @@
 
                     <TextBox
                         x:Name="SearchTextBox"
-                        Width="190"
+                        Width="150"
                         Classes="header-search"
                         KeyDown="SearchTextBox_OnKeyDown"
                         PlaceholderText="{l:Localize SearchWatermark}"
@@ -1046,6 +1064,13 @@
                         </Button.Flyout>
                     </Button>
 
+                    <Button x:Name="AssistantButton" Classes="titlebar-icon assistant" Click="OpenAssistant"
+                            ToolTip.Tip="{l:Localize AiAssistant}" AutomationProperties.Name="{l:Localize AiAssistant}">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Classes="ai-label" Text="{l:Localize AiAssistant}" FontWeight="SemiBold" />
+                            <TextBlock Classes="ai-short" Text="AI" FontWeight="Bold" />
+                        </StackPanel>
+                    </Button>
                     <!-- Settings -->
                     <Button Classes="titlebar-icon" ToolTip.Tip="{l:Localize Settings}">
                         <TextBlock Classes="titlebar-glyph-text" Text="&#xE713;" />
@@ -1263,7 +1288,9 @@
                                 </DataTemplate>
                                 <DataTemplate DataType="local:OptimizationItem" x:DataType="local:OptimizationItem">
                                     <Border Classes="setting-card" Margin="0,0,0,8">
-                                        <Grid ColumnDefinitions="* Auto" RowDefinitions="Auto Auto">
+                                        <Grid ColumnDefinitions="* Auto Auto" RowDefinitions="Auto Auto">
+                                            <Button Grid.Column="2" Margin="6,0,0,0" VerticalAlignment="Center" Padding="6,3"
+                                                    FontSize="12" Classes="ask-ai" Click="AskAssistant" Content="{l:Localize AiAsk}" />
                                             <Grid Grid.Row="0" Grid.Column="0" ColumnDefinitions="Auto *" RowDefinitions="Auto Auto">
                                                 <CheckBox
                                                     Grid.Column="0"
@@ -1684,7 +1711,9 @@
                                 <!-- Cleanup Row -->
                                 <DataTemplate DataType="local:DiskSpaceCleanupItem" x:DataType="local:DiskSpaceCleanupItem">
                                     <Border Classes="setting-card" Margin="0,0,0,8" Classes.large-size="{Binding IsLargeSize}">
-                                        <Grid ColumnDefinitions="* Auto">
+                                        <Grid ColumnDefinitions="* Auto Auto">
+                                            <Button Grid.Column="2" Margin="6,0,0,0" VerticalAlignment="Center" Padding="6,3"
+                                                    FontSize="12" Classes="ask-ai" Click="AskAssistant" Content="{l:Localize AiAsk}" />
                                             <Grid ColumnDefinitions="Auto *" RowDefinitions="Auto Auto Auto Auto">
                                                 <CheckBox
                                                     Grid.Column="0"
@@ -1779,7 +1808,9 @@
                                 <!-- Hibernation Row -->
                                 <DataTemplate DataType="local:HibernationDiskSpaceItem" x:DataType="local:HibernationDiskSpaceItem">
                                     <Border Classes="setting-card" Margin="0,0,0,8" Classes.large-size="{Binding IsLargeSize}">
-                                        <Grid ColumnDefinitions="* Auto">
+                                        <Grid ColumnDefinitions="* Auto Auto">
+                                            <Button Grid.Column="2" Margin="6,0,0,0" VerticalAlignment="Center" Padding="6,3"
+                                                    FontSize="12" Classes="ask-ai" Click="AskAssistant" Content="{l:Localize AiAsk}" />
                                             <StackPanel Grid.Column="0" Margin="0,0,24,0" Spacing="5">
                                                 <StackPanel Orientation="Horizontal" Spacing="8">
                                                     <TextBlock
@@ -1843,7 +1874,9 @@
                                 <!-- Relocation Row -->
                                 <DataTemplate DataType="local:DiskSpaceRelocationItem" x:DataType="local:DiskSpaceRelocationItem">
                                     <Border Classes="setting-card" Margin="0,0,0,8" Classes.large-size="{Binding IsLargeSize}">
-                                        <Grid ColumnDefinitions="* Auto">
+                                        <Grid ColumnDefinitions="* Auto Auto">
+                                            <Button Grid.Column="2" Margin="6,0,0,0" VerticalAlignment="Center" Padding="6,3"
+                                                    FontSize="12" Classes="ask-ai" Click="AskAssistant" Content="{l:Localize AiAsk}" />
                                             <Grid Grid.Column="0" ColumnDefinitions="Auto *" RowDefinitions="Auto Auto Auto Auto Auto">
                                                 <CheckBox
                                                     Grid.Column="0"
@@ -2234,7 +2267,9 @@
                                 </DataTemplate>
                                 <DataTemplate DataType="startup:StartupItem" x:DataType="startup:StartupItem">
                                     <Border Classes="setting-card" Margin="0,0,0,8" Padding="16,12">
-                                        <Grid ColumnDefinitions="* Auto">
+                                        <Grid ColumnDefinitions="* Auto Auto">
+                                            <Button Grid.Column="2" Margin="6,0,0,0" VerticalAlignment="Center" Padding="6,3"
+                                                    FontSize="12" Classes="ask-ai" Click="AskAssistant" Content="{l:Localize AiAsk}" />
                                             <StackPanel Grid.Column="0" Margin="0,0,18,0" Spacing="4">
                                                 <WrapPanel Orientation="Horizontal">
                                                     <TextBlock
@@ -2590,6 +2625,7 @@
                                     </Grid>
                                 </DataTemplate>
                                 <DataTemplate DataType="local:ToolItem" x:DataType="local:ToolItem">
+                                    <Grid ColumnDefinitions="* Auto">
                                     <Button Classes="tool-card" Command="{Binding RunCommand}">
                                         <Grid ColumnDefinitions="Auto * Auto">
                                             <!-- Tool Icon Tile -->
@@ -2670,6 +2706,9 @@
                                             </Border>
                                         </Grid>
                                     </Button>
+                                    <Button Grid.Column="1" Margin="2,0,6,8" Padding="5,3" VerticalAlignment="Center"
+                                            FontSize="12" Classes="ask-ai" Click="AskAssistant" Content="{l:Localize AiAsk}" />
+                                    </Grid>
                                 </DataTemplate>
                             </ItemsControl.DataTemplates>
                         </ItemsControl>

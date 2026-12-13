@@ -6,6 +6,14 @@ using JeekTools;
 
 namespace JeekWindowsOptimizer;
 
+internal sealed class AiPreferences
+{
+    public string? Provider { get; set; }
+    public string? Mode { get; set; }
+    public int FontSize { get; set; } = 14;
+    public bool KeepSession { get; set; }
+}
+
 internal enum AutoUpdateInterval
 {
     Every6Hours,
@@ -30,6 +38,8 @@ internal sealed class MachineSettings
 /// <summary>Machine-independent user preferences. Stored according to the active <see cref="StorageLocation" />.</summary>
 internal sealed class RoamingSettings
 {
+    public AiPreferences Assistant { get; set; } = new();
+
     /// <summary>null or empty means "follow system".</summary>
     public string? Language { get; set; }
 
@@ -214,6 +224,7 @@ internal static class AppSettingsStore
 
     private static void NormalizeRoaming(RoamingSettings settings)
     {
+        settings.Assistant ??= new();
         if (string.IsNullOrWhiteSpace(settings.Language))
             settings.Language = null;
         if (string.IsNullOrWhiteSpace(settings.Theme))

@@ -145,14 +145,17 @@ public abstract partial class DiskSpaceRelocationItem : DiskSpaceItem
     internal double ActiveElapsedSeconds =>
         _operationStartedTick > 0 ? Math.Max(0, (Environment.TickCount64 - _operationStartedTick) / 1000.0) : 0;
 
-    protected void ReportProgress(string text, double? percent = null, long? transferredBytes = null)
+    private Func<string>? _progressText;
+
+    protected void ReportProgress(Func<string> text, double? percent = null, long? transferredBytes = null)
     {
         if (State != DiskSpaceItemState.Working)
             return;
 
         if (transferredBytes is { } bytes)
             LiveTransferredBytes = Math.Max(0, bytes);
-        ProgressText = text;
+        _progressText = text;
+        ProgressText = text();
         if (percent is { } value)
         {
             ProgressPercent = Math.Clamp(value, 0, 100);
@@ -327,6 +330,7 @@ public abstract partial class DiskSpaceRelocationItem : DiskSpaceItem
         LiveTransferredBytes = 0;
         State = DiskSpaceItemState.Working;
         ErrorMessage = null;
+        _progressText = null;
         ProgressText = "";
         HasDeterminateProgress = false;
         ProgressPercent = 0;
@@ -342,6 +346,7 @@ public abstract partial class DiskSpaceRelocationItem : DiskSpaceItem
         }
         finally
         {
+            _progressText = null;
             ProgressText = "";
             HasDeterminateProgress = false;
             ProgressPercent = 0;
@@ -437,6 +442,7 @@ public abstract partial class DiskSpaceRelocationItem : DiskSpaceItem
     public override void NotifyLanguageChanged()
     {
         base.NotifyLanguageChanged();
+        if (_progressText != null) ProgressText = _progressText();
         OnPropertyChanged(nameof(MoveButtonText));
         OnPropertyChanged(nameof(CurrentLocationText));
 

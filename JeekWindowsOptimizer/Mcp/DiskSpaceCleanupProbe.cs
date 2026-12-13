@@ -1483,12 +1483,11 @@ internal static class DiskSpaceCleanupProbe
         if (vm.IsDiskSpaceScanning)
             await vm.ScanDiskSpaceAsync();
 
-        using var status = new ProbeStatusScope(vm);
+        using var status = vm.BeginProbe();
         var restoreLists = window.CaptureProbeListState(vm);
         var savedTab = vm.SelectedTabIndex;
         var savedSearch = vm.SearchText;
         var savedTheme = Application.Current?.RequestedThemeVariant ?? ThemeVariant.Default;
-        var savedScannedOnce = vm.DiskSpaceScannedOnce;
         vm.EnsureDiskSpaceItems();
         var savedGroups = vm.DiskSpaceGroups.ToList();
 
@@ -1514,7 +1513,6 @@ internal static class DiskSpaceCleanupProbe
 
         try
         {
-            vm.DiskSpaceScannedOnce = true;
             vm.SearchText = "";
             vm.SelectedTabIndex = MainViewModel.DiskSpaceTabIndex;
             vm.DiskRows.Replace([
@@ -1582,7 +1580,6 @@ internal static class DiskSpaceCleanupProbe
         finally
         {
             vm.DiskRows.Replace(savedGroups, restoreExpansion: false);
-            vm.DiskSpaceScannedOnce = savedScannedOnce;
             if (Application.Current is { } app)
                 app.RequestedThemeVariant = savedTheme;
             vm.SearchText = savedSearch;

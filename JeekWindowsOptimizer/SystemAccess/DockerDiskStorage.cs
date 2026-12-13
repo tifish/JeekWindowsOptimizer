@@ -11,7 +11,7 @@ namespace JeekWindowsOptimizer;
 internal static class DockerDiskStorage
 {
     internal const string DiskName = "docker_data.vhdx";
-    internal readonly record struct ProgressUpdate(string Text, double? Percent, long? TransferredBytes = null);
+    internal readonly record struct ProgressUpdate(Func<string> Text, double? Percent, long? TransferredBytes = null);
 
     internal static string? Discover()
     {
@@ -116,10 +116,10 @@ internal static class DockerDiskStorage
                 createdCopy = true;
                 // Pre-allocate contiguous extents on NTFS before streaming data.
                 output.SetLength(input.Length);
-                progress?.Report(new ProgressUpdate(Localizer.Get("DockerMigrationCopying"), 0));
+                progress?.Report(new ProgressUpdate(() => Localizer.Get("DockerMigrationCopying"), 0));
                 var originalHash = await CopyAndHashSourceAsync(input, output, progress, ct);
                 output.Flush(true);
-                progress?.Report(new ProgressUpdate(Localizer.Get("DockerMigrationVerifying"), 60));
+                progress?.Report(new ProgressUpdate(() => Localizer.Get("DockerMigrationVerifying"), 60));
                 output.Position = 0;
                 var copyHash = await ComputeSha256PipelinedAsync(output, 60, 38, progress, ct);
                 if (!originalHash.SequenceEqual(copyHash))
@@ -218,11 +218,12 @@ internal static class DockerDiskStorage
                     {
                         lastTick = now;
                         var percent = Math.Clamp(copied * 60.0 / total, 0, 60);
+                        var copiedSnapshot = copied;
                         var copyPct = (int)Math.Round(Math.Clamp(copied * 100.0 / total, 0, 100));
                         progress.Report(new ProgressUpdate(
-                            string.Format(
+                            () => string.Format(
                                 Localizer.Get("DockerMigrationCopyingProgress"),
-                                ByteSize.Format(copied),
+                                ByteSize.Format(copiedSnapshot),
                                 ByteSize.Format(total),
                                 copyPct
                             ),
@@ -283,7 +284,7 @@ internal static class DockerDiskStorage
                             ? (int)Math.Round(Math.Clamp((percent - basePercent) * 100.0 / spanPercent, 0, 100))
                             : 100;
                         progress.Report(new ProgressUpdate(
-                            string.Format(Localizer.Get("DockerMigrationVerifyingProgress"), verifyPct),
+                            () => string.Format(Localizer.Get("DockerMigrationVerifyingProgress"), verifyPct),
                             percent
                         ));
                     }

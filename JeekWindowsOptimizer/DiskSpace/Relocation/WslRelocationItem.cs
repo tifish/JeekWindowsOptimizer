@@ -73,7 +73,7 @@ public sealed class WslRelocationItem : DiskSpaceRelocationItem
         var target = GetTargetPath(drive);
         await ValidateAsync(target, cancellationToken);
         var before = await Task.Run(Read, cancellationToken);
-        ReportProgress(Localizer.Get("WslMigrationMoving"));
+        ReportProgress(() => Localizer.Get("WslMigrationMoving"));
         cancellationToken.ThrowIfCancellationRequested();
         var stop = await _run(["--terminate", before.Name], CancellationToken.None);
         if (stop.ExitCode != 0) return (false, stop.Output);
@@ -123,7 +123,7 @@ public sealed class WslRelocationItem : DiskSpaceRelocationItem
             var clamped = Math.Min(copied, expectedBytes);
             var percent = Math.Clamp(clamped * 95.0 / expectedBytes, 0, 95);
             ReportProgress(
-                string.Format(
+                () => string.Format(
                     Localizer.Get("WslMigrationMovingProgress"),
                     ByteSize.Format(clamped),
                     ByteSize.Format(expectedBytes),

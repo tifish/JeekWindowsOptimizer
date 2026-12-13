@@ -30,6 +30,8 @@ internal static class DebugMcpServer
 
     private static readonly McpHost Host = CreateHost();
 
+    internal static bool IsListening => Host.PipeName.Length > 0;
+
     public static void Start()
     {
         Host.Start();
@@ -58,6 +60,17 @@ internal static class DebugMcpServer
             ToolListProvider = DebugMcpContract.BuildToolList,
         });
 
+        foreach (var name in new[]
+                 {
+                     "ai_status", "ai_list_agents", "ai_open", "ai_close", "ai_stop", "ai_prepare_question",
+                     "ai_workspace_probe", "ai_session_probe", "assistant_get_context", "assistant_locate_item"
+                 })
+            host.AddTool(name, async args =>
+            {
+                var task = await OnUiAsync(() => RequireMainWindow().Assistant.InvokeAsync(name, args));
+                var result = await task;
+                return ToolText(result.ToJsonString(), result.ContainsKey("error") || result["pass"]?.GetValue<bool>() == false);
+            });
         host.AddTool("visual_tree", VisualTreeAsync);
         host.AddTool("screenshot", _ => ScreenshotAsync());
         host.AddTool("select_tab", async args =>
@@ -770,6 +783,8 @@ internal static class DebugMcpServer
         sb.AppendLine($"systemDriveUsage={vm.SystemDriveUsageText}");
         sb.AppendLine($"summary={vm.DiskSpaceSummaryText}");
         sb.AppendLine($"busy={vm.IsDiskSpaceBusy}");
+        sb.AppendLine($"diskScannedOnce={vm.DiskSpaceScannedOnce} startupScannedOnce={vm.StartupScannedOnce} startupScanning={vm.IsStartupScanning}");
+        sb.AppendLine($"status={vm.StatusMessage}");
         sb.AppendLine($"queueRunning={vm.OperationQueue.IsRunning} queuePaused={vm.OperationQueue.IsPaused} hasCleanupWork={vm.OperationQueue.HasCleanupWork} isCleaning={vm.IsDiskSpaceCleaning} queueCurrent={vm.OperationQueue.CurrentItem?.NameKey} queuePending={vm.OperationQueue.PendingCount} canQueue={vm.CanQueueDiskSpace}");
         sb.AppendLine($"scanning={vm.IsDiskSpaceScanning} canScan={vm.CanScanDiskSpace} canClean={vm.CanCleanDiskSpace} progressVisible={vm.IsDiskSpaceProgressVisible} progressIndeterminate={vm.IsDiskSpaceProgressIndeterminate} progressPercent={vm.DiskSpaceProgressPercent:0.#}");
         if (vm.IsDiskSpaceProgressVisible)

@@ -9,6 +9,24 @@ namespace JeekWindowsOptimizer.Mcp;
 public static class DebugMcpContract
 {
     public static JsonArray BuildToolList() => new(
+        Tool("ai_status", "Read assistant window, provider, mode, session, permissions and association.", new()),
+        Tool("ai_list_agents", "Refresh local agent availability and supported launch modes.", new()),
+        Tool("ai_open", "Open the non-modal AI assistant without starting a session.", new()),
+        Tool("ai_close", "Hide the assistant respecting the keep-session setting.", new()),
+        Tool("ai_stop", "Stop only the embedded agent.", new()),
+        Tool("ai_workspace_probe", "Verify workspace files in an isolated temporary directory.", new()),
+        Tool("ai_session_probe", "Exercise the embedded terminal with an isolated echo session and a local ConPTY round trip and exit.", new()),
+        Tool("assistant_get_context", "Read the latest linked item snapshot, or hasContext=false.", new()),
+        Tool("assistant_locate_item", "Locate a card in the main window.", new()
+            {
+                ["kind"] = Prop("string", "optimization, antivirus, personal, cleanup, hibernation, relocation, startup or tool"),
+                ["id"] = Prop("string", "NameKey from optimization_items, disk_space_items or tool_items, or key from startup_items.")
+            }, ["kind", "id"]),
+        Tool("ai_prepare_question", "Link a card and prepare a localized draft without sending it.", new()
+            {
+                ["kind"] = Prop("string", "optimization, antivirus, personal, cleanup, hibernation, relocation, startup or tool"),
+                ["id"] = Prop("string", "NameKey from optimization_items, disk_space_items or tool_items, or key from startup_items.")
+            }, ["kind", "id"]),
         Tool("describe",
             "Overview of the running app: instance, windows, paths, and log file. Start here.",
             new()),
@@ -107,7 +125,7 @@ public static class DebugMcpContract
         Tool("group_navigation_probe", "Test actual routed navigation clicks and heading alignment, including repeat clicks, collapsed/filtered groups and a short final group. No cleanup or relocation is performed.", new()),
         Tool("ui_layout_probe", "Verify UI chrome stability (header/footer height invariant across all 6 tabs in Dark and Light themes), contextual optimization controls, and inline search behavior.", new()),
         Tool("disk_space_items",
-            "List the Disk Space tab's items (cleanup and relocation) with global scanning/busy state, scan/clean/move command availability, size, large-size (>= 1 GB) highlight flag, per-item state, checked flag, current location, target drives, and object paths. Creates the items if the tab has not been shown yet.",
+            "List the Disk Space tab's items (cleanup and relocation) with status message, startup and disk first-scan flags, global scanning/busy state, scan/clean/move command availability, size, large-size (>= 1 GB) highlight flag, per-item state, checked flag, current location, target drives, and object paths. Creates the items if the tab has not been shown yet.",
             new()),
         Tool("virtual_disk_migration_probe", "Test WSL orchestration and real Docker disk copy/junction/restore against isolated temporary fixtures. Does not move installed distributions or Docker data.", new()),
         Tool("wsl_native_migration_probe", "Create a random temporary WSL 2 distribution, migrate it across two NTFS drives and back, verify its exported filesystem, then unregister only that fixture. Does not move user distributions.", new()),

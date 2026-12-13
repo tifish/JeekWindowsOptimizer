@@ -4,12 +4,6 @@ using Avalonia.Threading;
 
 namespace JeekWindowsOptimizer.Views;
 
-internal readonly struct ProbeStatusScope(MainViewModel vm) : IDisposable
-{
-    private readonly string _message = vm.StatusMessage;
-    public void Dispose() => vm.StatusMessage = _message;
-}
-
 public partial class MainWindow
 {
     // Switching tabs or clearing search can rebuild the original list as well as the probe's list.

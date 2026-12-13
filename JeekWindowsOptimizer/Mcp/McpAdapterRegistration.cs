@@ -12,7 +12,7 @@ internal static class McpAdapterRegistration
         false;
 #endif
 
-    private static string InstanceId { get; } = IsDebugBuild
+    internal static string InstanceId { get; } = IsDebugBuild
         ? McpPipeNames.InstanceId(AppPaths.ProgramDir)
         : "release";
 

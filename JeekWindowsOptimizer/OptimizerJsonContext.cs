@@ -15,6 +15,7 @@ namespace JeekWindowsOptimizer;
         typeof(JsonStringEnumConverter<AutoUpdateInterval>),
         typeof(JsonStringEnumConverter<StartupDecision>),
     ])]
+[JsonSerializable(typeof(AiPreferences))]
 [JsonSerializable(typeof(MachineSettings))]
 [JsonSerializable(typeof(RoamingSettings))]
 [JsonSerializable(typeof(StartupLocalSettings))]
