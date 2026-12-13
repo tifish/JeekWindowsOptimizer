@@ -4,9 +4,10 @@ using Jeek.Avalonia.Localization;
 
 namespace JeekWindowsOptimizer;
 
-public partial class DiskSpaceGroup : ObservableObject
+public partial class DiskSpaceGroup : DisplayGroup
 {
     private bool _suppressTargetDriveSync;
+    private Action<Action> _batch = change => change();
     private Action<DiskSpaceGroup, DriveOption>? _onTargetDriveUserSelected;
 
     public DiskSpaceGroup(string nameKey, IEnumerable<DiskSpaceItem> items)
@@ -14,11 +15,10 @@ public partial class DiskSpaceGroup : ObservableObject
         NameKey = nameKey;
         Items = [.. items];
         Items.CollectionChanged += (_, _) => NotifyItemsChanged();
-        IsExpanded = true;
     }
 
-    public string NameKey { get; }
-    public string Name => DiskSpaceItemManager.FormatWithSystemDrive(Localizer.Get(NameKey));
+    public override string NameKey { get; }
+    public override string Name => DiskSpaceItemManager.FormatWithSystemDrive(Localizer.Get(NameKey));
 
     public ObservableCollection<DiskSpaceItem> Items { get; }
 
@@ -43,13 +43,13 @@ public partial class DiskSpaceGroup : ObservableObject
     public bool ShowGroupSelectionActions =>
         Items.Count(item => item is DiskSpaceCleanupItem or DiskSpaceRelocationItem) > 1;
 
-    [ObservableProperty]
-    public partial bool IsExpanded { get; set; }
+    public override int ItemCount => Items.Count;
 
-    public int ItemCount => Items.Count;
-
-    public void SetTargetDriveSelectedHandler(Action<DiskSpaceGroup, DriveOption>? handler) =>
+    public void SetTargetDriveSelectedHandler(Action<DiskSpaceGroup, DriveOption>? handler, Action<Action>? batch = null)
+    {
         _onTargetDriveUserSelected = handler;
+        _batch = batch ?? (change => change());
+    }
 
     /// <summary>
     ///     Rebuilds the group-level target drive selector from available non-system drives
@@ -94,6 +94,21 @@ public partial class DiskSpaceGroup : ObservableObject
         NotifyItemsChanged();
     }
 
+    // A filtered header applies only to visible items. Mirror its choice without touching hidden rows.
+    internal void MirrorTargetDrive(string root)
+    {
+        _suppressTargetDriveSync = true;
+        try
+        {
+            SelectedGroupTargetDrive = GroupTargetDrives.FirstOrDefault(d =>
+                string.Equals(d.Root, root, StringComparison.OrdinalIgnoreCase));
+        }
+        finally
+        {
+            _suppressTargetDriveSync = false;
+        }
+    }
+
     private void NotifyItemsChanged()
     {
         OnPropertyChanged(nameof(ItemCount));
@@ -108,11 +123,11 @@ public partial class DiskSpaceGroup : ObservableObject
         if (_suppressTargetDriveSync || value is null)
             return;
 
-        ApplyTargetDriveToItems(value.Root);
+        _batch(() => ApplyTargetDriveToItems(value.Root));
         _onTargetDriveUserSelected?.Invoke(this, value);
     }
 
-    public void ApplyTargetDriveToItems(string driveRoot)
+    private void ApplyTargetDriveToItems(string driveRoot)
     {
         foreach (var relocation in Items.OfType<DiskSpaceRelocationItem>())
             relocation.TrySelectTargetDrive(driveRoot);

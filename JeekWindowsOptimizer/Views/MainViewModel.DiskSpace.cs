@@ -15,10 +15,13 @@ namespace JeekWindowsOptimizer;
 public partial class MainViewModel
 {
     public List<DiskSpaceGroup> AllDiskSpaceGroups { get; } = [];
-    public FastObservableCollection<DiskSpaceGroup> DiskSpaceGroups { get; } = [];
+    internal readonly GroupedRows<DiskSpaceGroup> DiskRows = new(group => group.Items);
+    public FastObservableCollection<DiskSpaceGroup> DiskSpaceGroups => DiskRows.Groups;
+    public FastObservableCollection<object> DiskSpaceDisplayRows => DiskRows.Rows;
+    internal event Action? DiskRowsRefreshing;
+    internal event Action? DiskRowsRefreshed;
     public FastObservableCollection<GroupNavItem> DiskSpaceGroupNavItems { get; } = [];
 
-    private readonly Dictionary<string, bool> _diskSpaceGroupExpanded = new(StringComparer.Ordinal);
     private string? _selectedDiskSpaceNavKey;
     private bool _diskSpaceItemsCreated;
     private bool _isConfirmingBatchCleanup;
@@ -350,7 +353,6 @@ public partial class MainViewModel
             return;
 
         group.IsExpanded = true;
-        _diskSpaceGroupExpanded[group.NameKey] = true;
         ScrollToGroupRequested?.Invoke(this, group);
     }
 
@@ -377,16 +379,16 @@ public partial class MainViewModel
         UpdateTrackedQueueItem(null);
     }
 
-    private void AddDiskSpaceItem(DiskSpaceItem item, bool insertBeforeDeveloperCaches = false)
+    internal void AddDiskSpaceItem(DiskSpaceItem item, bool insertBeforeDeveloperCaches = false)
     {
-        if (item is DiskSpaceCleanupItem cleanupItem
+        if (!_probe && item is DiskSpaceCleanupItem cleanupItem
             && AppSettingsStore.Roaming.DiskSpaceCleanupSelections?.TryGetValue(item.NameKey, out var saved) == true)
             cleanupItem.SetCheckedExplicitly(saved);
         var group = AllDiskSpaceGroups.FirstOrDefault(g => g.NameKey == item.GroupNameKey);
         if (group is null)
         {
             group = new DiskSpaceGroup(item.GroupNameKey, [item]);
-            group.SetTargetDriveSelectedHandler(OnDiskSpaceGroupTargetDriveSelected);
+            group.SetTargetDriveSelectedHandler(OnDiskSpaceGroupTargetDriveSelected, BatchDiskSpaceChanges);
             AllDiskSpaceGroups.Add(group);
         }
         else if (insertBeforeDeveloperCaches)
@@ -500,14 +502,17 @@ public partial class MainViewModel
             RefreshDisplayedDiskSpaceGroups();
 
             var drives = await Task.Run(DiskSpaceItemManager.GetTargetDrives);
-            foreach (var item in AllRegisteredDiskSpaceItems.OfType<DiskSpaceRelocationItem>())
+            BatchDiskSpaceChanges(() =>
             {
-                item.SetTargetDrives(
-                    drives,
-                    AppSettingsStore.GetDiskSpaceGroupTargetDrive(item.GroupNameKey),
-                    PreferSsdForGroup(item.GroupNameKey)
-                );
-            }
+                foreach (var item in AllRegisteredDiskSpaceItems.OfType<DiskSpaceRelocationItem>())
+                {
+                    item.SetTargetDrives(
+                        drives,
+                        AppSettingsStore.GetDiskSpaceGroupTargetDrive(item.GroupNameKey),
+                        PreferSsdForGroup(item.GroupNameKey)
+                    );
+                }
+            });
             RefreshDiskSpaceGroupTargetDrives();
 
             // One sequential NTFS $MFT pass indexes every directory on the system drive (and lazily
@@ -1121,8 +1126,34 @@ public partial class MainViewModel
 
     internal void NotifyDiskSpaceTestSummaryRefresh() => UpdateDiskSpaceSummary();
 
+    private int _summaryBatchDepth;
+    private bool _summaryDirty;
+
+    private void BatchDiskSpaceChanges(Action change)
+    {
+        _summaryBatchDepth++;
+        try
+        {
+            change();
+        }
+        finally
+        {
+            if (--_summaryBatchDepth == 0 && _summaryDirty)
+            {
+                _summaryDirty = false;
+                UpdateDiskSpaceSummary();
+            }
+        }
+    }
+
     private void UpdateDiskSpaceSummary()
     {
+        if (_summaryBatchDepth > 0)
+        {
+            _summaryDirty = true;
+            return;
+        }
+
         // The reclaimable total lives in the summary card; the header stays short so the tab row fits on one line.
         DiskSpaceTabHeader = DiskSpaceTabTitle;
         if (!DiskSpaceScannedOnce)
@@ -1167,9 +1198,6 @@ public partial class MainViewModel
 
     private void RefreshDisplayedDiskSpaceGroups()
     {
-        foreach (var group in DiskSpaceGroups)
-            _diskSpaceGroupExpanded[group.NameKey] = group.IsExpanded;
-
         var terms = IsSearchActive ? GetSearchTerms() : null;
         var list = new List<DiskSpaceGroup>(AllDiskSpaceGroups.Count);
         foreach (var group in AllDiskSpaceGroups)
@@ -1189,7 +1217,7 @@ public partial class MainViewModel
                 continue;
 
             var filtered = new DiskSpaceGroup(group.NameKey, items);
-            filtered.SetTargetDriveSelectedHandler(OnDiskSpaceGroupTargetDriveSelected);
+            filtered.SetTargetDriveSelectedHandler(OnDiskSpaceGroupTargetDriveSelected, BatchDiskSpaceChanges);
             filtered.RefreshGroupTargetDrives(
                 group.SelectedGroupTargetDrive?.Root ?? AppSettingsStore.GetDiskSpaceGroupTargetDrive(group.NameKey),
                 PreferSsdForGroup(group.NameKey)
@@ -1197,17 +1225,16 @@ public partial class MainViewModel
             list.Add(filtered);
         }
 
-        foreach (var group in list)
-            group.IsExpanded =
-                !_diskSpaceGroupExpanded.TryGetValue(group.NameKey, out var expanded) || expanded;
-
-        DiskSpaceGroups.Replace(list);
+        DiskRowsRefreshing?.Invoke();
+        DiskRows.Replace(list);
 
         var navItems = list.Select(GroupNavItem.FromDiskSpaceGroup).ToList();
-        _suppressGroupNavSelection = true;
-        DiskSpaceGroupNavItems.Replace(navItems);
-        SelectedDiskSpaceGroupNavItem = ResolveNavSelection(navItems, _selectedDiskSpaceNavKey);
-        _suppressGroupNavSelection = false;
+        WithoutGroupNavSelection(() =>
+        {
+            DiskSpaceGroupNavItems.Replace(navItems);
+            SelectedDiskSpaceGroupNavItem = ResolveNavSelection(navItems, _selectedDiskSpaceNavKey);
+        });
+        DiskRowsRefreshed?.Invoke();
 
         OnPropertyChanged(nameof(IsNoSearchResultsVisible));
     }
@@ -1217,10 +1244,11 @@ public partial class MainViewModel
 
     private void OnDiskSpaceGroupTargetDriveSelected(DiskSpaceGroup sourceGroup, DriveOption drive)
     {
-        AppSettingsStore.SetDiskSpaceGroupTargetDrive(sourceGroup.NameKey, drive.Root);
+        if (!_probe)
+            AppSettingsStore.SetDiskSpaceGroupTargetDrive(sourceGroup.NameKey, drive.Root);
         var master = AllDiskSpaceGroups.FirstOrDefault(g => g.NameKey == sourceGroup.NameKey);
         if (master is not null && !ReferenceEquals(master, sourceGroup))
-            master.RefreshGroupTargetDrives(drive.Root, PreferSsdForGroup(master.NameKey));
+            master.MirrorTargetDrive(drive.Root);
     }
 
     private void RefreshDiskSpaceGroupTargetDrives()
@@ -1250,29 +1278,23 @@ public partial class MainViewModel
     private void SetDiskSpaceGroupChecked(DiskSpaceGroup? group, bool selected)
     {
         if (group is null) return;
-        // The displayed group contains only search matches. Mirror each row's checkbox rules.
-        foreach (var item in group.Items)
+        BatchDiskSpaceChanges(() =>
         {
-            if (item.IsBusy) continue;
-            if (item is DiskSpaceCleanupItem cleanup)
+            // The displayed group contains only search matches. Mirror each row's checkbox rules.
+            foreach (var item in group.Items)
             {
-                // Remember the choice even for rows already in that state: the click is the
-                // user's decision, and it changes no property to react to.
-                cleanup.SetCheckedExplicitly(selected);
-                _pendingCleanupSelections[item.NameKey] = selected;
+                if (item.IsBusy) continue;
+                if (item is DiskSpaceCleanupItem cleanup)
+                {
+                    // Remember the choice even for rows already in that state: the click is the
+                    // user's decision, and it changes no property to react to.
+                    cleanup.SetCheckedExplicitly(selected);
+                    _pendingCleanupSelections[item.NameKey] = selected;
+                }
+                else if (item is DiskSpaceRelocationItem relocation && (!selected || relocation.CanCheck))
+                    relocation.IsChecked = selected;
             }
-            else if (item is DiskSpaceRelocationItem relocation && (!selected || relocation.CanCheck))
-                relocation.IsChecked = selected;
-        }
-    }
-
-    private void SetDiskSpaceGroupsExpanded(bool expanded)
-    {
-        foreach (var group in DiskSpaceGroups)
-        {
-            group.IsExpanded = expanded;
-            _diskSpaceGroupExpanded[group.NameKey] = expanded;
-        }
+        });
     }
 
     private void NotifyDiskSpaceLanguageChanged()

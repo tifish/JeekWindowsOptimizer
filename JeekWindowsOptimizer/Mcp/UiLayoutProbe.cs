@@ -11,6 +11,9 @@ internal static class UiLayoutProbe
 {
     internal static async Task<string> RunAsync(MainWindow window, MainViewModel vm)
     {
+        using var status = new ProbeStatusScope(vm);
+        var restoreLists = window.CaptureProbeListState(vm);
+        var savedScannedOnce = vm.DiskSpaceScannedOnce;
         var savedTab = vm.SelectedTabIndex;
         var savedSearch = vm.SearchText;
         var savedTheme = Application.Current?.RequestedThemeVariant ?? ThemeVariant.Default;
@@ -24,6 +27,7 @@ internal static class UiLayoutProbe
 
         try
         {
+            vm.DiskSpaceScannedOnce = true;
             var headerBar = window.FindControl<Border>("AppHeaderBar")
                 ?? throw new InvalidOperationException("Missing #AppHeaderBar");
             var statusBar = window.FindControl<Border>("AppStatusBar")
@@ -131,7 +135,8 @@ internal static class UiLayoutProbe
                 app.RequestedThemeVariant = savedTheme;
             vm.SearchText = savedSearch;
             vm.SelectedTabIndex = savedTab;
-            await Layout();
+            vm.DiskSpaceScannedOnce = savedScannedOnce;
+            await restoreLists();
         }
     }
 }

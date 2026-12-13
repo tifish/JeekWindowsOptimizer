@@ -258,6 +258,12 @@ public static class DebugMcpContract
                 + "reset epoch, sync conflict copies, unreadable files, identity keys and the browser "
                 + "add-on switch. Reads no real startup entry and never touches the real decision files.",
             new() { ["scenario"] = Prop("string", "Scenario: merge | shards | epoch | conflict | poison | identity | addon | all (default all).") }),
+        Tool("disk_space_operation_queue_probe",
+            "Verify the disk operation queue with isolated fixtures.",
+            new() { ["scenario"] = Prop("string", "queue (default) | pause | progress | scroll_state (read visible disk list position and status) | scroll_restore (verify progress, pause and large_size at top, non-top, middle, bottom, last group and padded positions, plus row refresh and status restoration) | exit_guard") }),
+        Tool("list_virtualization_probe",
+            "Measure virtualized optimization, antivirus, personalization, disk and tool lists with synthetic rows. Checks navigation, filtering, recycling and layout in an isolated window.",
+            new()),
         Tool("startup_virtualization_probe",
             "Toggle showing Windows system components on/off on the live Startup tab, verify UI virtualization "
                 + "(realized containers stay small vs hundreds of rows), measure toggle latency, and check "

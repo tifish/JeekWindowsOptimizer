@@ -94,28 +94,16 @@
                     <SolidColorBrush x:Key="ToolRunHintBorderBrush" Color="#FF3E4552" />
                     <SolidColorBrush x:Key="ToolRunHintForegroundBrush" Color="#FFE4E8F0" />
 
-                    <!-- Expander clean flat header -->
+                    <!-- Flat group header -->
                     <SolidColorBrush x:Key="ExpanderHeaderBackground" Color="#00000000" />
                     <SolidColorBrush x:Key="ExpanderHeaderBackgroundPointerOver" Color="#0EFFFFFF" />
                     <SolidColorBrush x:Key="ExpanderHeaderBackgroundPressed" Color="#18000000" />
-                    <SolidColorBrush x:Key="ExpanderHeaderBackgroundDisabled" Color="#00000000" />
                     <SolidColorBrush x:Key="ExpanderHeaderBorderBrush" Color="#00000000" />
                     <SolidColorBrush x:Key="ExpanderHeaderBorderBrushPointerOver" Color="#00000000" />
                     <SolidColorBrush x:Key="ExpanderHeaderBorderBrushPressed" Color="#00000000" />
-                    <SolidColorBrush x:Key="ExpanderHeaderBorderBrushDisabled" Color="#00000000" />
                     <SolidColorBrush x:Key="ExpanderChevronBackground" Color="#00000000" />
                     <SolidColorBrush x:Key="ExpanderChevronBackgroundPointerOver" Color="#14FFFFFF" />
                     <SolidColorBrush x:Key="ExpanderChevronBackgroundPressed" Color="#22000000" />
-                    <SolidColorBrush x:Key="ExpanderChevronBackgroundDisabled" Color="#00000000" />
-                    <SolidColorBrush x:Key="ExpanderChevronBorderBrush" Color="#00000000" />
-                    <SolidColorBrush x:Key="ExpanderChevronBorderBrushPointerOver" Color="#00000000" />
-                    <SolidColorBrush x:Key="ExpanderChevronBorderBrushPressed" Color="#00000000" />
-                    <SolidColorBrush x:Key="ExpanderChevronBorderBrushDisabled" Color="#00000000" />
-                    <SolidColorBrush x:Key="ExpanderContentBackground" Color="#00000000" />
-                    <SolidColorBrush x:Key="ExpanderContentBorderBrush" Color="#00000000" />
-                    <Thickness x:Key="ExpanderHeaderBorderThickness">0</Thickness>
-                    <Thickness x:Key="ExpanderContentDownBorderThickness">0</Thickness>
-                    <Thickness x:Key="ExpanderContentPadding">0,8,0,6</Thickness>
                     <Thickness x:Key="ExpanderHeaderPadding">6,0,2,0</Thickness>
                     <x:Double x:Key="ExpanderMinHeight">38</x:Double>
                 </ResourceDictionary>
@@ -187,28 +175,16 @@
                     <SolidColorBrush x:Key="ToolRunHintBorderBrush" Color="#FFDCE2EC" />
                     <SolidColorBrush x:Key="ToolRunHintForegroundBrush" Color="#FF2B3340" />
 
-                    <!-- Expander clean flat header -->
+                    <!-- Flat group header -->
                     <SolidColorBrush x:Key="ExpanderHeaderBackground" Color="#00000000" />
                     <SolidColorBrush x:Key="ExpanderHeaderBackgroundPointerOver" Color="#0A0F172A" />
                     <SolidColorBrush x:Key="ExpanderHeaderBackgroundPressed" Color="#140F172A" />
-                    <SolidColorBrush x:Key="ExpanderHeaderBackgroundDisabled" Color="#00000000" />
                     <SolidColorBrush x:Key="ExpanderHeaderBorderBrush" Color="#00000000" />
                     <SolidColorBrush x:Key="ExpanderHeaderBorderBrushPointerOver" Color="#00000000" />
                     <SolidColorBrush x:Key="ExpanderHeaderBorderBrushPressed" Color="#00000000" />
-                    <SolidColorBrush x:Key="ExpanderHeaderBorderBrushDisabled" Color="#00000000" />
                     <SolidColorBrush x:Key="ExpanderChevronBackground" Color="#00000000" />
                     <SolidColorBrush x:Key="ExpanderChevronBackgroundPointerOver" Color="#0D0F172A" />
                     <SolidColorBrush x:Key="ExpanderChevronBackgroundPressed" Color="#160F172A" />
-                    <SolidColorBrush x:Key="ExpanderChevronBackgroundDisabled" Color="#00000000" />
-                    <SolidColorBrush x:Key="ExpanderChevronBorderBrush" Color="#00000000" />
-                    <SolidColorBrush x:Key="ExpanderChevronBorderBrushPointerOver" Color="#00000000" />
-                    <SolidColorBrush x:Key="ExpanderChevronBorderBrushPressed" Color="#00000000" />
-                    <SolidColorBrush x:Key="ExpanderChevronBorderBrushDisabled" Color="#00000000" />
-                    <SolidColorBrush x:Key="ExpanderContentBackground" Color="#00000000" />
-                    <SolidColorBrush x:Key="ExpanderContentBorderBrush" Color="#00000000" />
-                    <Thickness x:Key="ExpanderHeaderBorderThickness">0</Thickness>
-                    <Thickness x:Key="ExpanderContentDownBorderThickness">0</Thickness>
-                    <Thickness x:Key="ExpanderContentPadding">0,8,0,6</Thickness>
                     <Thickness x:Key="ExpanderHeaderPadding">6,0,2,0</Thickness>
                     <x:Double x:Key="ExpanderMinHeight">38</x:Double>
                 </ResourceDictionary>
@@ -661,8 +637,31 @@
             <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
         </Style>
 
-        <!-- Virtualized Startup Group Header (matches flat Expander header) -->
-        <Style Selector="ToggleButton.startup-group-header">
+        <!-- Virtualized group headers -->
+        <Style Selector="ToggleButton.group-header">
+            <Setter Property="ContentTemplate">
+                <DataTemplate x:DataType="local:DisplayGroup">
+                    <Grid ColumnDefinitions="* Auto">
+                        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                            <TextBlock
+                                VerticalAlignment="Center"
+                                FontSize="16"
+                                FontWeight="SemiBold"
+                                Foreground="{DynamicResource PrimaryTextBrush}"
+                                Text="{Binding Name}" />
+                            <Border Classes="count-pill">
+                                <TextBlock FontSize="11" Foreground="{DynamicResource SecondaryTextBrush}" Text="{Binding ItemCount}" />
+                            </Border>
+                        </StackPanel>
+                        <Border Grid.Column="1" Classes="group-chevron">
+                            <TextBlock
+                                Classes="glyph group-chevron-glyph"
+                                FontSize="12"
+                                Foreground="{DynamicResource PrimaryTextBrush}" />
+                        </Border>
+                    </Grid>
+                </DataTemplate>
+            </Setter>
             <Setter Property="MinHeight" Value="{DynamicResource ExpanderMinHeight}" />
             <Setter Property="Padding" Value="{DynamicResource ExpanderHeaderPadding}" />
             <Setter Property="Margin" Value="0,8,0,8" />
@@ -675,51 +674,51 @@
             <Setter Property="VerticalContentAlignment" Value="Center" />
             <Setter Property="Cursor" Value="Hand" />
         </Style>
-        <Style Selector="ToggleButton.startup-group-header.first">
+        <Style Selector="ToggleButton.group-header.first">
             <Setter Property="Margin" Value="0,0,0,8" />
         </Style>
-        <Style Selector="ToggleButton.startup-group-header:not(:checked)">
+        <Style Selector="ToggleButton.group-header:not(:checked)">
             <Setter Property="Margin" Value="0,8,0,2" />
         </Style>
-        <Style Selector="ToggleButton.startup-group-header.first:not(:checked)">
+        <Style Selector="ToggleButton.group-header.first:not(:checked)">
             <Setter Property="Margin" Value="0,0,0,2" />
         </Style>
-        <Style Selector="ToggleButton.startup-group-header:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+        <Style Selector="ToggleButton.group-header:pointerover /template/ ContentPresenter#PART_ContentPresenter">
             <Setter Property="Background" Value="{DynamicResource ExpanderHeaderBackgroundPointerOver}" />
             <Setter Property="BorderBrush" Value="{DynamicResource ExpanderHeaderBorderBrushPointerOver}" />
         </Style>
-        <Style Selector="ToggleButton.startup-group-header:pressed /template/ ContentPresenter#PART_ContentPresenter">
+        <Style Selector="ToggleButton.group-header:pressed /template/ ContentPresenter#PART_ContentPresenter">
             <Setter Property="Background" Value="{DynamicResource ExpanderHeaderBackgroundPressed}" />
             <Setter Property="BorderBrush" Value="{DynamicResource ExpanderHeaderBorderBrushPressed}" />
         </Style>
-        <Style Selector="ToggleButton.startup-group-header:checked /template/ ContentPresenter#PART_ContentPresenter">
+        <Style Selector="ToggleButton.group-header:checked /template/ ContentPresenter#PART_ContentPresenter">
             <Setter Property="Background" Value="{DynamicResource ExpanderHeaderBackground}" />
             <Setter Property="BorderBrush" Value="{DynamicResource ExpanderHeaderBorderBrush}" />
         </Style>
-        <Style Selector="ToggleButton.startup-group-header:checked:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+        <Style Selector="ToggleButton.group-header:checked:pointerover /template/ ContentPresenter#PART_ContentPresenter">
             <Setter Property="Background" Value="{DynamicResource ExpanderHeaderBackgroundPointerOver}" />
             <Setter Property="BorderBrush" Value="{DynamicResource ExpanderHeaderBorderBrushPointerOver}" />
         </Style>
-        <Style Selector="ToggleButton.startup-group-header:checked:pressed /template/ ContentPresenter#PART_ContentPresenter">
+        <Style Selector="ToggleButton.group-header:checked:pressed /template/ ContentPresenter#PART_ContentPresenter">
             <Setter Property="Background" Value="{DynamicResource ExpanderHeaderBackgroundPressed}" />
             <Setter Property="BorderBrush" Value="{DynamicResource ExpanderHeaderBorderBrushPressed}" />
         </Style>
-        <Style Selector="Border.startup-group-chevron">
+        <Style Selector="Border.group-chevron">
             <Setter Property="Width" Value="32" />
             <Setter Property="Height" Value="32" />
             <Setter Property="CornerRadius" Value="4" />
             <Setter Property="Background" Value="{DynamicResource ExpanderChevronBackground}" />
         </Style>
-        <Style Selector="ToggleButton.startup-group-header:pointerover Border.startup-group-chevron">
+        <Style Selector="ToggleButton.group-header:pointerover Border.group-chevron">
             <Setter Property="Background" Value="{DynamicResource ExpanderChevronBackgroundPointerOver}" />
         </Style>
-        <Style Selector="ToggleButton.startup-group-header:pressed Border.startup-group-chevron">
+        <Style Selector="ToggleButton.group-header:pressed Border.group-chevron">
             <Setter Property="Background" Value="{DynamicResource ExpanderChevronBackgroundPressed}" />
         </Style>
-        <Style Selector="TextBlock.startup-group-chevron-glyph">
+        <Style Selector="TextBlock.group-chevron-glyph">
             <Setter Property="Text" Value="&#xE70D;" />
         </Style>
-        <Style Selector="ToggleButton.startup-group-header:checked TextBlock.startup-group-chevron-glyph">
+        <Style Selector="ToggleButton.group-header:checked TextBlock.group-chevron-glyph">
             <Setter Property="Text" Value="&#xE70E;" />
         </Style>
 
@@ -1248,143 +1247,123 @@
                         Grid.Row="2"
                         VerticalAlignment="Stretch"
                         VerticalScrollBarVisibility="Visible">
-                        <ItemsControl x:Name="OptimizationGroupsItemsControl" Margin="0,0,14,16" ItemsSource="{Binding Groups}">
+                        <ItemsControl x:Name="OptimizationGroupsItemsControl" Margin="0,0,14,16" ItemsSource="{Binding OptimizationDisplayRows}">
                             <ItemsControl.ItemsPanel>
                                 <ItemsPanelTemplate>
-                                    <StackPanel Orientation="Vertical" Spacing="10" />
+                                    <VirtualizingStackPanel />
                                 </ItemsPanelTemplate>
                             </ItemsControl.ItemsPanel>
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate x:DataType="local:OptimizationGroup">
-                                    <Expander HorizontalAlignment="Stretch" IsExpanded="{Binding IsExpanded, Mode=TwoWay}">
-                                        <Expander.Header>
-                                            <StackPanel Orientation="Horizontal" Spacing="8">
-                                                <TextBlock
+                            <ItemsControl.DataTemplates>
+                                <DataTemplate DataType="local:OptimizationGroup" x:DataType="local:OptimizationGroup">
+                                    <ToggleButton
+                                        Classes="group-header"
+                                        Classes.first="{Binding IsFirstGroup}"
+                                        IsChecked="{Binding IsExpanded, Mode=TwoWay}"
+                                        Content="{Binding}" />
+                                </DataTemplate>
+                                <DataTemplate DataType="local:OptimizationItem" x:DataType="local:OptimizationItem">
+                                    <Border Classes="setting-card" Margin="0,0,0,8">
+                                        <Grid ColumnDefinitions="* Auto" RowDefinitions="Auto Auto">
+                                            <Grid Grid.Row="0" Grid.Column="0" ColumnDefinitions="Auto *" RowDefinitions="Auto Auto">
+                                                <CheckBox
+                                                    Grid.Column="0"
+                                                    Grid.Row="0"
+                                                    Margin="0,0,4,0"
                                                     VerticalAlignment="Center"
-                                                    FontSize="16"
+                                                    IsChecked="{Binding IsChecked}"
+                                                    IsEnabled="{Binding $parent[Window].((local:MainViewModel)DataContext).AreOptimizationItemControlsEnabled}" />
+                                                <TextBlock
+                                                    Grid.Column="1"
+                                                    Grid.Row="0"
+                                                    VerticalAlignment="Center"
+                                                    Background="Transparent"
+                                                    Cursor="Hand"
+                                                    FontSize="14.5"
                                                     FontWeight="SemiBold"
                                                     Foreground="{DynamicResource PrimaryTextBrush}"
-                                                    Text="{Binding Name}" />
-                                                <Border Classes="count-pill">
-                                                    <TextBlock FontSize="11" Foreground="{DynamicResource SecondaryTextBrush}" Text="{Binding ItemCount}" />
+                                                    PointerPressed="OptimizationItemTitle_OnPointerPressed"
+                                                    Text="{Binding Name}"
+                                                    TextWrapping="Wrap" />
+                                                <TextBlock
+                                                    Grid.Column="1"
+                                                    Grid.Row="1"
+                                                    Margin="0,5,24,0"
+                                                    FontSize="12.5"
+                                                    LineHeight="19"
+                                                    Foreground="{DynamicResource SecondaryTextBrush}"
+                                                    Text="{Binding Description}"
+                                                    TextWrapping="Wrap" />
+                                            </Grid>
+                                            <StackPanel
+                                                Grid.Row="0"
+                                                Grid.Column="1"
+                                                HorizontalAlignment="Right"
+                                                VerticalAlignment="Center"
+                                                Orientation="Horizontal"
+                                                Spacing="12">
+                                                <Border Classes="status-pill status-success" IsVisible="{Binding IsOptimized}">
+                                                    <StackPanel Orientation="Horizontal" Spacing="5">
+                                                        <Ellipse Width="6" Height="6" Fill="{DynamicResource SuccessDotBrush}" VerticalAlignment="Center" />
+                                                        <TextBlock FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource SuccessForegroundBrush}" Text="{l:Localize Optimized}" />
+                                                    </StackPanel>
                                                 </Border>
+                                                <Border Classes="status-pill status-warning" IsVisible="{Binding IsPrerequisiteBlocked}">
+                                                    <StackPanel Orientation="Horizontal" Spacing="5">
+                                                        <TextBlock Classes="glyph" FontSize="11" Foreground="{DynamicResource WarningForegroundBrush}" Text="&#xE7BA;" />
+                                                        <TextBlock FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource WarningForegroundBrush}" Text="{Binding PrerequisiteBadgeText}" />
+                                                    </StackPanel>
+                                                </Border>
+                                                <Border Classes="status-pill status-neutral" IsVisible="{Binding ShowNeutralNotOptimizedPill}">
+                                                    <TextBlock FontSize="11.5" Foreground="{DynamicResource NeutralBadgeForegroundBrush}" Text="{l:Localize NotOptimized}" />
+                                                </Border>
+                                                <ToggleSwitch
+                                                    VerticalAlignment="Center"
+                                                    OffContent=""
+                                                    OnContent=""
+                                                    IsChecked="{Binding IsOptimized, Mode=OneWay}"
+                                                    IsCheckedChanged="OptimizationSwitch_OnIsCheckedChanged"
+                                                    IsEnabled="{Binding $parent[Window].((local:MainViewModel)DataContext).AreOptimizationItemControlsEnabled}" />
                                             </StackPanel>
-                                        </Expander.Header>
 
-                                        <ItemsControl ItemsSource="{Binding Items}">
-                                            <ItemsControl.ItemsPanel>
-                                                <ItemsPanelTemplate>
-                                                    <StackPanel Orientation="Vertical" Spacing="8" />
-                                                </ItemsPanelTemplate>
-                                            </ItemsControl.ItemsPanel>
-                                            <ItemsControl.ItemTemplate>
-                                                <DataTemplate x:DataType="local:OptimizationItem">
-                                                    <Border Classes="setting-card">
-                                                        <Grid ColumnDefinitions="* Auto" RowDefinitions="Auto Auto">
-                                                            <Grid Grid.Row="0" Grid.Column="0" ColumnDefinitions="Auto *" RowDefinitions="Auto Auto">
-                                                                <CheckBox
-                                                                    Grid.Column="0"
-                                                                    Grid.Row="0"
-                                                                    Margin="0,0,4,0"
-                                                                    VerticalAlignment="Center"
-                                                                    IsChecked="{Binding IsChecked}"
-                                                                    IsEnabled="{Binding $parent[Window].((local:MainViewModel)DataContext).AreOptimizationItemControlsEnabled}" />
-                                                                <TextBlock
-                                                                    Grid.Column="1"
-                                                                    Grid.Row="0"
-                                                                    VerticalAlignment="Center"
-                                                                    Background="Transparent"
-                                                                    Cursor="Hand"
-                                                                    FontSize="14.5"
-                                                                    FontWeight="SemiBold"
-                                                                    Foreground="{DynamicResource PrimaryTextBrush}"
-                                                                    PointerPressed="OptimizationItemTitle_OnPointerPressed"
-                                                                    Text="{Binding Name}"
-                                                                    TextWrapping="Wrap" />
-                                                                <TextBlock
-                                                                    Grid.Column="1"
-                                                                    Grid.Row="1"
-                                                                    Margin="0,5,24,0"
-                                                                    FontSize="12.5"
-                                                                    LineHeight="19"
-                                                                    Foreground="{DynamicResource SecondaryTextBrush}"
-                                                                    Text="{Binding Description}"
-                                                                    TextWrapping="Wrap" />
-                                                            </Grid>
-                                                            <StackPanel
-                                                                Grid.Row="0"
-                                                                Grid.Column="1"
-                                                                HorizontalAlignment="Right"
-                                                                VerticalAlignment="Center"
-                                                                Orientation="Horizontal"
-                                                                Spacing="12">
-                                                                <Border Classes="status-pill status-success" IsVisible="{Binding IsOptimized}">
-                                                                    <StackPanel Orientation="Horizontal" Spacing="5">
-                                                                        <Ellipse Width="6" Height="6" Fill="{DynamicResource SuccessDotBrush}" VerticalAlignment="Center" />
-                                                                        <TextBlock FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource SuccessForegroundBrush}" Text="{l:Localize Optimized}" />
-                                                                    </StackPanel>
-                                                                </Border>
-                                                                <Border Classes="status-pill status-warning" IsVisible="{Binding IsPrerequisiteBlocked}">
-                                                                    <StackPanel Orientation="Horizontal" Spacing="5">
-                                                                        <TextBlock Classes="glyph" FontSize="11" Foreground="{DynamicResource WarningForegroundBrush}" Text="&#xE7BA;" />
-                                                                        <TextBlock FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource WarningForegroundBrush}" Text="{Binding PrerequisiteBadgeText}" />
-                                                                    </StackPanel>
-                                                                </Border>
-                                                                <Border Classes="status-pill status-neutral" IsVisible="{Binding ShowNeutralNotOptimizedPill}">
-                                                                    <TextBlock FontSize="11.5" Foreground="{DynamicResource NeutralBadgeForegroundBrush}" Text="{l:Localize NotOptimized}" />
-                                                                </Border>
-                                                                <ToggleSwitch
-                                                                    VerticalAlignment="Center"
-                                                                    OffContent=""
-                                                                    OnContent=""
-                                                                    IsChecked="{Binding IsOptimized, Mode=OneWay}"
-                                                                    IsCheckedChanged="ToggleButton_OnIsCheckedChanged"
-                                                                    IsEnabled="{Binding $parent[Window].((local:MainViewModel)DataContext).AreOptimizationItemControlsEnabled}" />
-                                                            </StackPanel>
-
-                                                            <Border
-                                                                Grid.Row="1"
-                                                                Grid.Column="0"
-                                                                Grid.ColumnSpan="2"
-                                                                Margin="32,10,0,0"
-                                                                Classes="banner-warning"
-                                                                IsVisible="{Binding IsPrerequisiteBlocked}">
-                                                                <Grid ColumnDefinitions="Auto * Auto" ColumnSpacing="10">
-                                                                    <TextBlock
-                                                                        Grid.Column="0"
-                                                                        Classes="glyph"
-                                                                        FontSize="15"
-                                                                        Foreground="{DynamicResource WarningForegroundBrush}"
-                                                                        Text="&#xE7BA;" />
-                                                                    <TextBlock
-                                                                        Grid.Column="1"
-                                                                        VerticalAlignment="Center"
-                                                                        FontSize="12"
-                                                                        LineHeight="17"
-                                                                        Foreground="{DynamicResource WarningForegroundBrush}"
-                                                                        Text="{Binding PrerequisiteWarningText}"
-                                                                        TextWrapping="Wrap" />
-                                                                    <Button
-                                                                        Grid.Column="2"
-                                                                        VerticalAlignment="Center"
-                                                                        Classes="group-toolbar"
-                                                                        Click="OpenPrerequisiteSettingsButton_OnClick"
-                                                                        IsEnabled="{Binding $parent[Window].((local:MainViewModel)DataContext).AreOptimizationItemControlsEnabled}">
-                                                                        <StackPanel Orientation="Horizontal" Spacing="6">
-                                                                            <TextBlock Classes="glyph" FontSize="12" Text="&#xE8A7;" />
-                                                                            <TextBlock VerticalAlignment="Center" Text="{Binding PrerequisiteActionText}" />
-                                                                        </StackPanel>
-                                                                    </Button>
-                                                                </Grid>
-                                                            </Border>
-                                                        </Grid>
-                                                    </Border>
-                                                </DataTemplate>
-                                            </ItemsControl.ItemTemplate>
-                                        </ItemsControl>
-                                    </Expander>
+                                            <Border
+                                                Grid.Row="1"
+                                                Grid.Column="0"
+                                                Grid.ColumnSpan="2"
+                                                Margin="32,10,0,0"
+                                                Classes="banner-warning"
+                                                IsVisible="{Binding IsPrerequisiteBlocked}">
+                                                <Grid ColumnDefinitions="Auto * Auto" ColumnSpacing="10">
+                                                    <TextBlock
+                                                        Grid.Column="0"
+                                                        Classes="glyph"
+                                                        FontSize="15"
+                                                        Foreground="{DynamicResource WarningForegroundBrush}"
+                                                        Text="&#xE7BA;" />
+                                                    <TextBlock
+                                                        Grid.Column="1"
+                                                        VerticalAlignment="Center"
+                                                        FontSize="12"
+                                                        LineHeight="17"
+                                                        Foreground="{DynamicResource WarningForegroundBrush}"
+                                                        Text="{Binding PrerequisiteWarningText}"
+                                                        TextWrapping="Wrap" />
+                                                    <Button
+                                                        Grid.Column="2"
+                                                        VerticalAlignment="Center"
+                                                        Classes="group-toolbar"
+                                                        Click="OpenPrerequisiteSettingsButton_OnClick"
+                                                        IsEnabled="{Binding $parent[Window].((local:MainViewModel)DataContext).AreOptimizationItemControlsEnabled}">
+                                                        <StackPanel Orientation="Horizontal" Spacing="6">
+                                                            <TextBlock Classes="glyph" FontSize="12" Text="&#xE8A7;" />
+                                                            <TextBlock VerticalAlignment="Center" Text="{Binding PrerequisiteActionText}" />
+                                                        </StackPanel>
+                                                    </Button>
+                                                </Grid>
+                                            </Border>
+                                        </Grid>
+                                    </Border>
                                 </DataTemplate>
-                            </ItemsControl.ItemTemplate>
+                            </ItemsControl.DataTemplates>
                         </ItemsControl>
                     </ScrollViewer>
                 </Grid>
@@ -1640,393 +1619,373 @@
                         Grid.Row="3"
                         VerticalAlignment="Stretch"
                         VerticalScrollBarVisibility="Visible">
-                        <ItemsControl x:Name="DiskSpaceGroupsItemsControl" Margin="0,0,14,16" ItemsSource="{Binding DiskSpaceGroups}">
+                        <ItemsControl x:Name="DiskSpaceGroupsItemsControl" Margin="0,0,14,16" ItemsSource="{Binding DiskSpaceDisplayRows}">
                             <ItemsControl.ItemsPanel>
                                 <ItemsPanelTemplate>
-                                    <StackPanel Orientation="Vertical" Spacing="10" />
+                                    <VirtualizingStackPanel />
                                 </ItemsPanelTemplate>
                             </ItemsControl.ItemsPanel>
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate x:DataType="local:DiskSpaceGroup">
-                                    <Expander HorizontalAlignment="Stretch" IsExpanded="{Binding IsExpanded, Mode=TwoWay}">
-                                        <Expander.Header>
-                                            <Grid ColumnDefinitions="* Auto">
-                                                <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8">
+                            <ItemsControl.DataTemplates>
+                                <DataTemplate DataType="local:DiskSpaceGroup" x:DataType="local:DiskSpaceGroup">
+                                    <Grid ColumnDefinitions="* Auto">
+                                        <ToggleButton
+                                            Classes="group-header"
+                                            Classes.first="{Binding IsFirstGroup}"
+                                            IsChecked="{Binding IsExpanded, Mode=TwoWay}"
+                                            Content="{Binding}" />
+                                        <StackPanel Grid.Column="1" Margin="0,0,12,0" Orientation="Horizontal" Spacing="2">
+                                            <StackPanel
+                                                Orientation="Horizontal"
+                                                Spacing="6"
+                                                Margin="0,0,8,0"
+                                                VerticalAlignment="Center"
+                                                IsVisible="{Binding ShowGroupTargetDrive}">
+                                                <TextBlock
+                                                    VerticalAlignment="Center"
+                                                    FontSize="12"
+                                                    Foreground="{DynamicResource SecondaryTextBrush}"
+                                                    Text="{l:Localize DiskSpaceGroupTargetDrive}" />
+                                                <ComboBox
+                                                    MinWidth="165"
+                                                    Padding="8,3"
+                                                    VerticalAlignment="Center"
+                                                    FontSize="12"
+                                                    ToolTip.Tip="{l:Localize DiskSpaceGroupTargetDriveTooltip}"
+                                                    ItemsSource="{Binding GroupTargetDrives}"
+                                                    SelectedItem="{Binding SelectedGroupTargetDrive}">
+                                                    <ComboBox.ItemTemplate>
+                                                        <DataTemplate x:DataType="local:DriveOption">
+                                                            <TextBlock Text="{Binding Label}" />
+                                                        </DataTemplate>
+                                                    </ComboBox.ItemTemplate>
+                                                </ComboBox>
+                                            </StackPanel>
+                                            <Button
+                                                Classes="ghost-toolbar"
+                                                Padding="8,3"
+                                                FontSize="12"
+                                                IsVisible="{Binding ShowGroupSelectionActions}"
+                                                Content="{l:Localize DiskSpaceSelectAll}"
+                                                ToolTip.Tip="{l:Localize DiskSpaceSelectionScope}"
+                                                Command="{Binding $parent[Window].((local:MainViewModel)DataContext).SelectAllDiskSpaceGroupCommand}"
+                                                CommandParameter="{Binding}" />
+                                            <Button
+                                                Classes="ghost-toolbar"
+                                                Padding="8,3"
+                                                FontSize="12"
+                                                IsVisible="{Binding ShowGroupSelectionActions}"
+                                                Content="{l:Localize DiskSpaceSelectNone}"
+                                                ToolTip.Tip="{l:Localize DiskSpaceSelectionScope}"
+                                                Command="{Binding $parent[Window].((local:MainViewModel)DataContext).SelectNoneDiskSpaceGroupCommand}"
+                                                CommandParameter="{Binding}" />
+                                        </StackPanel>
+                                    </Grid>
+                                </DataTemplate>
+                                <!-- Cleanup Row -->
+                                <DataTemplate DataType="local:DiskSpaceCleanupItem" x:DataType="local:DiskSpaceCleanupItem">
+                                    <Border Classes="setting-card" Margin="0,0,0,8" Classes.large-size="{Binding IsLargeSize}">
+                                        <Grid ColumnDefinitions="* Auto">
+                                            <Grid ColumnDefinitions="Auto *" RowDefinitions="Auto Auto Auto Auto">
+                                                <CheckBox
+                                                    Grid.Column="0"
+                                                    Grid.Row="0"
+                                                    Margin="0,0,4,0"
+                                                    VerticalAlignment="Center"
+                                                    IsChecked="{Binding IsChecked}"
+                                                    IsEnabled="{Binding !IsBusy}" />
+                                                <TextBlock
+                                                    Grid.Column="1"
+                                                    Grid.Row="0"
+                                                    VerticalAlignment="Center"
+                                                    Background="Transparent"
+                                                    Cursor="Hand"
+                                                    FontSize="14.5"
+                                                    FontWeight="SemiBold"
+                                                    Foreground="{DynamicResource PrimaryTextBrush}"
+                                                    PointerPressed="DiskSpaceItemTitle_OnPointerPressed"
+                                                    Text="{Binding Name}"
+                                                    TextWrapping="Wrap" />
+                                                <TextBlock
+                                                    Grid.Column="1"
+                                                    Grid.Row="1"
+                                                    Margin="0,5,24,0"
+                                                    FontSize="12.5"
+                                                    LineHeight="19"
+                                                    Foreground="{DynamicResource SecondaryTextBrush}"
+                                                    Text="{Binding Description}"
+                                                    TextWrapping="Wrap" />
+                                                <Border
+                                                    Grid.Column="1"
+                                                    Grid.Row="2"
+                                                    Margin="0,8,20,0"
+                                                    HorizontalAlignment="Left"
+                                                    Classes="status-pill status-neutral"
+                                                    Classes.status-danger="{Binding IsFailed}"
+                                                    Classes.status-success="{Binding IsDone}"
+                                                    Classes.status-warning="{Binding IsPaused}"
+                                                    Classes.status-accent="{Binding IsActivelyQueuedOrWorking}"
+                                                    IsVisible="{Binding HasStatusText}">
+                                                    <TextBlock
+                                                        FontSize="12"
+                                                        Foreground="{DynamicResource SecondaryTextBrush}"
+                                                        Text="{Binding StatusText}"
+                                                        TextWrapping="Wrap" />
+                                                </Border>
+                                                <ProgressBar
+                                                    Grid.Column="1"
+                                                    Grid.Row="3"
+                                                    MaxWidth="360"
+                                                    Margin="0,7,24,0"
+                                                    HorizontalAlignment="Stretch"
+                                                    Classes="thin-bar"
+                                                    IsIndeterminate="{Binding IsProgressIndeterminate}"
+                                                    IsVisible="{Binding IsProgressBarVisible}"
+                                                    Maximum="100"
+                                                    Minimum="0"
+                                                    Value="{Binding ProgressPercent}" />
+                                            </Grid>
+                                            <StackPanel
+                                                Grid.Column="1"
+                                                MinWidth="98"
+                                                HorizontalAlignment="Right"
+                                                VerticalAlignment="Center"
+                                                Spacing="6">
+                                                <Border
+                                                    Classes="disk-size-badge"
+                                                    Classes.large="{Binding IsLargeSize}">
+                                                    <TextBlock
+                                                        Classes="disk-size"
+                                                        Classes.nonzero="{Binding HasNonZeroSize}"
+                                                        Classes.large="{Binding IsLargeSize}"
+                                                        Text="{Binding SizeText}" />
+                                                </Border>
+                                                <TextBlock
+                                                    HorizontalAlignment="Right"
+                                                    FontSize="11"
+                                                    Foreground="{DynamicResource TertiaryTextBrush}"
+                                                    IsVisible="{Binding IsSlow}"
+                                                    Text="{l:Localize DiskSpaceSlowHint}" />
+                                                <Button
+                                                    HorizontalAlignment="Right"
+                                                    Classes="cta-compact"
+                                                    Command="{Binding $parent[Window].((local:MainViewModel)DataContext).CleanDiskSpaceItemCommand}"
+                                                    CommandParameter="{Binding}"
+                                                    Content="{Binding CleanButtonText}" />
+                                            </StackPanel>
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+
+                                <!-- Hibernation Row -->
+                                <DataTemplate DataType="local:HibernationDiskSpaceItem" x:DataType="local:HibernationDiskSpaceItem">
+                                    <Border Classes="setting-card" Margin="0,0,0,8" Classes.large-size="{Binding IsLargeSize}">
+                                        <Grid ColumnDefinitions="* Auto">
+                                            <StackPanel Grid.Column="0" Margin="0,0,24,0" Spacing="5">
+                                                <StackPanel Orientation="Horizontal" Spacing="8">
                                                     <TextBlock
                                                         VerticalAlignment="Center"
-                                                        FontSize="16"
+                                                        FontSize="14.5"
                                                         FontWeight="SemiBold"
                                                         Foreground="{DynamicResource PrimaryTextBrush}"
                                                         Text="{Binding Name}" />
-                                                    <Border Classes="count-pill">
-                                                        <TextBlock FontSize="11" Foreground="{DynamicResource SecondaryTextBrush}" Text="{Binding ItemCount}" />
+                                                    <Border Classes="status-pill status-neutral">
+                                                        <TextBlock FontSize="11.5" Foreground="{DynamicResource NeutralBadgeForegroundBrush}" Text="{Binding ModeText}" />
                                                     </Border>
                                                 </StackPanel>
-                                                <StackPanel Grid.Column="1" Margin="0,0,12,0" Orientation="Horizontal" Spacing="2">
-                                                    <StackPanel
-                                                        Orientation="Horizontal"
-                                                        Spacing="6"
-                                                        Margin="0,0,8,0"
-                                                        VerticalAlignment="Center"
-                                                        IsVisible="{Binding ShowGroupTargetDrive}">
+                                                <TextBlock
+                                                    FontSize="12.5"
+                                                    LineHeight="19"
+                                                    Foreground="{DynamicResource SecondaryTextBrush}"
+                                                    Text="{Binding Description}"
+                                                    TextWrapping="Wrap" />
+                                                <Border
+                                                    Margin="0,3,0,0"
+                                                    HorizontalAlignment="Left"
+                                                    Classes="status-pill status-neutral"
+                                                    Classes.status-danger="{Binding IsFailed}"
+                                                    Classes.status-success="{Binding IsDone}"
+                                                    IsVisible="{Binding HasStatusText}">
+                                                    <TextBlock FontSize="12" Text="{Binding StatusText}" TextWrapping="Wrap" />
+                                                </Border>
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="1" Spacing="8" VerticalAlignment="Center">
+                                                <Border
+                                                    Classes="disk-size-badge"
+                                                    Classes.large="{Binding IsLargeSize}">
+                                                    <TextBlock
+                                                        Classes="disk-size"
+                                                        Classes.nonzero="{Binding HasNonZeroSize}"
+                                                        Classes.large="{Binding IsLargeSize}"
+                                                        Text="{Binding SizeText}" />
+                                                </Border>
+                                                <StackPanel Orientation="Horizontal" Spacing="6" IsEnabled="{Binding !IsBusy}">
+                                                    <Button
+                                                        Classes="group-toolbar"
+                                                        Content="{l:Localize HibernationReduce}"
+                                                        Command="{Binding $parent[Window].((local:MainViewModel)DataContext).SetHibernationModeCommand}"
+                                                        CommandParameter="Reduced" />
+                                                    <Button
+                                                        Classes="group-toolbar"
+                                                        Content="{l:Localize HibernationOff}"
+                                                        Command="{Binding $parent[Window].((local:MainViewModel)DataContext).SetHibernationModeCommand}"
+                                                        CommandParameter="Off" />
+                                                    <Button
+                                                        Classes="group-toolbar"
+                                                        Content="{l:Localize HibernationRestore}"
+                                                        Command="{Binding $parent[Window].((local:MainViewModel)DataContext).SetHibernationModeCommand}"
+                                                        CommandParameter="Full" />
+                                                </StackPanel>
+                                            </StackPanel>
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+
+                                <!-- Relocation Row -->
+                                <DataTemplate DataType="local:DiskSpaceRelocationItem" x:DataType="local:DiskSpaceRelocationItem">
+                                    <Border Classes="setting-card" Margin="0,0,0,8" Classes.large-size="{Binding IsLargeSize}">
+                                        <Grid ColumnDefinitions="* Auto">
+                                            <Grid Grid.Column="0" ColumnDefinitions="Auto *" RowDefinitions="Auto Auto Auto Auto Auto">
+                                                <CheckBox
+                                                    Grid.Column="0"
+                                                    Grid.Row="0"
+                                                    Margin="0,0,4,0"
+                                                    VerticalAlignment="Center"
+                                                    IsChecked="{Binding IsChecked}"
+                                                    IsEnabled="{Binding CanCheck}" />
+                                                <TextBlock
+                                                    Grid.Column="1"
+                                                    Grid.Row="0"
+                                                    VerticalAlignment="Center"
+                                                    Background="Transparent"
+                                                    Cursor="Hand"
+                                                    FontSize="14.5"
+                                                    FontWeight="SemiBold"
+                                                    Foreground="{DynamicResource PrimaryTextBrush}"
+                                                    PointerPressed="DiskSpaceItemTitle_OnPointerPressed"
+                                                    Text="{Binding Name}"
+                                                    TextWrapping="Wrap" />
+                                                <TextBlock
+                                                    Grid.Column="1"
+                                                    Grid.Row="1"
+                                                    Margin="0,5,24,0"
+                                                    FontSize="12.5"
+                                                    LineHeight="19"
+                                                    Foreground="{DynamicResource SecondaryTextBrush}"
+                                                    Text="{Binding Description}"
+                                                    TextWrapping="Wrap" />
+                                                <Border
+                                                    Grid.Column="1"
+                                                    Grid.Row="2"
+                                                    Margin="0,8,20,0"
+                                                    Classes="path-chip"
+                                                    IsVisible="{Binding HasCurrentLocation}">
+                                                    <StackPanel Orientation="Horizontal" Spacing="6">
+                                                        <TextBlock Classes="glyph" FontSize="12" Foreground="{DynamicResource TertiaryTextBrush}" Text="&#xE8B7;" />
                                                         <TextBlock
-                                                            VerticalAlignment="Center"
                                                             FontSize="12"
                                                             Foreground="{DynamicResource SecondaryTextBrush}"
-                                                            Text="{l:Localize DiskSpaceGroupTargetDrive}" />
-                                                        <ComboBox
-                                                            MinWidth="165"
-                                                            Padding="8,3"
-                                                            VerticalAlignment="Center"
-                                                            FontSize="12"
-                                                            ToolTip.Tip="{l:Localize DiskSpaceGroupTargetDriveTooltip}"
-                                                            ItemsSource="{Binding GroupTargetDrives}"
-                                                            SelectedItem="{Binding SelectedGroupTargetDrive}">
-                                                            <ComboBox.ItemTemplate>
-                                                                <DataTemplate x:DataType="local:DriveOption">
-                                                                    <TextBlock Text="{Binding Label}" />
-                                                                </DataTemplate>
-                                                            </ComboBox.ItemTemplate>
-                                                        </ComboBox>
+                                                            Text="{Binding CurrentLocationText}"
+                                                            TextWrapping="Wrap" />
                                                     </StackPanel>
-                                                    <Button
-                                                        Classes="ghost-toolbar"
-                                                        Padding="8,3"
-                                                        FontSize="12"
-                                                        IsVisible="{Binding ShowGroupSelectionActions}"
-                                                        Content="{l:Localize DiskSpaceSelectAll}"
-                                                        ToolTip.Tip="{l:Localize DiskSpaceSelectionScope}"
-                                                        Command="{Binding $parent[Window].((local:MainViewModel)DataContext).SelectAllDiskSpaceGroupCommand}"
-                                                        CommandParameter="{Binding}" />
-                                                    <Button
-                                                        Classes="ghost-toolbar"
-                                                        Padding="8,3"
-                                                        FontSize="12"
-                                                        IsVisible="{Binding ShowGroupSelectionActions}"
-                                                        Content="{l:Localize DiskSpaceSelectNone}"
-                                                        ToolTip.Tip="{l:Localize DiskSpaceSelectionScope}"
-                                                        Command="{Binding $parent[Window].((local:MainViewModel)DataContext).SelectNoneDiskSpaceGroupCommand}"
-                                                        CommandParameter="{Binding}" />
-                                                </StackPanel>
+                                                </Border>
+                                                <Border
+                                                    Grid.Column="1"
+                                                    Grid.Row="3"
+                                                    Margin="0,6,20,0"
+                                                    HorizontalAlignment="Left"
+                                                    Classes="status-pill status-neutral"
+                                                    Classes.status-danger="{Binding IsFailed}"
+                                                    Classes.status-success="{Binding IsDone}"
+                                                    Classes.status-accent="{Binding IsBusy}"
+                                                    IsVisible="{Binding HasStatusText}">
+                                                    <!-- Selectable: failure text carries paths, error codes and the log file to paste into a report. -->
+                                                    <SelectableTextBlock FontSize="12" Text="{Binding StatusText}" TextWrapping="Wrap" />
+                                                </Border>
+                                                <ProgressBar
+                                                    Grid.Column="1"
+                                                    Grid.Row="4"
+                                                    MaxWidth="360"
+                                                    Margin="0,7,24,0"
+                                                    HorizontalAlignment="Stretch"
+                                                    Classes="thin-bar"
+                                                    IsIndeterminate="{Binding IsProgressIndeterminate}"
+                                                    IsVisible="{Binding IsProgressBarVisible}"
+                                                    Maximum="100"
+                                                    Minimum="0"
+                                                    Value="{Binding ProgressPercent}" />
                                             </Grid>
-                                        </Expander.Header>
-
-                                        <ItemsControl ItemsSource="{Binding Items}">
-                                            <ItemsControl.ItemsPanel>
-                                                <ItemsPanelTemplate>
-                                                    <StackPanel Orientation="Vertical" Spacing="8" />
-                                                </ItemsPanelTemplate>
-                                            </ItemsControl.ItemsPanel>
-                                            <ItemsControl.DataTemplates>
-                                                <!-- Cleanup Row -->
-                                                <DataTemplate DataType="local:DiskSpaceCleanupItem" x:DataType="local:DiskSpaceCleanupItem">
-                                                    <Border Classes="setting-card" Classes.large-size="{Binding IsLargeSize}">
-                                                        <Grid ColumnDefinitions="* Auto">
-                                                            <Grid ColumnDefinitions="Auto *" RowDefinitions="Auto Auto Auto Auto">
-                                                                <CheckBox
-                                                                    Grid.Column="0"
-                                                                    Grid.Row="0"
-                                                                    Margin="0,0,4,0"
-                                                                    VerticalAlignment="Center"
-                                                                    IsChecked="{Binding IsChecked}"
-                                                                    IsEnabled="{Binding !IsBusy}" />
-                                                                <TextBlock
-                                                                    Grid.Column="1"
-                                                                    Grid.Row="0"
-                                                                    VerticalAlignment="Center"
-                                                                    Background="Transparent"
-                                                                    Cursor="Hand"
-                                                                    FontSize="14.5"
-                                                                    FontWeight="SemiBold"
-                                                                    Foreground="{DynamicResource PrimaryTextBrush}"
-                                                                    PointerPressed="DiskSpaceItemTitle_OnPointerPressed"
-                                                                    Text="{Binding Name}"
-                                                                    TextWrapping="Wrap" />
-                                                                <TextBlock
-                                                                    Grid.Column="1"
-                                                                    Grid.Row="1"
-                                                                    Margin="0,5,24,0"
-                                                                    FontSize="12.5"
-                                                                    LineHeight="19"
-                                                                    Foreground="{DynamicResource SecondaryTextBrush}"
-                                                                    Text="{Binding Description}"
-                                                                    TextWrapping="Wrap" />
-                                                                <Border
-                                                                    Grid.Column="1"
-                                                                    Grid.Row="2"
-                                                                    Margin="0,8,20,0"
-                                                                    HorizontalAlignment="Left"
-                                                                    Classes="status-pill status-neutral"
-                                                                    Classes.status-danger="{Binding IsFailed}"
-                                                                    Classes.status-success="{Binding IsDone}"
-                                                                    Classes.status-warning="{Binding IsPaused}"
-                                                                    Classes.status-accent="{Binding IsActivelyQueuedOrWorking}"
-                                                                    IsVisible="{Binding HasStatusText}">
-                                                                    <TextBlock
-                                                                        FontSize="12"
-                                                                        Foreground="{DynamicResource SecondaryTextBrush}"
-                                                                        Text="{Binding StatusText}"
-                                                                        TextWrapping="Wrap" />
-                                                                </Border>
-                                                                <ProgressBar
-                                                                    Grid.Column="1"
-                                                                    Grid.Row="3"
-                                                                    MaxWidth="360"
-                                                                    Margin="0,7,24,0"
-                                                                    HorizontalAlignment="Stretch"
-                                                                    Classes="thin-bar"
-                                                                    IsIndeterminate="{Binding IsProgressIndeterminate}"
-                                                                    IsVisible="{Binding IsProgressBarVisible}"
-                                                                    Maximum="100"
-                                                                    Minimum="0"
-                                                                    Value="{Binding ProgressPercent}" />
-                                                            </Grid>
-                                                            <StackPanel
-                                                                Grid.Column="1"
-                                                                MinWidth="98"
-                                                                HorizontalAlignment="Right"
-                                                                VerticalAlignment="Center"
-                                                                Spacing="6">
-                                                                <Border
-                                                                    Classes="disk-size-badge"
-                                                                    Classes.large="{Binding IsLargeSize}">
-                                                                    <TextBlock
-                                                                        Classes="disk-size"
-                                                                        Classes.nonzero="{Binding HasNonZeroSize}"
-                                                                        Classes.large="{Binding IsLargeSize}"
-                                                                        Text="{Binding SizeText}" />
-                                                                </Border>
-                                                                <TextBlock
-                                                                    HorizontalAlignment="Right"
-                                                                    FontSize="11"
-                                                                    Foreground="{DynamicResource TertiaryTextBrush}"
-                                                                    IsVisible="{Binding IsSlow}"
-                                                                    Text="{l:Localize DiskSpaceSlowHint}" />
-                                                                <Button
-                                                                    HorizontalAlignment="Right"
-                                                                    Classes="cta-compact"
-                                                                    Command="{Binding $parent[Window].((local:MainViewModel)DataContext).CleanDiskSpaceItemCommand}"
-                                                                    CommandParameter="{Binding}"
-                                                                    Content="{Binding CleanButtonText}" />
-                                                            </StackPanel>
-                                                        </Grid>
-                                                    </Border>
-                                                </DataTemplate>
-
-                                                <!-- Hibernation Row -->
-                                                <DataTemplate DataType="local:HibernationDiskSpaceItem" x:DataType="local:HibernationDiskSpaceItem">
-                                                    <Border Classes="setting-card" Classes.large-size="{Binding IsLargeSize}">
-                                                        <Grid ColumnDefinitions="* Auto">
-                                                            <StackPanel Grid.Column="0" Margin="0,0,24,0" Spacing="5">
-                                                                <StackPanel Orientation="Horizontal" Spacing="8">
-                                                                    <TextBlock
-                                                                        VerticalAlignment="Center"
-                                                                        FontSize="14.5"
-                                                                        FontWeight="SemiBold"
-                                                                        Foreground="{DynamicResource PrimaryTextBrush}"
-                                                                        Text="{Binding Name}" />
-                                                                    <Border Classes="status-pill status-neutral">
-                                                                        <TextBlock FontSize="11.5" Foreground="{DynamicResource NeutralBadgeForegroundBrush}" Text="{Binding ModeText}" />
-                                                                    </Border>
-                                                                </StackPanel>
-                                                                <TextBlock
-                                                                    FontSize="12.5"
-                                                                    LineHeight="19"
-                                                                    Foreground="{DynamicResource SecondaryTextBrush}"
-                                                                    Text="{Binding Description}"
-                                                                    TextWrapping="Wrap" />
-                                                                <Border
-                                                                    Margin="0,3,0,0"
-                                                                    HorizontalAlignment="Left"
-                                                                    Classes="status-pill status-neutral"
-                                                                    Classes.status-danger="{Binding IsFailed}"
-                                                                    Classes.status-success="{Binding IsDone}"
-                                                                    IsVisible="{Binding HasStatusText}">
-                                                                    <TextBlock FontSize="12" Text="{Binding StatusText}" TextWrapping="Wrap" />
-                                                                </Border>
-                                                            </StackPanel>
-                                                            <StackPanel Grid.Column="1" Spacing="8" VerticalAlignment="Center">
-                                                                <Border
-                                                                    Classes="disk-size-badge"
-                                                                    Classes.large="{Binding IsLargeSize}">
-                                                                    <TextBlock
-                                                                        Classes="disk-size"
-                                                                        Classes.nonzero="{Binding HasNonZeroSize}"
-                                                                        Classes.large="{Binding IsLargeSize}"
-                                                                        Text="{Binding SizeText}" />
-                                                                </Border>
-                                                                <StackPanel Orientation="Horizontal" Spacing="6" IsEnabled="{Binding !IsBusy}">
-                                                                    <Button
-                                                                        Classes="group-toolbar"
-                                                                        Content="{l:Localize HibernationReduce}"
-                                                                        Command="{Binding $parent[Window].((local:MainViewModel)DataContext).SetHibernationModeCommand}"
-                                                                        CommandParameter="Reduced" />
-                                                                    <Button
-                                                                        Classes="group-toolbar"
-                                                                        Content="{l:Localize HibernationOff}"
-                                                                        Command="{Binding $parent[Window].((local:MainViewModel)DataContext).SetHibernationModeCommand}"
-                                                                        CommandParameter="Off" />
-                                                                    <Button
-                                                                        Classes="group-toolbar"
-                                                                        Content="{l:Localize HibernationRestore}"
-                                                                        Command="{Binding $parent[Window].((local:MainViewModel)DataContext).SetHibernationModeCommand}"
-                                                                        CommandParameter="Full" />
-                                                                </StackPanel>
-                                                            </StackPanel>
-                                                        </Grid>
-                                                    </Border>
-                                                </DataTemplate>
-
-                                                <!-- Relocation Row -->
-                                                <DataTemplate DataType="local:DiskSpaceRelocationItem" x:DataType="local:DiskSpaceRelocationItem">
-                                                    <Border Classes="setting-card" Classes.large-size="{Binding IsLargeSize}">
-                                                        <Grid ColumnDefinitions="* Auto">
-                                                            <Grid Grid.Column="0" ColumnDefinitions="Auto *" RowDefinitions="Auto Auto Auto Auto Auto">
-                                                                <CheckBox
-                                                                    Grid.Column="0"
-                                                                    Grid.Row="0"
-                                                                    Margin="0,0,4,0"
-                                                                    VerticalAlignment="Center"
-                                                                    IsChecked="{Binding IsChecked}"
-                                                                    IsEnabled="{Binding CanCheck}" />
-                                                                <TextBlock
-                                                                    Grid.Column="1"
-                                                                    Grid.Row="0"
-                                                                    VerticalAlignment="Center"
-                                                                    Background="Transparent"
-                                                                    Cursor="Hand"
-                                                                    FontSize="14.5"
-                                                                    FontWeight="SemiBold"
-                                                                    Foreground="{DynamicResource PrimaryTextBrush}"
-                                                                    PointerPressed="DiskSpaceItemTitle_OnPointerPressed"
-                                                                    Text="{Binding Name}"
-                                                                    TextWrapping="Wrap" />
-                                                                <TextBlock
-                                                                    Grid.Column="1"
-                                                                    Grid.Row="1"
-                                                                    Margin="0,5,24,0"
-                                                                    FontSize="12.5"
-                                                                    LineHeight="19"
-                                                                    Foreground="{DynamicResource SecondaryTextBrush}"
-                                                                    Text="{Binding Description}"
-                                                                    TextWrapping="Wrap" />
-                                                                <Border
-                                                                    Grid.Column="1"
-                                                                    Grid.Row="2"
-                                                                    Margin="0,8,20,0"
-                                                                    Classes="path-chip"
-                                                                    IsVisible="{Binding HasCurrentLocation}">
-                                                                    <StackPanel Orientation="Horizontal" Spacing="6">
-                                                                        <TextBlock Classes="glyph" FontSize="12" Foreground="{DynamicResource TertiaryTextBrush}" Text="&#xE8B7;" />
-                                                                        <TextBlock
-                                                                            FontSize="12"
-                                                                            Foreground="{DynamicResource SecondaryTextBrush}"
-                                                                            Text="{Binding CurrentLocationText}"
-                                                                            TextWrapping="Wrap" />
-                                                                    </StackPanel>
-                                                                </Border>
-                                                                <Border
-                                                                    Grid.Column="1"
-                                                                    Grid.Row="3"
-                                                                    Margin="0,6,20,0"
-                                                                    HorizontalAlignment="Left"
-                                                                    Classes="status-pill status-neutral"
-                                                                    Classes.status-danger="{Binding IsFailed}"
-                                                                    Classes.status-success="{Binding IsDone}"
-                                                                    Classes.status-accent="{Binding IsBusy}"
-                                                                    IsVisible="{Binding HasStatusText}">
-                                                                    <!-- Selectable: failure text carries paths, error codes and the log file to paste into a report. -->
-                                                                    <SelectableTextBlock FontSize="12" Text="{Binding StatusText}" TextWrapping="Wrap" />
-                                                                </Border>
-                                                                <ProgressBar
-                                                                    Grid.Column="1"
-                                                                    Grid.Row="4"
-                                                                    MaxWidth="360"
-                                                                    Margin="0,7,24,0"
-                                                                    HorizontalAlignment="Stretch"
-                                                                    Classes="thin-bar"
-                                                                    IsIndeterminate="{Binding IsProgressIndeterminate}"
-                                                                    IsVisible="{Binding IsProgressBarVisible}"
-                                                                    Maximum="100"
-                                                                    Minimum="0"
-                                                                    Value="{Binding ProgressPercent}" />
-                                                            </Grid>
-                                                            <StackPanel
-                                                                Grid.Column="1"
-                                                                MinWidth="110"
-                                                                HorizontalAlignment="Right"
-                                                                VerticalAlignment="Center"
-                                                                Spacing="6">
-                                                                <Border
-                                                                    Classes="disk-size-badge"
-                                                                    Classes.large="{Binding IsLargeSize}">
-                                                                    <TextBlock
-                                                                        Classes="disk-size"
-                                                                        Classes.nonzero="{Binding HasNonZeroSize}"
-                                                                        Classes.large="{Binding IsLargeSize}"
-                                                                        Text="{Binding SizeText}" />
-                                                                </Border>
-                                                                <StackPanel
-                                                                    HorizontalAlignment="Right"
-                                                                    IsVisible="{Binding ShowMoveControls}"
-                                                                    Orientation="Horizontal"
-                                                                    Spacing="8">
-                                                                    <ComboBox
-                                                                        MinWidth="165"
-                                                                        VerticalAlignment="Center"
-                                                                        FontSize="12.5"
-                                                                        IsEnabled="{Binding !IsBusy}"
-                                                                        ItemsSource="{Binding TargetDrives}"
-                                                                        SelectedItem="{Binding SelectedTargetDrive}">
-                                                                        <ComboBox.ItemTemplate>
-                                                                            <DataTemplate x:DataType="local:DriveOption">
-                                                                                <TextBlock Text="{Binding Label}" />
-                                                                            </DataTemplate>
-                                                                        </ComboBox.ItemTemplate>
-                                                                    </ComboBox>
-                                                                    <Button
-                                                                        VerticalAlignment="Center"
-                                                                        Classes="cta-compact"
-                                                                        Command="{Binding $parent[Window].((local:MainViewModel)DataContext).MoveDiskSpaceItemCommand}"
-                                                                        CommandParameter="{Binding}"
-                                                                        Content="{Binding MoveButtonText}" />
-                                                                </StackPanel>
-                                                                <TextBlock
-                                                                    HorizontalAlignment="Right"
-                                                                    FontSize="11.5"
-                                                                    Foreground="{DynamicResource TertiaryTextBrush}"
-                                                                    IsVisible="{Binding ShowMoveControls}"
-                                                                    MaxWidth="340"
-                                                                    TextWrapping="Wrap"
-                                                                    Text="{Binding TargetPreview}" />
-                                                                <Button
-                                                                    Classes="ghost-toolbar"
-                                                                    Padding="6,2"
-                                                                    HorizontalAlignment="Right"
-                                                                    FontSize="12"
-                                                                    Command="{Binding $parent[Window].((local:MainViewModel)DataContext).RestoreDiskSpaceItemDefaultCommand}"
-                                                                    CommandParameter="{Binding}"
-                                                                    IsVisible="{Binding CanRestoreDefault}">
-                                                                    <StackPanel Orientation="Horizontal" Spacing="4">
-                                                                        <TextBlock Classes="glyph" FontSize="11" Text="&#xE7A7;" />
-                                                                        <TextBlock Text="{l:Localize DiskSpaceRestoreDefault}" />
-                                                                    </StackPanel>
-                                                                </Button>
-                                                                <TextBlock
-                                                                    HorizontalAlignment="Right"
-                                                                    FontSize="12"
-                                                                    Foreground="{DynamicResource TertiaryTextBrush}"
-                                                                    IsVisible="{Binding ShowNoTargetDrive}"
-                                                                    Text="{l:Localize DiskSpaceNoTargetDrive}" />
-                                                            </StackPanel>
-                                                        </Grid>
-                                                    </Border>
-                                                </DataTemplate>
-                                            </ItemsControl.DataTemplates>
-                                        </ItemsControl>
-                                    </Expander>
+                                            <StackPanel
+                                                Grid.Column="1"
+                                                MinWidth="110"
+                                                HorizontalAlignment="Right"
+                                                VerticalAlignment="Center"
+                                                Spacing="6">
+                                                <Border
+                                                    Classes="disk-size-badge"
+                                                    Classes.large="{Binding IsLargeSize}">
+                                                    <TextBlock
+                                                        Classes="disk-size"
+                                                        Classes.nonzero="{Binding HasNonZeroSize}"
+                                                        Classes.large="{Binding IsLargeSize}"
+                                                        Text="{Binding SizeText}" />
+                                                </Border>
+                                                <StackPanel
+                                                    HorizontalAlignment="Right"
+                                                    IsVisible="{Binding ShowMoveControls}"
+                                                    Orientation="Horizontal"
+                                                    Spacing="8">
+                                                    <ComboBox
+                                                        MinWidth="165"
+                                                        VerticalAlignment="Center"
+                                                        FontSize="12.5"
+                                                        IsEnabled="{Binding !IsBusy}"
+                                                        ItemsSource="{Binding TargetDrives}"
+                                                        SelectedItem="{Binding SelectedTargetDrive}">
+                                                        <ComboBox.ItemTemplate>
+                                                            <DataTemplate x:DataType="local:DriveOption">
+                                                                <TextBlock Text="{Binding Label}" />
+                                                            </DataTemplate>
+                                                        </ComboBox.ItemTemplate>
+                                                    </ComboBox>
+                                                    <Button
+                                                        VerticalAlignment="Center"
+                                                        Classes="cta-compact"
+                                                        Command="{Binding $parent[Window].((local:MainViewModel)DataContext).MoveDiskSpaceItemCommand}"
+                                                        CommandParameter="{Binding}"
+                                                        Content="{Binding MoveButtonText}" />
+                                                </StackPanel>
+                                                <TextBlock
+                                                    HorizontalAlignment="Right"
+                                                    FontSize="11.5"
+                                                    Foreground="{DynamicResource TertiaryTextBrush}"
+                                                    IsVisible="{Binding ShowMoveControls}"
+                                                    MaxWidth="340"
+                                                    TextWrapping="Wrap"
+                                                    Text="{Binding TargetPreview}" />
+                                                <Button
+                                                    Classes="ghost-toolbar"
+                                                    Padding="6,2"
+                                                    HorizontalAlignment="Right"
+                                                    FontSize="12"
+                                                    Command="{Binding $parent[Window].((local:MainViewModel)DataContext).RestoreDiskSpaceItemDefaultCommand}"
+                                                    CommandParameter="{Binding}"
+                                                    IsVisible="{Binding CanRestoreDefault}">
+                                                    <StackPanel Orientation="Horizontal" Spacing="4">
+                                                        <TextBlock Classes="glyph" FontSize="11" Text="&#xE7A7;" />
+                                                        <TextBlock Text="{l:Localize DiskSpaceRestoreDefault}" />
+                                                    </StackPanel>
+                                                </Button>
+                                                <TextBlock
+                                                    HorizontalAlignment="Right"
+                                                    FontSize="12"
+                                                    Foreground="{DynamicResource TertiaryTextBrush}"
+                                                    IsVisible="{Binding ShowNoTargetDrive}"
+                                                    Text="{l:Localize DiskSpaceNoTargetDrive}" />
+                                            </StackPanel>
+                                        </Grid>
+                                    </Border>
                                 </DataTemplate>
-                            </ItemsControl.ItemTemplate>
+                            </ItemsControl.DataTemplates>
                         </ItemsControl>
                     </ScrollViewer>
                 </Grid>
@@ -2268,29 +2227,10 @@
                             <ItemsControl.DataTemplates>
                                 <DataTemplate DataType="startup:StartupGroup" x:DataType="startup:StartupGroup">
                                     <ToggleButton
-                                        Classes="startup-group-header"
+                                        Classes="group-header"
                                         Classes.first="{Binding IsFirstGroup}"
-                                        IsChecked="{Binding IsExpanded, Mode=TwoWay}">
-                                        <Grid ColumnDefinitions="* Auto">
-                                            <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                                                <TextBlock
-                                                    VerticalAlignment="Center"
-                                                    FontSize="16"
-                                                    FontWeight="SemiBold"
-                                                    Foreground="{DynamicResource PrimaryTextBrush}"
-                                                    Text="{Binding Name}" />
-                                                <Border Classes="count-pill">
-                                                    <TextBlock FontSize="11" Foreground="{DynamicResource SecondaryTextBrush}" Text="{Binding ItemCount}" />
-                                                </Border>
-                                            </StackPanel>
-                                            <Border Grid.Column="1" Classes="startup-group-chevron">
-                                                <TextBlock
-                                                    Classes="glyph startup-group-chevron-glyph"
-                                                    FontSize="12"
-                                                    Foreground="{DynamicResource PrimaryTextBrush}" />
-                                            </Border>
-                                        </Grid>
-                                    </ToggleButton>
+                                        IsChecked="{Binding IsExpanded, Mode=TwoWay}"
+                                        Content="{Binding}" />
                                 </DataTemplate>
                                 <DataTemplate DataType="startup:StartupItem" x:DataType="startup:StartupItem">
                                     <Border Classes="setting-card" Margin="0,0,0,8" Padding="16,12">
@@ -2627,123 +2567,111 @@
                         Grid.Row="1"
                         VerticalAlignment="Stretch"
                         VerticalScrollBarVisibility="Visible">
-                        <ItemsControl x:Name="ToolGroupsItemsControl" Margin="0,0,4,16" ItemsSource="{Binding ToolGroups}">
+                        <ItemsControl x:Name="ToolGroupsItemsControl" Margin="0,0,4,16" ItemsSource="{Binding ToolDisplayRows}">
                             <ItemsControl.ItemsPanel>
                                 <ItemsPanelTemplate>
-                                    <StackPanel Orientation="Vertical" Spacing="10" />
+                                    <VirtualizingStackPanel />
                                 </ItemsPanelTemplate>
                             </ItemsControl.ItemsPanel>
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate x:DataType="local:ToolGroup">
-                                    <Expander HorizontalAlignment="Stretch" Margin="0,0,10,0" IsExpanded="{Binding IsExpanded, Mode=TwoWay}">
-                                        <Expander.Header>
-                                            <StackPanel Orientation="Horizontal" Spacing="8">
+                            <ItemsControl.DataTemplates>
+                                <DataTemplate DataType="local:ToolGroup" x:DataType="local:ToolGroup">
+                                    <Border Margin="0,0,10,0">
+                                        <ToggleButton
+                                            Classes="group-header"
+                                            Classes.first="{Binding IsFirstGroup}"
+                                            IsChecked="{Binding IsExpanded, Mode=TwoWay}"
+                                            Content="{Binding}" />
+                                    </Border>
+                                </DataTemplate>
+                                <DataTemplate DataType="local:ToolPairRow" x:DataType="local:ToolPairRow">
+                                    <Grid ColumnDefinitions="*,*">
+                                        <ContentControl Content="{Binding Left}" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
+                                        <ContentControl Grid.Column="1" Content="{Binding Right}" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
+                                    </Grid>
+                                </DataTemplate>
+                                <DataTemplate DataType="local:ToolItem" x:DataType="local:ToolItem">
+                                    <Button Classes="tool-card" Command="{Binding RunCommand}">
+                                        <Grid ColumnDefinitions="Auto * Auto">
+                                            <!-- Tool Icon Tile -->
+                                            <Border
+                                                Grid.Column="0"
+                                                Width="40"
+                                                Height="40"
+                                                Margin="0,0,12,0"
+                                                VerticalAlignment="Top"
+                                                CornerRadius="9"
+                                                Background="{DynamicResource SubtleSurfaceBrush}"
+                                                BorderBrush="{DynamicResource CardBorderBrush}"
+                                                BorderThickness="1">
+                                                <Grid>
+                                                    <Image
+                                                        Width="24"
+                                                        Height="24"
+                                                        HorizontalAlignment="Center"
+                                                        VerticalAlignment="Center"
+                                                        IsVisible="{Binding HasToolIcon}"
+                                                        RenderOptions.BitmapInterpolationMode="HighQuality"
+                                                        Source="{Binding ToolIcon}" />
+                                                    <TextBlock
+                                                        Classes="glyph"
+                                                        FontSize="17"
+                                                        Foreground="{DynamicResource AccentBrush}"
+                                                        IsVisible="{Binding !HasToolIcon}"
+                                                        Text="&#xEC7A;" />
+                                                </Grid>
+                                            </Border>
+
+                                            <!-- Tool Title & Description -->
+                                            <StackPanel Grid.Column="1" Margin="0,0,10,0" Spacing="4">
                                                 <TextBlock
-                                                    VerticalAlignment="Center"
-                                                    FontSize="16"
+                                                    FontSize="14"
                                                     FontWeight="SemiBold"
                                                     Foreground="{DynamicResource PrimaryTextBrush}"
-                                                    Text="{Binding Name}" />
-                                                <Border Classes="count-pill">
-                                                    <TextBlock FontSize="11" Foreground="{DynamicResource SecondaryTextBrush}" Text="{Binding ItemCount}" />
-                                                </Border>
+                                                    Text="{Binding Name}"
+                                                    TextWrapping="Wrap" />
+                                                <TextBlock
+                                                    FontSize="12.5"
+                                                    LineHeight="18"
+                                                    Foreground="{DynamicResource SecondaryTextBrush}"
+                                                    Text="{Binding Description}"
+                                                    TextWrapping="Wrap" />
+                                                <TextBlock
+                                                    FontSize="11.5"
+                                                    Foreground="{DynamicResource WarningForegroundBrush}"
+                                                    IsVisible="{Binding HasDisplayStatus}"
+                                                    Text="{Binding DisplayStatus}"
+                                                    TextWrapping="Wrap" />
                                             </StackPanel>
-                                        </Expander.Header>
 
-                                        <ItemsControl Margin="0,0,-10,0" ItemsSource="{Binding Items}">
-                                            <ItemsControl.ItemsPanel>
-                                                <ItemsPanelTemplate>
-                                                    <UniformGrid Columns="2" />
-                                                </ItemsPanelTemplate>
-                                            </ItemsControl.ItemsPanel>
-                                            <ItemsControl.ItemTemplate>
-                                                <DataTemplate x:DataType="local:ToolItem">
-                                                    <Button Classes="tool-card" Command="{Binding RunCommand}">
-                                                        <Grid ColumnDefinitions="Auto * Auto">
-                                                            <!-- Tool Icon Tile -->
-                                                            <Border
-                                                                Grid.Column="0"
-                                                                Width="40"
-                                                                Height="40"
-                                                                Margin="0,0,12,0"
-                                                                VerticalAlignment="Top"
-                                                                CornerRadius="9"
-                                                                Background="{DynamicResource SubtleSurfaceBrush}"
-                                                                BorderBrush="{DynamicResource CardBorderBrush}"
-                                                                BorderThickness="1">
-                                                                <Grid>
-                                                                    <Image
-                                                                        Width="24"
-                                                                        Height="24"
-                                                                        HorizontalAlignment="Center"
-                                                                        VerticalAlignment="Center"
-                                                                        IsVisible="{Binding HasToolIcon}"
-                                                                        RenderOptions.BitmapInterpolationMode="HighQuality"
-                                                                        Source="{Binding ToolIcon}" />
-                                                                    <TextBlock
-                                                                        Classes="glyph"
-                                                                        FontSize="17"
-                                                                        Foreground="{DynamicResource AccentBrush}"
-                                                                        IsVisible="{Binding !HasToolIcon}"
-                                                                        Text="&#xEC7A;" />
-                                                                </Grid>
-                                                            </Border>
-
-                                                            <!-- Tool Title & Description -->
-                                                            <StackPanel Grid.Column="1" Margin="0,0,10,0" Spacing="4">
-                                                                <TextBlock
-                                                                    FontSize="14"
-                                                                    FontWeight="SemiBold"
-                                                                    Foreground="{DynamicResource PrimaryTextBrush}"
-                                                                    Text="{Binding Name}"
-                                                                    TextWrapping="Wrap" />
-                                                                <TextBlock
-                                                                    FontSize="12.5"
-                                                                    LineHeight="18"
-                                                                    Foreground="{DynamicResource SecondaryTextBrush}"
-                                                                    Text="{Binding Description}"
-                                                                    TextWrapping="Wrap" />
-                                                                <TextBlock
-                                                                    FontSize="11.5"
-                                                                    Foreground="{DynamicResource WarningForegroundBrush}"
-                                                                    IsVisible="{Binding HasDisplayStatus}"
-                                                                    Text="{Binding DisplayStatus}"
-                                                                    TextWrapping="Wrap" />
-                                                            </StackPanel>
-
-                                                            <!-- Subtle Run Badge -->
-                                                            <Border
-                                                                Grid.Column="2"
-                                                                Classes="tool-run-badge"
-                                                                Padding="10,5"
-                                                                VerticalAlignment="Center"
-                                                                Background="{DynamicResource ToolRunHintBackgroundBrush}"
-                                                                BorderBrush="{DynamicResource ToolRunHintBorderBrush}"
-                                                                BorderThickness="1"
-                                                                CornerRadius="6"
-                                                                IsHitTestVisible="False">
-                                                                <StackPanel Orientation="Horizontal" Spacing="4">
-                                                                    <TextBlock
-                                                                        Classes="tool-run-text"
-                                                                        FontSize="12"
-                                                                        FontWeight="Medium"
-                                                                        Foreground="{DynamicResource ToolRunHintForegroundBrush}"
-                                                                        Text="{l:Localize RunTool}" />
-                                                                    <TextBlock
-                                                                        Classes="glyph tool-run-text"
-                                                                        FontSize="10"
-                                                                        Foreground="{DynamicResource ToolRunHintForegroundBrush}"
-                                                                        Text="&#xE8A7;" />
-                                                                </StackPanel>
-                                                            </Border>
-                                                        </Grid>
-                                                    </Button>
-                                                </DataTemplate>
-                                            </ItemsControl.ItemTemplate>
-                                        </ItemsControl>
-                                    </Expander>
+                                            <!-- Subtle Run Badge -->
+                                            <Border
+                                                Grid.Column="2"
+                                                Classes="tool-run-badge"
+                                                Padding="10,5"
+                                                VerticalAlignment="Center"
+                                                Background="{DynamicResource ToolRunHintBackgroundBrush}"
+                                                BorderBrush="{DynamicResource ToolRunHintBorderBrush}"
+                                                BorderThickness="1"
+                                                CornerRadius="6"
+                                                IsHitTestVisible="False">
+                                                <StackPanel Orientation="Horizontal" Spacing="4">
+                                                    <TextBlock
+                                                        Classes="tool-run-text"
+                                                        FontSize="12"
+                                                        FontWeight="Medium"
+                                                        Foreground="{DynamicResource ToolRunHintForegroundBrush}"
+                                                        Text="{l:Localize RunTool}" />
+                                                    <TextBlock
+                                                        Classes="glyph tool-run-text"
+                                                        FontSize="10"
+                                                        Foreground="{DynamicResource ToolRunHintForegroundBrush}"
+                                                        Text="&#xE8A7;" />
+                                                </StackPanel>
+                                            </Border>
+                                        </Grid>
+                                    </Button>
                                 </DataTemplate>
-                            </ItemsControl.ItemTemplate>
+                            </ItemsControl.DataTemplates>
                         </ItemsControl>
                     </ScrollViewer>
                 </Grid>

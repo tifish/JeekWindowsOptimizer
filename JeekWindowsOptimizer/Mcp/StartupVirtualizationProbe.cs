@@ -14,6 +14,8 @@ internal static class StartupVirtualizationProbe
 {
     internal static async Task<string> RunAsync(MainWindow window, MainViewModel vm)
     {
+        using var status = new ProbeStatusScope(vm);
+        var restoreLists = window.CaptureProbeListState(vm);
         var savedTab = vm.SelectedTabIndex;
         var savedSearch = vm.SearchText;
         var savedShowWindows = vm.ShowWindowsStartupEntries;
@@ -26,9 +28,6 @@ internal static class StartupVirtualizationProbe
             ?? throw new InvalidOperationException("Missing StartupGroupsItemsControl");
         var navigation = window.FindControl<ListBox>("StartupGroupNavigation")
             ?? throw new InvalidOperationException("Missing StartupGroupNavigation");
-
-        var savedOffset = scroll.Offset;
-        var savedMargin = items.Margin;
 
         async Task LayoutAsync()
         {
@@ -218,12 +217,8 @@ internal static class StartupVirtualizationProbe
                 if (savedExpanded.TryGetValue(group.NameKey, out var expanded))
                     group.IsExpanded = expanded;
             }
-            vm.SelectedTabIndex = 4;
-            await LayoutAsync();
-            items.Margin = savedMargin;
-            window.UpdateLayout();
-            scroll.Offset = savedOffset;
             vm.SelectedTabIndex = savedTab;
+            await restoreLists();
         }
     }
 }

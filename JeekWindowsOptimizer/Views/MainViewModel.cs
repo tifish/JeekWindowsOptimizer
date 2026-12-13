@@ -44,18 +44,34 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private bool _syncingNavFromScroll;
     private string? _selectedOptimizationNavKey;
     private string? _selectedToolNavKey;
-    private readonly Dictionary<string, bool> _optimizationGroupExpanded = new(
-        StringComparer.Ordinal
-    );
-    private readonly Dictionary<string, bool> _toolGroupExpanded = new(StringComparer.Ordinal);
+    internal readonly GroupedRows<OptimizationGroup> OptimizationRows = new(group => group.Items);
+    internal readonly GroupedRows<ToolGroup> ToolRows = new(PairTools);
+
+    private static IEnumerable<object> PairTools(ToolGroup group)
+    {
+        for (var i = 0; i < group.Items.Count; i += 2)
+            yield return new ToolPairRow(group.Items[i], i + 1 < group.Items.Count ? group.Items[i + 1] : null);
+    }
 
     // Segoe Fluent Icons (Segoe MDL2 Assets fall-back on Win10): Brightness / QuietHours / Contrast.
     private const string ThemeLightGlyph = "\uE706";
     private const string ThemeDarkGlyph = "\uE708";
     private const string ThemeSystemGlyph = "\uE7A1";
 
-    public MainViewModel()
+    private readonly bool _probe;
+
+    public MainViewModel() : this(false) { }
+
+    internal MainViewModel(bool probe)
     {
+        if (probe)
+        {
+            _probe = true;
+            _diskSpaceItemsCreated = true;
+            DiskSpaceScannedOnce = true;
+            return;
+        }
+
         Localizer.LanguageChanged += OnLanguageChanged;
         AppSettingsStore.RoamingSettingsReloaded += OnRoamingSettingsReloaded;
         RefreshLanguageMenuCheckState();
@@ -307,13 +323,15 @@ public partial class MainViewModel : ObservableObject, IDisposable
             _ => "",
         };
 
-    public FastObservableCollection<OptimizationGroup> Groups { get; } = [];
+    public FastObservableCollection<OptimizationGroup> Groups => OptimizationRows.Groups;
+    public FastObservableCollection<object> OptimizationDisplayRows => OptimizationRows.Rows;
     public FastObservableCollection<GroupNavItem> GroupNavItems { get; } = [];
     public List<OptimizationGroup> OptimizingGroups { get; } = [];
     public List<OptimizationGroup> AntivirusGroups { get; } = [];
     public List<OptimizationGroup> PersonalGroups { get; } = [];
     public List<ToolGroup> AllToolGroups { get; } = [];
-    public FastObservableCollection<ToolGroup> ToolGroups { get; } = [];
+    public FastObservableCollection<ToolGroup> ToolGroups => ToolRows.Groups;
+    public FastObservableCollection<object> ToolDisplayRows => ToolRows.Rows;
     public FastObservableCollection<GroupNavItem> ToolGroupNavItems { get; } = [];
 
     /// <summary>
@@ -434,7 +452,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
             if (value.ToolGroup is not { } toolGroup)
                 return;
             toolGroup.IsExpanded = true;
-            _toolGroupExpanded[toolGroup.NameKey] = true;
             ScrollToGroupRequested?.Invoke(this, toolGroup);
         }
         else
@@ -442,67 +459,26 @@ public partial class MainViewModel : ObservableObject, IDisposable
             if (value.OptimizationGroup is not { } group)
                 return;
             group.IsExpanded = true;
-            _optimizationGroupExpanded[group.NameKey] = true;
             ScrollToGroupRequested?.Invoke(this, group);
         }
     }
 
     [RelayCommand]
-    private void ExpandAllGroups()
-    {
-        if (IsDiskSpaceTabSelected)
-        {
-            SetDiskSpaceGroupsExpanded(true);
-        }
-        else if (IsStartupTabSelected)
-        {
-            SetStartupGroupsExpanded(true);
-        }
-        else if (IsToolsTabSelected)
-        {
-            foreach (var group in ToolGroups)
-            {
-                group.IsExpanded = true;
-                _toolGroupExpanded[group.NameKey] = true;
-            }
-        }
-        else
-        {
-            foreach (var group in Groups)
-            {
-                group.IsExpanded = true;
-                _optimizationGroupExpanded[group.NameKey] = true;
-            }
-        }
-    }
+    private void ExpandAllGroups() => SetGroupsExpanded(true);
 
     [RelayCommand]
-    private void CollapseAllGroups()
+    private void CollapseAllGroups() => SetGroupsExpanded(false);
+
+    private void SetGroupsExpanded(bool expanded)
     {
         if (IsDiskSpaceTabSelected)
-        {
-            SetDiskSpaceGroupsExpanded(false);
-        }
+            DiskRows.SetExpanded(expanded);
         else if (IsStartupTabSelected)
-        {
-            SetStartupGroupsExpanded(false);
-        }
+            StartupRows.SetExpanded(expanded);
         else if (IsToolsTabSelected)
-        {
-            foreach (var group in ToolGroups)
-            {
-                group.IsExpanded = false;
-                _toolGroupExpanded[group.NameKey] = false;
-            }
-        }
+            ToolRows.SetExpanded(expanded);
         else
-        {
-            foreach (var group in Groups)
-            {
-                group.IsExpanded = false;
-                _optimizationGroupExpanded[group.NameKey] = false;
-            }
-        }
+            OptimizationRows.SetExpanded(expanded);
     }
 
     [ObservableProperty]
@@ -576,7 +552,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     partial void OnShowOnlyNotOptimizedChanged(bool value)
     {
-        if (!_isLoadingAutoUpdateSetting)
+        if (!_probe && !_isLoadingAutoUpdateSetting)
             AppSettingsStore.SetShowOnlyNotOptimized(value);
         if (IsOptimizationTabSelected)
         {
@@ -608,9 +584,9 @@ public partial class MainViewModel : ObservableObject, IDisposable
         {
             if (Design.IsDesignMode)
             {
-                Groups.Add(new OptimizationGroup("System", [new TestItem(), new TestItem()]));
-                Groups.Add(new OptimizationGroup("System", [new TestItem(), new TestItem()]));
-                ToolGroups.Add(
+                OptimizingGroups.Add(new OptimizationGroup("System", [new TestItem(), new TestItem()]));
+                OptimizingGroups.Add(new OptimizationGroup("System", [new TestItem(), new TestItem()]));
+                AllToolGroups.Add(
                     new ToolGroup(
                         "Tools",
                         [
@@ -629,106 +605,114 @@ public partial class MainViewModel : ObservableObject, IDisposable
                         ]
                     )
                 );
+                RefreshDisplayedGroups();
                 return;
             }
 
+            var previous = _suppressOptimizationRefresh;
             _suppressOptimizationRefresh = true;
-            var totalStopwatch = Stopwatch.StartNew();
-
-            // The Store snapshot (Windows PowerShell session, several seconds) already started
-            // in App; it overlaps the battery query, data loads and detection.
-            var storeSnapshot = MeasureAsync(
-                MicrosoftStore.Initialize(),
-                ms => StoreSnapshotWaitMilliseconds = ms
-            );
-            var batteryCheck = MeasureAsync(
-                Battery.HasBatteryAsync(),
-                ms => BatteryCheckMilliseconds = ms
-            );
-            await Task.WhenAll(
-                RegistryItemManager.Load(),
-                DriverItemManager.Load(),
-                ServiceItemManager.Load(),
-                ScheduledTaskItemManager.Load(),
-                MicrosoftStoreItemManager.Load(),
-                ToolItemManager.Load()
-            );
-            DataLoadMilliseconds = totalStopwatch.ElapsedMilliseconds;
-
-            // Global power-throttling disable affects battery life, so on battery-equipped PCs
-            // move it to Personal rather than hiding it (supports plugged-in laptop / UPS desktop use).
-            // AC-only power plan tweaks and wired Ethernet power saving are shown for all PCs.
-            var hasBattery = await batteryCheck;
-            var hasPhysicalWiredEthernet = await OptimizationExecutionScheduler.RunAsync(
-                OptimizationExecutionAffinity.Background,
-                () => EthernetPowerManagement.HasPhysicalWiredAdapters()
-            );
-
-            foreach (var item in RegistryItemManager.Items)
+            try
             {
-                if (item.NameKey is "DisablePowerThrottlingName")
-                    item.Category = ResolvePowerThrottlingCategory(hasBattery);
-                AddOptimizationItem(item);
+                var totalStopwatch = Stopwatch.StartNew();
+
+                // The Store snapshot (Windows PowerShell session, several seconds) already started
+                // in App; it overlaps the battery query, data loads and detection.
+                var storeSnapshot = MeasureAsync(
+                    MicrosoftStore.Initialize(),
+                    ms => StoreSnapshotWaitMilliseconds = ms
+                );
+                var batteryCheck = MeasureAsync(
+                    Battery.HasBatteryAsync(),
+                    ms => BatteryCheckMilliseconds = ms
+                );
+                await Task.WhenAll(
+                    RegistryItemManager.Load(),
+                    DriverItemManager.Load(),
+                    ServiceItemManager.Load(),
+                    ScheduledTaskItemManager.Load(),
+                    MicrosoftStoreItemManager.Load(),
+                    ToolItemManager.Load()
+                );
+                DataLoadMilliseconds = totalStopwatch.ElapsedMilliseconds;
+
+                // Global power-throttling disable affects battery life, so on battery-equipped PCs
+                // move it to Personal rather than hiding it (supports plugged-in laptop / UPS desktop use).
+                // AC-only power plan tweaks and wired Ethernet power saving are shown for all PCs.
+                var hasBattery = await batteryCheck;
+                var hasPhysicalWiredEthernet = await OptimizationExecutionScheduler.RunAsync(
+                    OptimizationExecutionAffinity.Background,
+                    () => EthernetPowerManagement.HasPhysicalWiredAdapters()
+                );
+
+                foreach (var item in RegistryItemManager.Items)
+                {
+                    if (item.NameKey is "DisablePowerThrottlingName")
+                        item.Category = ResolvePowerThrottlingCategory(hasBattery);
+                    AddOptimizationItem(item);
+                }
+
+                foreach (var item in DriverItemManager.Items)
+                    AddOptimizationItem(item);
+
+                AddOptimizationItem(new DisableWindowsDefenderPUAProtectionItem());
+                foreach (var item in VisualEffectItem.CreateItems())
+                    AddOptimizationItem(item);
+                AddOptimizationItem(new ShowThumbnailsItem());
+                AddOptimizationItem(new UseClassicalContextMenuItem());
+                AddOptimizationItem(new UninstallOneDriveItem());
+                if (WindowsActivatorItem.IsAvailable)
+                    AddOptimizationItem(new WindowsActivatorItem());
+                AddOptimizationItem(new WindowsUpdateItem());
+                AddOptimizationItem(new EnableTimeSynchronizationItem());
+                AddOptimizationItem(new BestPerformancePowerModeItem());
+                foreach (var item in PowerPlanSettingItem.CreateAcOptimizationItems())
+                    AddOptimizationItem(item);
+                if (hasPhysicalWiredEthernet)
+                    AddOptimizationItem(new DisableEthernetPowerSavingItem());
+                AddOptimizationItem(new SetIdleTimeItem());
+                AddOptimizationItem(PowerPlanSettingItem.CreateDisableDiskIdleItem());
+                AddOptimizationItem(new DisableSystemSoundsItem());
+                AddOptimizationItem(new DisableHibernationItem());
+                AddOptimizationItem(new DisableNtfsLastAccessUpdateItem());
+                AddOptimizationItem(new DisableVbsItem());
+                AddOptimizationItem(new DisableSearchHistoryItem());
+
+                foreach (var item in ServiceItemManager.Items)
+                    AddOptimizationItem(item);
+
+                foreach (var item in ScheduledTaskItemManager.Items)
+                    AddOptimizationItem(item);
+
+                foreach (var item in MicrosoftStoreItemManager.Items)
+                    AddOptimizationItem(item);
+                foreach (var item in TortoiseCacheTypeItem.CreateItems())
+                    AddOptimizationItem(item);
+                AddOptimizationItem(new WindowsTerminalUseNewWindowItem());
+
+                RestoreUncheckedOptimizationItems();
+
+                foreach (var item in ToolItemManager.Items)
+                    AddToolItem(item);
+
+                // Detection is read-only, so items run together; PowerShell-backed checks still
+                // serialize on the exclusive lock, and Store items wait for the snapshot.
+                var detectionStopwatch = Stopwatch.StartNew();
+                await Task.WhenAll(
+                    GetOptimizationItems().Select(item => InitializeItemAsync(item, recordTiming: true))
+                );
+                await storeSnapshot;
+                DetectionMilliseconds = detectionStopwatch.ElapsedMilliseconds;
+
+                ItemsInitializationMilliseconds = totalStopwatch.ElapsedMilliseconds;
+                Log.ZLogInformation(
+                    $"Optimization items initialized in {ItemsInitializationMilliseconds} ms (data load {DataLoadMilliseconds} ms, battery {BatteryCheckMilliseconds} ms, detection {DetectionMilliseconds} ms, store snapshot {StorePackageSnapshotMilliseconds} ms, waited {StoreSnapshotWaitMilliseconds} ms)"
+                );
+            }
+            finally
+            {
+                _suppressOptimizationRefresh = previous;
             }
 
-            foreach (var item in DriverItemManager.Items)
-                AddOptimizationItem(item);
-
-            AddOptimizationItem(new DisableWindowsDefenderPUAProtectionItem());
-            foreach (var item in VisualEffectItem.CreateItems())
-                AddOptimizationItem(item);
-            AddOptimizationItem(new ShowThumbnailsItem());
-            AddOptimizationItem(new UseClassicalContextMenuItem());
-            AddOptimizationItem(new UninstallOneDriveItem());
-            if (WindowsActivatorItem.IsAvailable)
-                AddOptimizationItem(new WindowsActivatorItem());
-            AddOptimizationItem(new WindowsUpdateItem());
-            AddOptimizationItem(new EnableTimeSynchronizationItem());
-            AddOptimizationItem(new BestPerformancePowerModeItem());
-            foreach (var item in PowerPlanSettingItem.CreateAcOptimizationItems())
-                AddOptimizationItem(item);
-            if (hasPhysicalWiredEthernet)
-                AddOptimizationItem(new DisableEthernetPowerSavingItem());
-            AddOptimizationItem(new SetIdleTimeItem());
-            AddOptimizationItem(PowerPlanSettingItem.CreateDisableDiskIdleItem());
-            AddOptimizationItem(new DisableSystemSoundsItem());
-            AddOptimizationItem(new DisableHibernationItem());
-            AddOptimizationItem(new DisableNtfsLastAccessUpdateItem());
-            AddOptimizationItem(new DisableVbsItem());
-            AddOptimizationItem(new DisableSearchHistoryItem());
-
-            foreach (var item in ServiceItemManager.Items)
-                AddOptimizationItem(item);
-
-            foreach (var item in ScheduledTaskItemManager.Items)
-                AddOptimizationItem(item);
-
-            foreach (var item in MicrosoftStoreItemManager.Items)
-                AddOptimizationItem(item);
-            foreach (var item in TortoiseCacheTypeItem.CreateItems())
-                AddOptimizationItem(item);
-            AddOptimizationItem(new WindowsTerminalUseNewWindowItem());
-
-            RestoreUncheckedOptimizationItems();
-
-            foreach (var item in ToolItemManager.Items)
-                AddToolItem(item);
-
-            // Detection is read-only, so items run together; PowerShell-backed checks still
-            // serialize on the exclusive lock, and Store items wait for the snapshot.
-            var detectionStopwatch = Stopwatch.StartNew();
-            await Task.WhenAll(
-                GetOptimizationItems().Select(item => InitializeItemAsync(item, recordTiming: true))
-            );
-            await storeSnapshot;
-            DetectionMilliseconds = detectionStopwatch.ElapsedMilliseconds;
-
-            ItemsInitializationMilliseconds = totalStopwatch.ElapsedMilliseconds;
-            Log.ZLogInformation(
-                $"Optimization items initialized in {ItemsInitializationMilliseconds} ms (data load {DataLoadMilliseconds} ms, battery {BatteryCheckMilliseconds} ms, detection {DetectionMilliseconds} ms, store snapshot {StorePackageSnapshotMilliseconds} ms, waited {StoreSnapshotWaitMilliseconds} ms)"
-            );
-
-            _suppressOptimizationRefresh = false;
             RefreshDisplayedOptimizationGroups();
             UpdateOptimizationTabHeaders();
             UpdateOptimizeButtonText();
@@ -738,7 +722,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
         }
         catch (Exception ex)
         {
-            _suppressOptimizationRefresh = false;
             Log.ZLogError(ex, $"Failed to initialize items");
             IsBusy = false;
             StatusMessage = Localizer.Get("InitializationFailed");
@@ -902,9 +885,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
         {
             var newGroup = new OptimizationGroup(item.GroupNameKey, [item]);
             groups.Add(newGroup);
-
-            if (!_suppressOptimizationRefresh && item.Category == _selectedCategory)
-                Groups.Add(newGroup);
         }
 
         if (_suppressOptimizationRefresh)
@@ -963,20 +943,13 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     private void RefreshDisplayedOptimizationGroups()
     {
-        CaptureOptimizationExpandedState();
-        var displayed = GetDisplayedOptimizationGroups(_selectedCategory).ToList();
-        foreach (var group in displayed)
-            ApplyOptimizationExpandedState(group);
-
-        Groups.Replace(displayed);
+        OptimizationRows.Replace(GetDisplayedOptimizationGroups(_selectedCategory));
         RebuildOptimizationGroupNav();
         OnPropertyChanged(nameof(IsNoSearchResultsVisible));
     }
 
     private void RefreshDisplayedToolGroups()
     {
-        CaptureToolExpandedState();
-
         IEnumerable<ToolGroup> displayed;
         if (!IsSearchActive)
         {
@@ -998,57 +971,39 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 .Where(group => group.Items.Count > 0);
         }
 
-        var list = displayed.ToList();
-        foreach (var group in list)
-            ApplyToolExpandedState(group);
-
-        ToolGroups.Replace(list);
+        ToolRows.Replace(displayed);
         RebuildToolGroupNav();
         OnPropertyChanged(nameof(IsNoSearchResultsVisible));
     }
 
-    private void CaptureOptimizationExpandedState()
+    private void WithoutGroupNavSelection(Action update)
     {
-        foreach (var group in Groups)
-            _optimizationGroupExpanded[group.NameKey] = group.IsExpanded;
-    }
-
-    private void ApplyOptimizationExpandedState(OptimizationGroup group)
-    {
-        group.IsExpanded =
-            !_optimizationGroupExpanded.TryGetValue(group.NameKey, out var expanded) || expanded;
-    }
-
-    private void CaptureToolExpandedState()
-    {
-        foreach (var group in ToolGroups)
-            _toolGroupExpanded[group.NameKey] = group.IsExpanded;
-    }
-
-    private void ApplyToolExpandedState(ToolGroup group)
-    {
-        group.IsExpanded =
-            !_toolGroupExpanded.TryGetValue(group.NameKey, out var expanded) || expanded;
+        var previous = _suppressGroupNavSelection;
+        _suppressGroupNavSelection = true;
+        try { update(); }
+        finally { _suppressGroupNavSelection = previous; }
     }
 
     private void RebuildOptimizationGroupNav()
     {
         var navItems = Groups.Select(GroupNavItem.FromOptimizationGroup).ToList();
 
-        _suppressGroupNavSelection = true;
-        GroupNavItems.Replace(navItems);
-        SelectedGroupNavItem = ResolveNavSelection(navItems, _selectedOptimizationNavKey);
-        _suppressGroupNavSelection = false;
+        WithoutGroupNavSelection(() =>
+        {
+            GroupNavItems.Replace(navItems);
+            SelectedGroupNavItem = ResolveNavSelection(navItems, _selectedOptimizationNavKey);
+        });
     }
 
     private void RebuildToolGroupNav()
     {
         var navItems = ToolGroups.Select(GroupNavItem.FromToolGroup).ToList();
 
-        _suppressGroupNavSelection = true;
-        ToolGroupNavItems.Replace(navItems);
-        SelectedToolGroupNavItem = ResolveNavSelection(navItems, _selectedToolNavKey);
-        _suppressGroupNavSelection = false;
+        WithoutGroupNavSelection(() =>
+        {
+            ToolGroupNavItems.Replace(navItems);
+            SelectedToolGroupNavItem = ResolveNavSelection(navItems, _selectedToolNavKey);
+        });
     }
 
     private static GroupNavItem? ResolveNavSelection(

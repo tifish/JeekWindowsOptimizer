@@ -26,17 +26,16 @@ public partial class MainViewModel
     private static readonly ILogger StartupLog = LogManager.CreateLogger("StartupTab");
 
     public List<StartupGroup> AllStartupGroups { get; } = [];
-    public FastObservableCollection<StartupGroup> StartupGroups { get; } = [];
-    public FastObservableCollection<object> StartupDisplayRows { get; } = [];
+    internal readonly GroupedRows<StartupGroup> StartupRows = new(group => group.Items);
+    public FastObservableCollection<StartupGroup> StartupGroups => StartupRows.Groups;
+    public FastObservableCollection<object> StartupDisplayRows => StartupRows.Rows;
     public FastObservableCollection<GroupNavItem> StartupGroupNavItems { get; } = [];
 
-    private readonly Dictionary<string, bool> _startupGroupExpanded = new(StringComparer.Ordinal);
     private string? _selectedStartupNavKey;
     private bool _startupScannedOnce;
     private Task? _startupScanTask;
     private bool _startupHandlersAttached;
     private bool _isLoadingStartupSettings;
-    private bool _suppressStartupDisplayRebuild;
 
     [ObservableProperty]
     public partial GroupNavItem? SelectedStartupGroupNavItem { get; set; }
@@ -243,7 +242,6 @@ public partial class MainViewModel
             return;
 
         group.IsExpanded = true;
-        _startupGroupExpanded[group.NameKey] = true;
         ScrollToGroupRequested?.Invoke(this, group);
     }
 
@@ -358,7 +356,6 @@ public partial class MainViewModel
 
     private void RebuildStartupGroups(List<StartupItem> items)
     {
-        CaptureStartupExpandedState();
         AllStartupGroups.Clear();
 
         foreach (var kind in StartupItemManager.KindOrder)
@@ -368,123 +365,33 @@ public partial class MainViewModel
                 continue;
 
             var group = new StartupGroup(kind, groupItems);
-            if (_startupGroupExpanded.TryGetValue(group.NameKey, out var expanded))
-                group.IsExpanded = expanded;
             AllStartupGroups.Add(group);
         }
 
         RefreshDisplayedStartupGroups();
     }
 
-    private void CaptureStartupExpandedState()
-    {
-        foreach (var group in StartupGroups)
-            _startupGroupExpanded[group.NameKey] = group.IsExpanded;
-    }
-
     private void RefreshDisplayedStartupGroups()
     {
-        CaptureStartupExpandedState();
-
-        foreach (var previous in StartupGroups)
-            previous.ExpandedChanged -= OnStartupGroupExpandedChanged;
-
         var terms = IsSearchActive ? GetSearchTerms() : null;
         var displayed = new List<StartupGroup>();
-        _suppressStartupDisplayRebuild = true;
-        try
+        foreach (var group in AllStartupGroups)
         {
-            foreach (var group in AllStartupGroups)
-            {
-                var visible = group.Items.Where(item => IsStartupItemVisible(item, terms)).ToList();
-                if (visible.Count == 0)
-                    continue;
-
-                var expanded = !_startupGroupExpanded.TryGetValue(group.NameKey, out var saved) || saved;
-                if (visible.Count != group.Items.Count)
-                {
-                    var filtered = new StartupGroup(group.Kind, visible)
-                    {
-                        IsExpanded = expanded,
-                    };
-                    displayed.Add(filtered);
-                }
-                else
-                {
-                    group.IsExpanded = expanded;
-                    displayed.Add(group);
-                }
-            }
-
-            for (var i = 0; i < displayed.Count; i++)
-            {
-                displayed[i].IsFirstGroup = i == 0;
-                displayed[i].ExpandedChanged += OnStartupGroupExpandedChanged;
-            }
-        }
-        finally
-        {
-            _suppressStartupDisplayRebuild = false;
+            var visible = group.Items.Where(item => IsStartupItemVisible(item, terms)).ToList();
+            if (visible.Count > 0)
+                displayed.Add(visible.Count == group.Items.Count ? group : new StartupGroup(group.Kind, visible));
         }
 
-        StartupGroups.Replace(displayed);
-        RebuildStartupDisplayRows();
-
-        _suppressGroupNavSelection = true;
-        StartupGroupNavItems.Replace(displayed.Select(GroupNavItem.FromStartupGroup));
-        SelectedStartupGroupNavItem =
-            StartupGroupNavItems.FirstOrDefault(nav => nav.NameKey == _selectedStartupNavKey)
-            ?? StartupGroupNavItems.FirstOrDefault();
-        _suppressGroupNavSelection = false;
+        StartupRows.Replace(displayed);
+        WithoutGroupNavSelection(() =>
+        {
+            StartupGroupNavItems.Replace(displayed.Select(GroupNavItem.FromStartupGroup));
+            SelectedStartupGroupNavItem =
+                StartupGroupNavItems.FirstOrDefault(nav => nav.NameKey == _selectedStartupNavKey)
+                ?? StartupGroupNavItems.FirstOrDefault();
+        });
 
         OnPropertyChanged(nameof(IsNoSearchResultsVisible));
-    }
-
-    private void OnStartupGroupExpandedChanged(StartupGroup group)
-    {
-        _startupGroupExpanded[group.NameKey] = group.IsExpanded;
-        if (_suppressStartupDisplayRebuild)
-            return;
-        RebuildStartupDisplayRows();
-    }
-
-    private void SetStartupGroupsExpanded(bool expanded)
-    {
-        _suppressStartupDisplayRebuild = true;
-        try
-        {
-            foreach (var group in StartupGroups)
-            {
-                group.IsExpanded = expanded;
-                _startupGroupExpanded[group.NameKey] = expanded;
-            }
-        }
-        finally
-        {
-            _suppressStartupDisplayRebuild = false;
-        }
-
-        RebuildStartupDisplayRows();
-    }
-
-    private void RebuildStartupDisplayRows()
-    {
-        var capacity = StartupGroups.Count;
-        foreach (var group in StartupGroups)
-        {
-            if (group.IsExpanded)
-                capacity += group.Items.Count;
-        }
-
-        var rows = new List<object>(capacity);
-        foreach (var group in StartupGroups)
-        {
-            rows.Add(group);
-            if (group.IsExpanded)
-                rows.AddRange(group.Items);
-        }
-
-        StartupDisplayRows.Replace(rows);
     }
 
     private void UpdateStartupSummary()

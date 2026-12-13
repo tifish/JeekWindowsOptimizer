@@ -1483,6 +1483,8 @@ internal static class DiskSpaceCleanupProbe
         if (vm.IsDiskSpaceScanning)
             await vm.ScanDiskSpaceAsync();
 
+        using var status = new ProbeStatusScope(vm);
+        var restoreLists = window.CaptureProbeListState(vm);
         var savedTab = vm.SelectedTabIndex;
         var savedSearch = vm.SearchText;
         var savedTheme = Application.Current?.RequestedThemeVariant ?? ThemeVariant.Default;
@@ -1515,9 +1517,9 @@ internal static class DiskSpaceCleanupProbe
             vm.DiskSpaceScannedOnce = true;
             vm.SearchText = "";
             vm.SelectedTabIndex = MainViewModel.DiskSpaceTabIndex;
-            vm.DiskSpaceGroups.Replace([
+            vm.DiskRows.Replace([
                 new DiskSpaceGroup("DiskSpaceCleanup", [zeroItem, smallItem, largeItem, largeHibernation, largeRelocation]),
-            ]);
+            ], restoreExpansion: false);
 
             var itemsControl = window.FindControl<ItemsControl>("DiskSpaceGroupsItemsControl")
                 ?? throw new InvalidOperationException("Missing #DiskSpaceGroupsItemsControl");
@@ -1528,29 +1530,19 @@ internal static class DiskSpaceCleanupProbe
                     app.RequestedThemeVariant = theme;
                 await Layout();
 
-                var cards = itemsControl.GetVisualDescendants()
-                    .OfType<Border>()
-                    .Where(b => b.Classes.Contains("setting-card") && b.DataContext is DiskSpaceItem)
-                    .ToDictionary(b => (DiskSpaceItem)b.DataContext!);
-
-                Require(cards.Count == 5, $"{theme}: expected 5 rendered disk-space cards, got {cards.Count}");
-
-                static (Border Card, Border Badge, TextBlock SizeText) Parts(Dictionary<DiskSpaceItem, Border> map, DiskSpaceItem key)
+                async Task<(Border Card, Border Badge, TextBlock SizeText)> Parts(DiskSpaceItem key)
                 {
-                    var card = map[key];
+                    var row = await GroupNavigationProbe.RealizeAsync(window, itemsControl, key);
+                    var card = row.GetVisualDescendants().OfType<Border>()
+                        .Single(b => b.Classes.Contains("setting-card") && ReferenceEquals(b.DataContext, key));
                     var badge = card.GetVisualDescendants().OfType<Border>().Single(b => b.Classes.Contains("disk-size-badge"));
                     var text = badge.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Classes.Contains("disk-size"));
                     return (card, badge, text);
                 }
 
-                var zeroParts = Parts(cards, zeroItem);
-                var smallParts = Parts(cards, smallItem);
-                var largeParts = Parts(cards, largeItem);
-                var hibParts = Parts(cards, largeHibernation);
-                var relocParts = Parts(cards, largeRelocation);
-
-                foreach (var nonLarge in new[] { zeroParts, smallParts })
+                foreach (var item in new DiskSpaceItem[] { zeroItem, smallItem })
                 {
+                    var nonLarge = await Parts(item);
                     Require(!nonLarge.Card.Classes.Contains("large-size"), $"{theme}: non-large card should not have large-size class");
                     Require(!nonLarge.Badge.Classes.Contains("large"), $"{theme}: non-large badge should not have large class");
                     Require(!nonLarge.SizeText.Classes.Contains("large"), $"{theme}: non-large size text should not have large class");
@@ -1559,16 +1551,19 @@ internal static class DiskSpaceCleanupProbe
                     Require(nonLarge.SizeText.FontWeight == FontWeight.SemiBold, $"{theme}: non-large font weight should be SemiBold");
                 }
 
+                var smallParts = await Parts(smallItem);
+                var normalFontSize = smallParts.SizeText.FontSize;
                 var smallCardBg = (smallParts.Card.Background as ISolidColorBrush)?.Color;
                 var smallCardBorder = (smallParts.Card.BorderBrush as ISolidColorBrush)?.Color;
                 var smallTextFg = (smallParts.SizeText.Foreground as ISolidColorBrush)?.Color;
 
-                foreach (var large in new[] { largeParts, hibParts, relocParts })
+                foreach (var item in new DiskSpaceItem[] { largeItem, largeHibernation, largeRelocation })
                 {
+                    var large = await Parts(item);
                     Require(large.Card.Classes.Contains("large-size"), $"{theme}: large card missing large-size class");
                     Require(large.Badge.Classes.Contains("large"), $"{theme}: large badge missing large class");
                     Require(large.SizeText.Classes.Contains("large"), $"{theme}: large size text missing large class");
-                    Require(large.SizeText.FontSize > smallParts.SizeText.FontSize, $"{theme}: large font size ({large.SizeText.FontSize}) must exceed normal ({smallParts.SizeText.FontSize})");
+                    Require(large.SizeText.FontSize > normalFontSize, $"{theme}: large font size ({large.SizeText.FontSize}) must exceed normal ({normalFontSize})");
                     Require(large.SizeText.FontWeight == FontWeight.Bold, $"{theme}: large font weight must be Bold");
                     Require(large.Badge.BorderThickness.Left > 0, $"{theme}: large badge must have visible border");
                     var badgeBg = (large.Badge.Background as ISolidColorBrush)?.Color;
@@ -1586,13 +1581,13 @@ internal static class DiskSpaceCleanupProbe
         }
         finally
         {
-            vm.DiskSpaceGroups.Replace(savedGroups);
+            vm.DiskRows.Replace(savedGroups, restoreExpansion: false);
             vm.DiskSpaceScannedOnce = savedScannedOnce;
             if (Application.Current is { } app)
                 app.RequestedThemeVariant = savedTheme;
             vm.SearchText = savedSearch;
             vm.SelectedTabIndex = savedTab;
-            await Layout();
+            await restoreLists();
         }
     }
 

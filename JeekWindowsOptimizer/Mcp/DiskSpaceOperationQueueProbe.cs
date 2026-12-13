@@ -15,6 +15,7 @@ internal static class DiskSpaceOperationQueueProbe
     {
         if (vm.IsDiskSpaceActive)
             throw new InvalidOperationException("Wait until the current disk operation/scan finishes.");
+        using var status = new ProbeStatusScope(vm);
         var trace = new List<string>();
         var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var first = new Cleanup("A", trace, gate.Task);
@@ -92,6 +93,8 @@ internal static class DiskSpaceOperationQueueProbe
             throw new InvalidOperationException("Wait until the current disk operation/scan finishes.");
 
         vm.EnsureDiskSpaceItems();
+        using var status = new ProbeStatusScope(vm);
+        var restoreLists = window.CaptureProbeListState(vm);
         var savedTab = vm.SelectedTabIndex;
         var savedSearch = vm.SearchText;
         var savedScannedOnce = vm.DiskSpaceScannedOnce;
@@ -119,12 +122,12 @@ internal static class DiskSpaceOperationQueueProbe
             var uncheckedItem = new SteppedCleanup("UncheckedC", stepCount: 1) { IsChecked = false };
             steppedItems.AddRange([checkedItem, secondChecked, uncheckedItem]);
 
-            vm.AllDiskSpaceGroups.Clear();
-            vm.AllDiskSpaceGroups.Add(new DiskSpaceGroup("DiskSpaceCleanup", [checkedItem, secondChecked, uncheckedItem]));
-            vm.DiskSpaceGroups.Replace([.. vm.AllDiskSpaceGroups]);
             vm.DiskSpaceScannedOnce = true;
             vm.SearchText = "";
             vm.SelectedTabIndex = MainViewModel.DiskSpaceTabIndex;
+            vm.AllDiskSpaceGroups.Clear();
+            vm.AllDiskSpaceGroups.Add(new DiskSpaceGroup("DiskSpaceCleanup", [checkedItem, secondChecked, uncheckedItem]));
+            vm.DiskRows.Replace(vm.AllDiskSpaceGroups, restoreExpansion: false);
             vm.StatusMessage = "";
             await Layout();
 
@@ -331,12 +334,12 @@ internal static class DiskSpaceOperationQueueProbe
             }
             vm.AllDiskSpaceGroups.Clear();
             vm.AllDiskSpaceGroups.AddRange(savedAllGroups);
-            vm.DiskSpaceGroups.Replace(savedDisplayedGroups);
+            vm.DiskRows.Replace(savedDisplayedGroups, restoreExpansion: false);
             vm.DiskSpaceScannedOnce = savedScannedOnce;
             vm.SearchText = savedSearch;
             vm.SelectedTabIndex = savedTab;
             vm.NotifyDiskSpaceTestSummaryRefresh();
-            await Layout();
+            await restoreLists();
             if (Directory.Exists(tempDir))
                 Directory.Delete(tempDir, recursive: true);
         }
@@ -348,6 +351,8 @@ internal static class DiskSpaceOperationQueueProbe
             throw new InvalidOperationException("Wait until the current disk operation/scan finishes.");
 
         vm.EnsureDiskSpaceItems();
+        using var status = new ProbeStatusScope(vm);
+        var restoreLists = window.CaptureProbeListState(vm);
         var savedTab = vm.SelectedTabIndex;
         var savedSearch = vm.SearchText;
         var savedScannedOnce = vm.DiskSpaceScannedOnce;
@@ -388,13 +393,13 @@ internal static class DiskSpaceOperationQueueProbe
             var drive = new DriveOption(Path.GetPathRoot(AppPaths.ProgramDir)!, long.MaxValue, true);
             relocItem = new ProgressRelocation("RelocItem", drive);
 
-            vm.AllDiskSpaceGroups.Clear();
-            vm.AllDiskSpaceGroups.Add(new DiskSpaceGroup("DiskSpaceCleanup", [byteItem, stepItem, elapsedItem]));
-            vm.AllDiskSpaceGroups.Add(new DiskSpaceGroup(DiskSpaceRelocationItem.UserFolderRelocationGroup, [relocItem]));
-            vm.DiskSpaceGroups.Replace([.. vm.AllDiskSpaceGroups]);
             vm.DiskSpaceScannedOnce = true;
             vm.SearchText = "";
             vm.SelectedTabIndex = MainViewModel.DiskSpaceTabIndex;
+            vm.AllDiskSpaceGroups.Clear();
+            vm.AllDiskSpaceGroups.Add(new DiskSpaceGroup("DiskSpaceCleanup", [byteItem, stepItem, elapsedItem]));
+            vm.AllDiskSpaceGroups.Add(new DiskSpaceGroup(DiskSpaceRelocationItem.UserFolderRelocationGroup, [relocItem]));
+            vm.DiskRows.Replace(vm.AllDiskSpaceGroups, restoreExpansion: false);
             await Layout();
 
             var toolbarBar = window.FindControl<ProgressBar>("DiskSpaceToolbarProgressBar")
@@ -422,7 +427,8 @@ internal static class DiskSpaceOperationQueueProbe
                 "byte-based cleanup reports determinate progress");
             await Layout();
 
-            var byteCard = itemsControl.GetVisualDescendants().OfType<Border>()
+            var byteRow = await GroupNavigationProbe.RealizeAsync(window, itemsControl, byteItem);
+            var byteCard = byteRow.GetVisualDescendants().OfType<Border>()
                 .Single(b => b.Classes.Contains("setting-card") && ReferenceEquals(b.DataContext, byteItem));
             var rowBar = byteCard.GetVisualDescendants().OfType<ProgressBar>().Single();
             Check(rowBar.IsVisible && !rowBar.IsIndeterminate && rowBar.Value >= 45,
@@ -519,7 +525,8 @@ internal static class DiskSpaceOperationQueueProbe
             activeTasks.Add(relocTask);
             await relocItem.Started.Task.WaitAsync(TimeSpan.FromSeconds(10));
             await Layout();
-            var relocCard = itemsControl.GetVisualDescendants().OfType<Border>()
+            var relocRow = await GroupNavigationProbe.RealizeAsync(window, itemsControl, relocItem);
+            var relocCard = relocRow.GetVisualDescendants().OfType<Border>()
                 .Single(b => b.Classes.Contains("setting-card") && ReferenceEquals(b.DataContext, relocItem));
             var relocBar = relocCard.GetVisualDescendants().OfType<ProgressBar>().Single();
             Check(relocBar.IsVisible && relocBar.IsIndeterminate
@@ -568,12 +575,12 @@ internal static class DiskSpaceOperationQueueProbe
             }
             vm.AllDiskSpaceGroups.Clear();
             vm.AllDiskSpaceGroups.AddRange(savedAllGroups);
-            vm.DiskSpaceGroups.Replace(savedDisplayedGroups);
+            vm.DiskRows.Replace(savedDisplayedGroups, restoreExpansion: false);
             vm.DiskSpaceScannedOnce = savedScannedOnce;
             vm.SearchText = savedSearch;
             vm.SelectedTabIndex = savedTab;
             vm.NotifyDiskSpaceTestSummaryRefresh();
-            await Layout();
+            await restoreLists();
             if (Directory.Exists(tempDir))
                 Directory.Delete(tempDir, recursive: true);
         }
@@ -588,6 +595,7 @@ internal static class DiskSpaceOperationQueueProbe
         if (vm.IsDiskSpaceActive)
             throw new InvalidOperationException("Wait until the current disk operation/scan finishes.");
 
+        using var status = new ProbeStatusScope(vm);
         Check(!vm.ShouldConfirmExit(out _, out _, out _, out _), "no exit confirmation when idle");
 
         var itemA = new SteppedCleanup("ExitA", stepCount: 2);

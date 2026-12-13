@@ -149,18 +149,32 @@ internal static class DebugMcpServer
             ToolText(await VirtualDiskMigrationProbe.RunNativeWslAsync()));
         host.AddTool("developer_cache_migration_probe", async _ =>
             ToolText(await DeveloperCacheMigrationProbe.RunAsync()));
-        host.AddTool("disk_space_cleanup_probe", async args =>
-        {
-            var scenario = args["scenario"]?.GetValue<string>() ?? "accuracy";
-            var text = scenario switch
+        static async Task<string> QueueProbeAsync(string scenario) =>
+            scenario switch
             {
                 "queue" => await await OnUiAsync(() => DiskSpaceOperationQueueProbe.RunAsync(RequireMainVm())),
                 "pause" => await await OnUiAsync(() => DiskSpaceOperationQueueProbe.RunPauseAsync(
                     RequireMainWindow(), RequireMainVm())),
                 "progress" => await await OnUiAsync(() => DiskSpaceOperationQueueProbe.RunProgressAsync(
                     RequireMainWindow(), RequireMainVm())),
+                "scroll_state" => await OnUiAsync(() => GroupNavigationProbe.DiskScrollState(RequireMainWindow(), RequireMainVm())),
+                "scroll_restore" => await await OnUiAsync(() => GroupNavigationProbe.VerifyDiskRestoreAsync(
+                    RequireMainWindow(), RequireMainVm())),
                 "exit_guard" => await await OnUiAsync(() => DiskSpaceOperationQueueProbe.RunExitGuardAsync(
                     RequireDesktop(), RequireMainWindow(), RequireMainVm())),
+                _ => throw new ArgumentException("Unknown queue scenario."),
+            };
+
+        host.AddTool("list_virtualization_probe", async _ =>
+            ToolText(await await OnUiAsync(ListVirtualizationProbe.RunAsync)));
+        host.AddTool("disk_space_operation_queue_probe", async args =>
+            ToolText(await QueueProbeAsync(args["scenario"]?.GetValue<string>() ?? "queue")));
+        host.AddTool("disk_space_cleanup_probe", async args =>
+        {
+            var scenario = args["scenario"]?.GetValue<string>() ?? "accuracy";
+            var text = scenario switch
+            {
+                "queue" or "pause" or "progress" or "exit_guard" => await QueueProbeAsync(scenario),
                 "large_size" => await await OnUiAsync(() => DiskSpaceCleanupProbe.LargeSizeHighlightAsync(
                     RequireMainWindow(), RequireMainVm())),
                 _ => await DiskSpaceCleanupProbe.RunAsync(scenario),

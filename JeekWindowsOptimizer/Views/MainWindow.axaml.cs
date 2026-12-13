@@ -27,7 +27,9 @@ public partial class MainWindow : Window
     internal Func<string, string, string, string, Task<bool>>? ExitConfirmationOverride { get; set; }
     internal Action? CloseWindowOverride { get; set; }
 
-    public MainWindow()
+    public MainWindow() : this(false) { }
+
+    internal MainWindow(bool probe)
     {
         InitializeComponent();
         foreach (var navigation in new[]
@@ -47,12 +49,17 @@ public partial class MainWindow : Window
                      OptimizationContentScrollViewer, DiskSpaceContentScrollViewer,
                      StartupContentScrollViewer, ToolsContentScrollViewer,
                  })
+        {
             scroll.ScrollChanged += ContentScrollViewer_OnScrollChanged;
+            var items = GroupsItemsControlFor(scroll)!;
+            items.Items.CollectionChanged += (_, _) => ClearNavigationPadding(items);
+        }
+
+        UpdateFontFamily();
+        DataContextChanged += OnDataContextChanged;
+        if (probe) return;
 
         Localizer.LanguageChanged += OnLanguageChanged;
-        UpdateFontFamily();
-
-        DataContextChanged += OnDataContextChanged;
         Loaded += OnLoaded;
         Activated += OnActivated;
         Deactivated += OnDeactivated;
@@ -68,6 +75,8 @@ public partial class MainWindow : Window
         if (_subscribedViewModel is not null)
         {
             _subscribedViewModel.ScrollToGroupRequested -= OnScrollToGroupRequested;
+            _subscribedViewModel.DiskRowsRefreshing -= CaptureDiskAnchor;
+            _subscribedViewModel.DiskRowsRefreshed -= RestoreDiskAnchor;
             _subscribedViewModel = null;
         }
 
@@ -75,6 +84,8 @@ public partial class MainWindow : Window
         {
             _subscribedViewModel = vm;
             vm.ScrollToGroupRequested += OnScrollToGroupRequested;
+            vm.DiskRowsRefreshing += CaptureDiskAnchor;
+            vm.DiskRowsRefreshed += RestoreDiskAnchor;
         }
     }
 
@@ -118,6 +129,8 @@ public partial class MainWindow : Window
         if (_subscribedViewModel is not null)
         {
             _subscribedViewModel.ScrollToGroupRequested -= OnScrollToGroupRequested;
+            _subscribedViewModel.DiskRowsRefreshing -= CaptureDiskAnchor;
+            _subscribedViewModel.DiskRowsRefreshed -= RestoreDiskAnchor;
             _subscribedViewModel = null;
         }
         if (DataContext is IDisposable disposable)
@@ -238,37 +251,16 @@ public partial class MainWindow : Window
             // A short final group needs trailing space to put its heading at the viewport top, but
             // only as much as this target really needs: space left over from an earlier navigation
             // is dead scroll area, and it goes stale on resize or when a group is collapsed.
-            var margin = items.Margin;
-            if (margin.Bottom != 0)
+            if (items.Margin.Bottom != 0)
             {
-                items.Margin = margin = new Thickness(margin.Left, margin.Top, margin.Right, 0);
+                ClearNavigationPadding(items, force: true);
                 UpdateLayout();
             }
 
-            if (items.ItemsPanelRoot is VirtualizingStackPanel)
-            {
-                ScrollVirtualizedGroupToTop(items, scroll, index);
-                return;
-            }
-
-            var container = items.ContainerFromItem(group);
-            if (container is null)
-            {
-                if (retry) Dispatcher.UIThread.Post(() => ScrollContentToGroup(group, version, false), DispatcherPriority.Loaded);
-                return;
-            }
-            if (container.TranslatePoint(default, items) is not { } position)
-                return;
-
-            var offset = position.Y + margin.Top;
-            var missing = offset + scroll.Viewport.Height - scroll.Extent.Height;
-            if (missing > 0)
-            {
-                items.Margin = new Thickness(margin.Left, margin.Top, margin.Right, missing);
-                UpdateLayout();
-            }
-            scroll.Offset = new Vector(scroll.Offset.X, Math.Clamp(offset,
-                0, Math.Max(0, scroll.Extent.Height - scroll.Viewport.Height)));
+            ScrollVirtualizedGroupToTop(items, scroll, index);
+            // Expanding a collapsed group can raise ScrollChanged before this posted request runs.
+            if (version == _scrollRequestVersion && DataContext is MainViewModel vm)
+                vm.SyncGroupNavigationToScroll(group);
         }
         finally
         {
@@ -278,12 +270,12 @@ public partial class MainWindow : Window
         }
     }
 
-    private void ScrollVirtualizedGroupToTop(ItemsControl items, ScrollViewer scroll, int index)
+    private void ScrollVirtualizedGroupToTop(ItemsControl items, ScrollViewer scroll, int index, double inset = 0, bool pad = true)
     {
         // A virtualized panel only materializes containers near the viewport and initially uses
         // estimated heights for off-screen rows, so converge over a few layout passes until the
         // target heading sits at the viewport top.
-        for (var attempt = 0; attempt < 4; attempt++)
+        for (var attempt = 0; attempt < 12; attempt++)
         {
             var container = items.ContainerFromIndex(index);
             if (container is null)
@@ -292,22 +284,31 @@ public partial class MainWindow : Window
                 UpdateLayout();
                 container = items.ContainerFromIndex(index);
                 if (container is null)
-                    return;
+                    continue;
             }
 
             if (container.TranslatePoint(default, items) is not { } position)
                 return;
 
             var margin = items.Margin;
-            var targetOffset = position.Y + margin.Top;
+            var targetOffset = position.Y + margin.Top + inset;
             var missing = targetOffset + scroll.Viewport.Height - scroll.Extent.Height;
-            if (missing > 0.5)
+            if (pad && missing > 0.5)
             {
+                _paddedLists.Add(items);
                 items.Margin = new Thickness(margin.Left, margin.Top, margin.Right, margin.Bottom + missing);
                 UpdateLayout();
             }
 
             var clamped = Math.Clamp(targetOffset, 0, Math.Max(0, scroll.Extent.Height - scroll.Viewport.Height));
+            if (Math.Abs(scroll.Offset.Y - targetOffset) < 0.5)
+                return;
+            if (targetOffset > clamped + 0.5 && items.ContainerFromIndex(items.ItemCount - 1) is null)
+            {
+                items.ScrollIntoView(items.ItemCount - 1);
+                UpdateLayout();
+                continue;
+            }
             if (Math.Abs(scroll.Offset.Y - clamped) < 0.5)
                 return;
 
@@ -316,7 +317,16 @@ public partial class MainWindow : Window
         }
     }
 
+    private bool _restoringLists;
     private bool _applyingProgrammaticScroll;
+    private readonly HashSet<ItemsControl> _paddedLists = [];
+
+    private void ClearNavigationPadding(ItemsControl items, bool force = false)
+    {
+        if (!_paddedLists.Remove(items) && !force) return;
+        var margin = items.Margin;
+        items.Margin = new Thickness(margin.Left, margin.Top, margin.Right, 0);
+    }
 
     /// <summary>
     /// Moves the left-nav selection to whatever group the user has scrolled to. Clicking the nav
@@ -325,11 +335,15 @@ public partial class MainWindow : Window
     /// </summary>
     private void ContentScrollViewer_OnScrollChanged(object? sender, ScrollChangedEventArgs e)
     {
-        if (_applyingProgrammaticScroll || sender is not ScrollViewer scroll) return;
+        if (_restoringLists || _applyingProgrammaticScroll || sender is not ScrollViewer scroll) return;
         if (DataContext is not MainViewModel vm) return;
 
         var items = GroupsItemsControlFor(scroll);
         if (items is null || !items.IsEffectivelyVisible) return;
+
+        // Release navigation padding when the user scrolls back into the natural extent.
+        if (scroll.Offset.Y + scroll.Viewport.Height <= scroll.Extent.Height - items.Margin.Bottom)
+            ClearNavigationPadding(items);
 
         if (FindGroupAtViewportTop(items, scroll, vm) is { } group)
             vm.SyncGroupNavigationToScroll(group);
@@ -342,55 +356,26 @@ public partial class MainWindow : Window
         : ReferenceEquals(scroll, StartupContentScrollViewer) ? StartupGroupsItemsControl
         : null;
 
-    /// <summary>The last group whose heading has reached the top of the viewport.</summary>
-    private static object? FindGroupAtViewportTop(ItemsControl items, ScrollViewer scroll, MainViewModel vm)
+    private DisplayGroup? FindGroupAtViewportTop(ItemsControl items, ScrollViewer scroll, MainViewModel vm)
     {
-        if (items.ItemsPanelRoot is VirtualizingStackPanel virtualizing)
-            return FindVirtualizedStartupGroupAtViewportTop(items, virtualizing, scroll, vm);
-
-        var groups = items.Items;
-        if (groups.Count == 0) return null;
-
-        // At the very bottom the last group wins outright. A short final group's heading can
-        // never reach the top on its own, so without this it could never become current.
-        if (scroll.Offset.Y >= scroll.Extent.Height - scroll.Viewport.Height - 1)
-            return groups[^1];
-
-        // One pixel of tolerance: after navigating to a group its heading sits at exactly the
-        // offset, and rounding must not push it back to the previous group.
-        var top = scroll.Offset.Y + 1;
-        var current = groups[0];
-
-        foreach (var group in groups)
-        {
-            if (group is null) continue;
-            if (items.ContainerFromItem(group) is not { } container) continue;
-            if (container.TranslatePoint(default, items) is not { } position) continue;
-
-            if (position.Y + items.Margin.Top > top) break;
-            current = group;
-        }
-
-        return current;
-    }
-
-    private static Startup.StartupGroup? FindVirtualizedStartupGroupAtViewportTop(
-        ItemsControl items,
-        VirtualizingStackPanel panel,
-        ScrollViewer scroll,
-        MainViewModel vm
-    )
-    {
-        if (vm.StartupGroups.Count == 0 || items.Items.Count == 0)
+        if (items.Items.Count == 0 || items.ItemsPanelRoot is not VirtualizingStackPanel panel)
             return null;
 
-        if (scroll.Offset.Y >= scroll.Extent.Height - scroll.Viewport.Height - 1)
-            return vm.StartupGroups[^1];
+        var index = scroll.Offset.Y > 0 && scroll.Offset.Y >= scroll.Extent.Height - scroll.Viewport.Height - 1
+            ? items.Items.Count - 1
+            : TopRowIndex(items, panel, scroll);
+        return items == OptimizationGroupsItemsControl ? vm.OptimizationRows.OwnerAt(index)
+            : items == DiskSpaceGroupsItemsControl ? vm.DiskRows.OwnerAt(index)
+            : items == ToolGroupsItemsControl ? vm.ToolRows.OwnerAt(index)
+            : vm.StartupRows.OwnerAt(index);
+    }
 
+    internal static int TopRowIndex(ItemsControl items, VirtualizingStackPanel panel, ScrollViewer scroll)
+    {
         var first = panel.FirstRealizedIndex;
         var last = panel.LastRealizedIndex;
         if (first < 0 || last < first)
-            return vm.StartupGroups[0];
+            return 0;
 
         var top = scroll.Offset.Y + 1;
         var topIndex = first;
@@ -404,12 +389,138 @@ public partial class MainWindow : Window
             topIndex = i;
         }
 
-        return items.Items[topIndex] switch
+        return topIndex;
+    }
+
+    private void RestoreListAnchor(ItemsControl items, ScrollViewer viewer, int index, double inset,
+        Vector offset, bool bottom)
+    {
+        var y = offset.Y - items.Margin.Top - inset;
+        double? previousError = null;
+        for (var pass = 0; pass < 5; pass++)
         {
-            Startup.StartupGroup group => group,
-            Startup.StartupItem item => vm.StartupGroups.FirstOrDefault(g => g.Kind == item.Kind),
-            _ => vm.StartupGroups[0],
-        };
+            // An already realized row keeps its old panel origin. Recycle it before
+            // seeding a different coordinate, unless it is already in the right place.
+            if (pass > 0 || items.ContainerFromIndex(index)?.TranslatePoint(default, items) is { } pos
+                && Math.Abs(pos.Y - y) > 1)
+            {
+                viewer.Offset = default;
+                UpdateLayout();
+            }
+            if (items.ContainerFromIndex(index) is null)
+                RealizeAnchor(items, viewer, index, y, offset);
+            if (bottom && items.ContainerFromIndex(items.ItemCount - 1) is null)
+            {
+                items.ScrollIntoView(items.ItemCount - 1);
+                UpdateLayout();
+            }
+            ScrollVirtualizedGroupToTop(items, viewer, index, inset, false);
+            var error = offset.Y - viewer.Offset.Y;
+            if (Math.Abs(error) <= 1)
+            {
+                viewer.Offset = offset;
+                break;
+            }
+            if (items.ItemsPanelRoot is VirtualizingStackPanel { FirstRealizedIndex: 0 } ||
+                previousError is { } previous && Math.Abs(previous - error) < 0.5)
+                break;
+            previousError = error;
+            y += error;
+        }
+    }
+
+    // ScrollIntoView arranges a temporary container at an estimated position before
+    // requesting the scroll. Seed that first layout with the known row coordinate.
+    private void RealizeAnchor(ItemsControl items, ScrollViewer viewer, int index, double y, Vector offset)
+    {
+        var minHeight = items.MinHeight;
+        void PositionAnchor(object? sender, RequestBringIntoViewEventArgs e)
+        {
+            if (e.Source is not Control row || row.DataContext != items.Items[index]) return;
+            items.RemoveHandler(RequestBringIntoViewEvent, PositionAnchor);
+            row.Arrange(new Rect(0, y, row.Bounds.Width, row.Bounds.Height));
+            e.Handled = true;
+            viewer.Offset = offset;
+        }
+
+        try
+        {
+            // Keep the viewer from clamping the saved offset before the tail is measured.
+            items.MinHeight = Math.Max(minHeight, offset.Y + viewer.Viewport.Height);
+            UpdateLayout();
+            items.AddHandler(RequestBringIntoViewEvent, PositionAnchor);
+            items.ScrollIntoView(index);
+            UpdateLayout();
+        }
+        finally
+        {
+            items.RemoveHandler(RequestBringIntoViewEvent, PositionAnchor);
+            items.MinHeight = minHeight;
+            UpdateLayout();
+        }
+    }
+
+    private sealed record DiskAnchor(string Group, string? Item, int Index, int Count, double Inset,
+        Vector Offset, bool Bottom, string? Navigation, Thickness? Padding);
+
+    private DiskAnchor? _diskAnchor;
+
+    private void CaptureDiskAnchor()
+    {
+        _diskAnchor = null;
+        var items = DiskSpaceGroupsItemsControl;
+        var scroll = DiskSpaceContentScrollViewer;
+        if (!items.IsEffectivelyVisible || scroll.Offset.Y <= 0 || DataContext is not MainViewModel vm
+            || items.ItemsPanelRoot is not VirtualizingStackPanel panel)
+            return;
+
+        var index = TopRowIndex(items, panel, scroll);
+        if (vm.DiskRows.OwnerAt(index) is { } group &&
+            items.ContainerFromIndex(index)?.TranslatePoint(default, items) is { } position)
+            _diskAnchor = new DiskAnchor(group.NameKey, (items.Items[index] as DiskSpaceItem)?.NameKey, index, items.ItemCount,
+                scroll.Offset.Y - position.Y - items.Margin.Top, scroll.Offset,
+                scroll.Offset.Y + scroll.Viewport.Height >= scroll.Extent.Height - 1,
+                vm.SelectedDiskSpaceGroupNavItem?.NameKey, _paddedLists.Contains(items) ? items.Margin : null);
+    }
+
+    private void RestoreDiskAnchor()
+    {
+        if (_diskAnchor is not { } anchor || DataContext is not MainViewModel vm)
+            return;
+        _diskAnchor = null;
+        var group = vm.DiskSpaceGroups.FirstOrDefault(g => g.NameKey == anchor.Group);
+        if (group is null) return;
+        var item = group.IsExpanded ? group.Items.FirstOrDefault(i => i.NameKey == anchor.Item) : null;
+        var index = vm.DiskSpaceDisplayRows.IndexOf((object?)item ?? group);
+        var version = ++_scrollRequestVersion;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (version != _scrollRequestVersion || !DiskSpaceGroupsItemsControl.IsEffectivelyVisible
+                || DataContext != vm || index < 0 || index >= vm.DiskSpaceDisplayRows.Count
+                || vm.DiskSpaceDisplayRows[index] != ((object?)item ?? group)) return;
+            _applyingProgrammaticScroll = true;
+            Dispatcher.UIThread.Post(() => _applyingProgrammaticScroll = false, DispatcherPriority.Loaded);
+            UpdateLayout();
+            // Insertions above the anchor change its absolute position. Preserve only its
+            // viewport position then, and fall back to the heading for a removed card.
+            if (index == anchor.Index && anchor.Count == vm.DiskSpaceDisplayRows.Count &&
+                (item is not null || anchor.Item is null))
+            {
+                if (anchor.Padding is { } margin)
+                {
+                    _paddedLists.Add(DiskSpaceGroupsItemsControl);
+                    DiskSpaceGroupsItemsControl.Margin = margin;
+                    UpdateLayout();
+                }
+                RestoreListAnchor(DiskSpaceGroupsItemsControl, DiskSpaceContentScrollViewer,
+                    index, anchor.Inset, anchor.Offset, anchor.Bottom);
+                if (vm.DiskSpaceGroups.FirstOrDefault(g => g.NameKey == anchor.Navigation) is { } selected)
+                    vm.SyncGroupNavigationToScroll(selected);
+            }
+            else
+                ScrollVirtualizedGroupToTop(DiskSpaceGroupsItemsControl, DiskSpaceContentScrollViewer,
+                    index, item is null && anchor.Item is not null ? 0 : anchor.Inset, false);
+        }, DispatcherPriority.Loaded);
     }
 
     private void SaveUncheckedOptimizationItemsIfChanged()
@@ -511,21 +622,25 @@ public partial class MainWindow : Window
     }
 
     // ReSharper disable once AsyncVoidMethod
-    private async void ToggleButton_OnIsCheckedChanged(object? sender, RoutedEventArgs e)
+    private async void OptimizationSwitch_OnIsCheckedChanged(object? sender, RoutedEventArgs e)
     {
-        if (sender is not ToggleButton { DataContext: OptimizationItem optimizationItem } toggleButton)
+        if (sender is not ToggleSwitch { IsLoaded: true, DataContext: OptimizationItem optimizationItem, IsChecked: bool isOptimized } toggleButton)
             return;
         if (DataContext is not MainViewModel model)
             return;
 
-        var isOptimized = toggleButton.IsChecked ?? false;
+        void RestoreSwitch()
+        {
+            if (ReferenceEquals(toggleButton.DataContext, optimizationItem))
+                toggleButton.SetCurrentValue(ToggleButton.IsCheckedProperty, optimizationItem.IsOptimized);
+        }
 
         if (optimizationItem.IsOptimized == isOptimized)
             return;
 
         if (model.IsBusy)
         {
-            Dispatcher.UIThread.Post(() => toggleButton.IsChecked = optimizationItem.IsOptimized);
+            Dispatcher.UIThread.Post(RestoreSwitch);
             return;
         }
 
@@ -552,9 +667,9 @@ public partial class MainWindow : Window
             if (oldIsOptimized != optimizationItem.IsOptimized)
                 model.OnOptimizationItemStatusChanged(optimizationItem.Category);
 
-            if (toggleButton.IsChecked != optimizationItem.IsOptimized)
+            if (ReferenceEquals(toggleButton.DataContext, optimizationItem) && toggleButton.IsChecked != optimizationItem.IsOptimized)
                 // Changing the toggle immediately can leave a stale visual state, so delay it.
-                Dispatcher.UIThread.Post(() => toggleButton.IsChecked = optimizationItem.IsOptimized);
+                Dispatcher.UIThread.Post(RestoreSwitch);
 
             model.IsBusy = false;
             model.StatusMessage = string.Format(
