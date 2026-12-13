@@ -1,4 +1,6 @@
 using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Input;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Styling;
@@ -36,6 +38,65 @@ internal static class UiLayoutProbe
                 (previous is not { } last || (last.Right <= rect.Left + 0.1 && Math.Abs(last.Center.Y - rect.Center.Y) <= 1)),
                 $"{control.Name ?? control.GetType().Name} row misaligned/overlapping: {previous} vs {rect}");
             previous = rect;
+        }
+    }
+
+    private static void CheckIcon(Button button, string key, double size)
+    {
+        var icon = button.GetVisualDescendants().OfType<PathIcon>().Single();
+        var glyph = Bounds(icon, button);
+        var box = new Rect(button.Bounds.Size);
+        var content = Bounds((Control)button.Content!, button);
+        var name = Localizer.Get(key);
+        DiskSpaceCleanupProbe.Require(icon.IsEffectivelyVisible && icon.Data != null &&
+            Math.Abs(glyph.Width - size) <= 0.7 && Math.Abs(glyph.Height - size) <= 0.7 &&
+            Math.Abs(content.Center.X - box.Center.X) <= 0.7 && Math.Abs(glyph.Center.Y - box.Center.Y) <= 0.7 &&
+            box.Contains(content) && Equals(ToolTip.GetTip(button), name) && AutomationProperties.GetName(button) == name,
+            $"{key}: icon {glyph}, content {content}, button {box}, expected {name}");
+    }
+
+    private static void CheckCards(MainWindow window, string scenario)
+    {
+        var cards = window.GetVisualDescendants().OfType<Control>().Where(c => c.IsEffectivelyVisible &&
+            (c.Classes.Contains("setting-card") || c.Classes.Contains("tool-tile"))).ToArray();
+        DiskSpaceCleanupProbe.Require(cards.Length > 0, $"{scenario}: no cards");
+        foreach (var card in cards)
+        {
+            var ask = card.GetVisualDescendants().OfType<Button>().Single(b => b.Classes.Contains("ask-ai"));
+            CheckIcon(ask, "AiAsk", 14);
+            var rect = Bounds(ask, card);
+            var row = (Grid)ask.Parent!;
+            DiskSpaceCleanupProbe.Require(ask.IsEffectivelyVisible && ask.Content is PathIcon &&
+                Math.Abs(rect.Width - 28) < 0.7 && Math.Abs(rect.Height - 28) < 0.7 &&
+                new Rect(card.Bounds.Size).Contains(rect) && !ask.GetVisualAncestors().OfType<Button>().Any() &&
+                Bounds(ask, window).Left >= 0 && Bounds(ask, window).Right <= window.ClientSize.Width + 1,
+                $"{scenario}: invalid Ask AI {rect} in {card.Bounds}");
+            if (card.Classes.Contains("tool-tile"))
+            {
+                var run = row.Children.OfType<Button>().Single(b => b.Classes.Contains("tool-card"));
+                var body = (Grid)run.Content!;
+                DiskSpaceCleanupProbe.Require(row.Children.Last() == ask && ask.Command == null &&
+                    rect.Top is >= 5 and <= 7 && card.Bounds.Width - rect.Right is >= 6 and <= 8 &&
+                    body.Children.Where(c => c.IsEffectivelyVisible).All(c => !Bounds(c, card).Intersects(rect)),
+                    $"{scenario}: tool content overlaps Ask AI {rect}");
+                var point = Bounds(ask, window).Center;
+                var viewport = ask.GetVisualAncestors().OfType<ScrollViewer>().First();
+                if (Bounds(viewport, window).Contains(point))
+                    DiskSpaceCleanupProbe.Require(window.InputHitTest(point) is Visual hit &&
+                        (hit == ask || hit.GetVisualAncestors().Contains(ask)), $"{scenario}: tool hit missed Ask AI {point} hit={window.InputHitTest(point)} card={card.DataContext} viewer={Bounds(viewport, window)}");
+            }
+            else
+            {
+                var peers = row.Children.Where(c => c != ask && c.IsEffectivelyVisible && Grid.GetRow(c) == 0).ToArray();
+                CheckRow(window, [peers.Single(c => Grid.GetColumn(c) == 1), ask]);
+                DiskSpaceCleanupProbe.Require(peers.All(c => Bounds(c, card).Right + 8 <= rect.Left),
+                    $"{scenario}: insufficient Ask AI spacing {rect}");
+            }
+            var viewer = ask.GetVisualAncestors().OfType<ScrollViewer>().First();
+            var bar = viewer.GetVisualDescendants().OfType<ScrollBar>()
+                .FirstOrDefault(b => b.IsEffectivelyVisible && b.Orientation == Avalonia.Layout.Orientation.Vertical);
+            if (bar != null) DiskSpaceCleanupProbe.Require(Bounds(ask, viewer).Right <= Bounds(bar, viewer).Left + 0.5,
+                $"{scenario}: Ask AI overlaps scrollbar");
         }
     }
 
@@ -177,41 +238,44 @@ internal static class UiLayoutProbe
                     var aiSettings = window.FindControl<Button>("AiSettingsButton")!;
                     var toolbar = (StackPanel)assistant.Parent!;
                     CheckRow(window, new Control[] { navTabs }.Concat(toolbar.Children));
-                    CheckLabel(assistant);
-                    CheckLabel(aiSettings);
+                    CheckIcon(assistant, "AiAssistant", 16);
+                    CheckIcon(aiSettings, "AiSettings", 16);
+                    CheckRow(window, ((StackPanel)assistant.Content!).Children);
                     DiskSpaceCleanupProbe.Require(assistant.Bounds.Height == aiSettings.Bounds.Height &&
                         assistant.Bounds.Height == searchBox.Bounds.Height && assistant.CornerRadius == aiSettings.CornerRadius,
                         "Inconsistent AI toolbar dimensions");
                     DiskSpaceCleanupProbe.Require(aiSettings.IsEffectivelyVisible && Math.Abs(window.ClientSize.Width - width) <= 1,
                         $"Missing AI settings or unexpected width {window.ClientSize.Width} vs {width}");
-                    var askButtons = window.GetVisualDescendants().OfType<Button>()
-                        .Where(b => b.IsEffectivelyVisible && b.Classes.Contains("ask-ai")).ToArray();
                     DiskSpaceCleanupProbe.Require(assistant.IsEffectivelyVisible && assistant.Bounds.Width >= 30,
                         $"Theme={theme} Tab={tab}: missing AI assistant entry");
                     DiskSpaceCleanupProbe.Require(navScroll == null || navScroll.Extent.Width <= navScroll.Viewport.Width + 1,
                         $"{language} {theme} tab {tab}: header overflow {navScroll?.Extent.Width}/{navScroll?.Viewport.Width}");
-                    var realizedItems = window.GetVisualDescendants().OfType<Border>().Count(b =>
-                        b.IsEffectivelyVisible && b.Classes.Contains("setting-card"));
-                    DiskSpaceCleanupProbe.Require(askButtons.Length > 0 && askButtons.Length >= realizedItems,
-                        $"{language} {theme} tab {tab}: {realizedItems} cards but only {askButtons.Length} Ask AI buttons");
-                    foreach (var ask in askButtons)
+                    var scenario = $"{width} {language} {theme} tab {tab}";
+                    if (tab == 3)
                     {
-                        CheckLabel(ask);
-                        var row = (Grid)ask.Parent!;
-                        var peer = row.Children.FirstOrDefault(c => c.IsEffectivelyVisible &&
-                            Grid.GetColumn(c) == Grid.GetColumn(ask) - 1 && Grid.GetRow(c) == Grid.GetRow(ask));
-                        if (peer != null) CheckRow(window, [peer, ask]);
-                        var viewer = ask.GetVisualAncestors().OfType<ScrollViewer>().First();
-                        var bar = viewer.GetVisualDescendants().OfType<ScrollBar>()
-                            .FirstOrDefault(b => b.IsEffectivelyVisible && b.Orientation == Avalonia.Layout.Orientation.Vertical);
-                        if (bar != null) DiskSpaceCleanupProbe.Require(Bounds(ask, viewer).Right <= Bounds(bar, viewer).Left + 0.5,
-                            $"{language} tab {tab}: Ask AI overlaps scrollbar");
-                        var origin = ask.TranslatePoint(default, window);
-                        DiskSpaceCleanupProbe.Require(origin.HasValue && origin.Value.X >= 0
-                            && origin.Value.X + ask.Bounds.Width <= window.ClientSize.Width + 1
-                            && ask.Bounds.Width >= 26 && ask.Bounds.Height >= 20
-                            && !ask.GetVisualAncestors().OfType<Button>().Any(),
-                            $"Theme={theme} Tab={tab}: clipped or nested Ask AI button {origin} {ask.Bounds}");
+                        // Realize each disk template, including cards beyond the first viewport.
+                        var list = window.FindControl<ItemsControl>("DiskSpaceGroupsItemsControl")!;
+                        foreach (var item in new DiskSpaceItem[] {
+                            list.Items.OfType<DiskSpaceCleanupItem>().First(),
+                            list.Items.OfType<HibernationDiskSpaceItem>().First(),
+                            list.Items.OfType<DiskSpaceRelocationItem>().First() })
+                        {
+                            list.ScrollIntoView(list.Items.IndexOf(item));
+                            await Layout();
+                            DiskSpaceCleanupProbe.Require(list.ContainerFromItem(item) != null, $"{scenario}: missing {item.NameKey}");
+                            CheckCards(window, scenario);
+                        }
+                    }
+                    else
+                    {
+                        if (tab == 5)
+                        {
+                            // Hit testing uses the last frame submitted to the compositor.
+                            var rendered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                            window.RequestAnimationFrame(_ => window.RequestAnimationFrame(_ => rendered.SetResult()));
+                            await rendered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+                        }
+                        CheckCards(window, scenario);
                     }
 
                     var headerBounds = headerBar.Bounds;
