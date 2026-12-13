@@ -56,7 +56,7 @@ public static class DebugMcpContract
                 + "Returns busy/unavailable if disabled; otherwise waits for completion. Does not apply optimizations.",
             new()),
         Tool("tool_items",
-            "List the Tools tab's groups and items (every loaded tool, including ones hidden by the search filter) with execution kind, availability and target. Optional tools whose files are missing are not loaded.",
+            "List the Tools tab's groups and items (every loaded tool, including ones hidden by the search filter) with execution kind, availability, whether the icon has loaded, and target. Optional tools whose files are missing are not loaded.",
             new()),
         Tool("store_package_probe",
             "Read-only: for one Store package name, whether the startup snapshot and a live check count it as installed "

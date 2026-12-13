@@ -21,17 +21,14 @@ internal static partial class ToolIconExtractor
     private static partial Regex IconResourceRegex();
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-    private struct SHFILEINFO
+    private unsafe struct SHFILEINFO
     {
         public nint hIcon;
         public int iIcon;
         public uint dwAttributes;
 
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)]
-        public string szDisplayName;
-
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 80)]
-        public string szTypeName;
+        public fixed char szDisplayName[260];
+        public fixed char szTypeName[80];
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -74,24 +71,30 @@ internal static partial class ToolIconExtractor
     }
 
     private const uint SHGFI_ICON = 0x100;
-    private const uint SHGFI_SMALLICON = 1;
     private const uint SHGFI_USEFILEATTRIBUTES = 0x10;
+    private const uint FILE_ATTRIBUTE_NORMAL = 0x80;
+
+    [LibraryImport("ole32.dll")]
+    private static partial int CoInitializeEx(nint reserved, uint coInit);
+
+    [LibraryImport("ole32.dll")]
+    private static partial void CoUninitialize();
 
     [DllImport("shell32.dll", EntryPoint = "SHGetFileInfoW", CharSet = CharSet.Unicode, ExactSpelling = true)]
     private static extern nint SHGetFileInfo(
         string pszPath,
         uint dwFileAttributes,
-        ref SHFILEINFO psfi,
+        out SHFILEINFO psfi,
         uint cbFileInfo,
         uint uFlags
     );
 
-    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    [DllImport("shell32.dll", EntryPoint = "ExtractIconExW", CharSet = CharSet.Unicode, ExactSpelling = true)]
     private static extern uint ExtractIconEx(
         string szFileName,
         int nIconIndex,
-        nint[] phiconLarge,
-        nint[] phiconSmall,
+        out nint phiconLarge,
+        out nint phiconSmall,
         uint nIcons
     );
 
@@ -103,7 +106,7 @@ internal static partial class ToolIconExtractor
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool GetIconInfo(nint hIcon, out ICONINFO piconinfo);
 
-    [DllImport("gdi32.dll", SetLastError = true)]
+    [DllImport("gdi32.dll", EntryPoint = "GetObjectW", ExactSpelling = true, SetLastError = true)]
     private static extern int GetObject(nint hObject, int nCount, out BITMAP lpObject);
 
     [DllImport("gdi32.dll", SetLastError = true)]
@@ -112,7 +115,7 @@ internal static partial class ToolIconExtractor
         nint hbm,
         uint start,
         uint cLines,
-        byte[] lpvBits,
+        [Out] byte[] lpvBits,
         ref BITMAPINFOHEADER lpbmi,
         uint usage);
 
@@ -131,28 +134,39 @@ internal static partial class ToolIconExtractor
         if (string.IsNullOrWhiteSpace(iconPath))
             return null;
 
-        var expandedIconPath = Environment.ExpandEnvironmentVariables(iconPath);
-        var resolvedIconPath = ResolveIconPath(expandedIconPath);
-        if (string.IsNullOrWhiteSpace(resolvedIconPath))
-        {
-            Log.ZLogWarning($"Failed to resolve tool icon path: {iconPath}");
-            return null;
-        }
-
         try
         {
-            var png = TryParseIconResource(resolvedIconPath, out var filePath, out var index)
-                ? EncodeIconResource(filePath, index) ?? EncodeShellIcon(filePath)
-                : EncodeShellIcon(resolvedIconPath) ?? EncodeAssociatedIcon(resolvedIconPath);
+            var expanded = Environment.ExpandEnvironmentVariables(iconPath);
+            var explicitResource = TryParseIconResource(expanded, out var filePath, out var index);
+            var resolved = ResolveIconFilePath(filePath);
+            if (resolved is null)
+            {
+                Log.ZLogWarning($"Failed to resolve tool icon path: {iconPath}");
+                return null;
+            }
+
+            // The shell can return the generic application icon even when the EXE has its own.
+            var extension = Path.GetExtension(resolved);
+            byte[]? png = null;
+            if (
+                explicitResource
+                || extension.Equals(".exe", StringComparison.OrdinalIgnoreCase)
+                || extension.Equals(".cpl", StringComparison.OrdinalIgnoreCase)
+            )
+                png = EncodeIconResource(resolved, index);
+
+            png ??= EncodeShellIcon(resolved, extension);
+            if (png is null && extension.Equals(".cmd", StringComparison.OrdinalIgnoreCase))
+                png = EncodeIconResource(Path.Join(Environment.SystemDirectory, "cmd.exe"), 0);
 
             if (png is null)
-                Log.ZLogWarning($"Failed to extract tool icon: {iconPath} -> {resolvedIconPath}");
+                Log.ZLogWarning($"Failed to extract tool icon: {iconPath} -> {resolved}");
 
             return png;
         }
         catch (Exception ex)
         {
-            Log.ZLogWarning(ex, $"Failed to extract tool icon: {iconPath} -> {resolvedIconPath}");
+            Log.ZLogWarning(ex, $"Failed to extract tool icon: {iconPath}");
             return null;
         }
     }
@@ -161,17 +175,6 @@ internal static partial class ToolIconExtractor
     {
         var bytes = TryEncodeToolIconPng(iconPath);
         return bytes is null ? null : new AvBitmap(new MemoryStream(bytes));
-    }
-
-    private static string? ResolveIconPath(string iconPath)
-    {
-        if (TryParseIconResource(iconPath, out var resourceFilePath, out var index))
-        {
-            var resolvedResourceFilePath = ResolveIconFilePath(resourceFilePath);
-            return resolvedResourceFilePath is null ? null : $"{resolvedResourceFilePath},{index}";
-        }
-
-        return ResolveIconFilePath(iconPath);
     }
 
     private static string? ResolveIconFilePath(string filePath)
@@ -236,56 +239,27 @@ internal static partial class ToolIconExtractor
         return false;
     }
 
-    private static byte[]? EncodeShellIcon(string fullPath)
+    private static byte[]? EncodeShellIcon(string fullPath, string extension)
     {
-        if (!File.Exists(fullPath))
-            return null;
-
-        var shfi = new SHFILEINFO
-        {
-            szDisplayName = new string('\0', 260),
-            szTypeName = new string('\0', 80),
-        };
-
-        _ = SHGetFileInfo(
-            fullPath,
-            0,
-            ref shfi,
-            (uint)Marshal.SizeOf<SHFILEINFO>(),
-            SHGFI_ICON | SHGFI_SMALLICON
-        );
-        if (shfi.hIcon == 0)
-            return null;
-
+        // SHGetFileInfo requires COM on the calling thread, including thread pool workers.
+        var initHr = CoInitializeEx(0, 0); // COINIT_MULTITHREADED
         try
         {
-            return EncodeHIconToPng(shfi.hIcon);
+            var png = EncodeShellIcon(fullPath, 0, SHGFI_ICON);
+            if (png is null && extension.Length > 0)
+                png = EncodeShellIcon(extension, FILE_ATTRIBUTE_NORMAL, SHGFI_ICON | SHGFI_USEFILEATTRIBUTES);
+            return png;
         }
         finally
         {
-            DestroyIcon(shfi.hIcon);
+            if (initHr is 0 or 1)
+                CoUninitialize();
         }
     }
 
-    private static byte[]? EncodeAssociatedIcon(string fullPath)
+    private static byte[]? EncodeShellIcon(string path, uint attributes, uint flags)
     {
-        var ext = Path.GetExtension(fullPath);
-        if (string.IsNullOrEmpty(ext))
-            return null;
-
-        var shfi = new SHFILEINFO
-        {
-            szDisplayName = new string('\0', 260),
-            szTypeName = new string('\0', 80),
-        };
-
-        _ = SHGetFileInfo(
-            ext,
-            0x80,
-            ref shfi,
-            (uint)Marshal.SizeOf<SHFILEINFO>(),
-            SHGFI_ICON | SHGFI_SMALLICON | SHGFI_USEFILEATTRIBUTES
-        );
+        _ = SHGetFileInfo(path, attributes, out var shfi, (uint)Marshal.SizeOf<SHFILEINFO>(), flags);
         if (shfi.hIcon == 0)
             return null;
 
@@ -301,20 +275,10 @@ internal static partial class ToolIconExtractor
 
     private static byte[]? EncodeIconResource(string filePath, int index)
     {
-        if (!File.Exists(filePath))
-            return null;
-
-        var smallIcons = new nint[1];
-        var largeIcons = new nint[1];
-
-        _ = ExtractIconEx(filePath, index, largeIcons, smallIcons, 1);
-
-        var iconHandle = smallIcons[0] != 0 ? smallIcons[0] : largeIcons[0];
+        _ = ExtractIconEx(filePath, index, out var large, out var small, 1);
+        var iconHandle = large != 0 ? large : small;
         if (iconHandle == 0)
-        {
-            Log.ZLogWarning($"Icon resource not found: {filePath},{index}");
             return null;
-        }
 
         try
         {
@@ -322,8 +286,10 @@ internal static partial class ToolIconExtractor
         }
         finally
         {
-            foreach (var handle in smallIcons.Concat(largeIcons).Where(handle => handle != 0))
-                DestroyIcon(handle);
+            if (large != 0)
+                DestroyIcon(large);
+            if (small != 0 && small != large)
+                DestroyIcon(small);
         }
     }
 

@@ -531,7 +531,7 @@ internal static class DebugMcpServer
             {
                 sb.AppendLine($"[{group.NameKey}]");
                 foreach (var item in group.Items)
-                    sb.AppendLine($"  {item.NameKey} kind={item.ExecutionKind} available={item.IsAvailable} target={item.Target}");
+                    sb.AppendLine($"  {item.NameKey} kind={item.ExecutionKind} available={item.IsAvailable} hasIcon={item.HasToolIcon} target={item.Target}");
             }
             return sb.ToString();
         });
