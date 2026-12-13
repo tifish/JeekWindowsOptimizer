@@ -456,11 +456,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         }
         else if (IsStartupTabSelected)
         {
-            foreach (var group in StartupGroups)
-            {
-                group.IsExpanded = true;
-                _startupGroupExpanded[group.NameKey] = true;
-            }
+            SetStartupGroupsExpanded(true);
         }
         else if (IsToolsTabSelected)
         {
@@ -489,11 +485,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         }
         else if (IsStartupTabSelected)
         {
-            foreach (var group in StartupGroups)
-            {
-                group.IsExpanded = false;
-                _startupGroupExpanded[group.NameKey] = false;
-            }
+            SetStartupGroupsExpanded(false);
         }
         else if (IsToolsTabSelected)
         {

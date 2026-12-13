@@ -26,6 +26,13 @@ public partial class StartupGroup : ObservableObject
     [ObservableProperty]
     public partial bool IsExpanded { get; set; }
 
+    [ObservableProperty]
+    public partial bool IsFirstGroup { get; set; }
+
+    internal event Action<StartupGroup>? ExpandedChanged;
+
+    partial void OnIsExpandedChanged(bool value) => ExpandedChanged?.Invoke(this);
+
     public int ItemCount => Items.Count;
 
     public int PendingCount => Items.Count(item => item.IsPending);

@@ -207,6 +207,13 @@ internal static class DebugMcpServer
                 args["scenario"]?.GetValue<string>() ?? "all");
             return ToolText(text, isError: !text.TrimEnd().EndsWith("All checks passed.", StringComparison.Ordinal));
         });
+        host.AddTool("startup_virtualization_probe", async _ =>
+        {
+            var task = await OnUiAsync(() => StartupVirtualizationProbe.RunAsync(
+                RequireMainWindow(), RequireMainVm()));
+            var text = await task;
+            return ToolText(text, isError: !text.TrimEnd().EndsWith("All checks passed.", StringComparison.Ordinal));
+        });
         host.AddTool("disk_space_scan", DiskSpaceScanAsync);
         host.AddTool("disk_space_clean", DiskSpaceCleanAsync);
         host.AddTool("disk_space_enqueue", DiskSpaceEnqueueAsync);

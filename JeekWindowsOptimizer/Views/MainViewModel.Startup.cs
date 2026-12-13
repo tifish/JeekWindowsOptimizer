@@ -27,6 +27,7 @@ public partial class MainViewModel
 
     public List<StartupGroup> AllStartupGroups { get; } = [];
     public FastObservableCollection<StartupGroup> StartupGroups { get; } = [];
+    public FastObservableCollection<object> StartupDisplayRows { get; } = [];
     public FastObservableCollection<GroupNavItem> StartupGroupNavItems { get; } = [];
 
     private readonly Dictionary<string, bool> _startupGroupExpanded = new(StringComparer.Ordinal);
@@ -35,6 +36,7 @@ public partial class MainViewModel
     private Task? _startupScanTask;
     private bool _startupHandlersAttached;
     private bool _isLoadingStartupSettings;
+    private bool _suppressStartupDisplayRebuild;
 
     [ObservableProperty]
     public partial GroupNavItem? SelectedStartupGroupNavItem { get; set; }
@@ -136,6 +138,8 @@ public partial class MainViewModel
             return;
         AppSettingsStore.SetShowWindowsStartupEntries(value);
         RefreshDisplayedStartupGroups();
+        if (_startupScannedOnce)
+            UpdateStartupSummary();
     }
 
     partial void OnHideMicrosoftStartupEntriesChanged(bool value)
@@ -144,6 +148,8 @@ public partial class MainViewModel
             return;
         AppSettingsStore.SetHideMicrosoftStartupEntries(value);
         RefreshDisplayedStartupGroups();
+        if (_startupScannedOnce)
+            UpdateStartupSummary();
     }
 
     partial void OnShowOnlyPendingStartupItemsChanged(bool value)
@@ -152,6 +158,8 @@ public partial class MainViewModel
             return;
         AppSettingsStore.SetShowOnlyPendingStartupItems(value);
         RefreshDisplayedStartupGroups();
+        if (_startupScannedOnce)
+            UpdateStartupSummary();
     }
 
     partial void OnAutoEnforceStartupDecisionsChanged(bool value)
@@ -378,31 +386,49 @@ public partial class MainViewModel
     {
         CaptureStartupExpandedState();
 
+        foreach (var previous in StartupGroups)
+            previous.ExpandedChanged -= OnStartupGroupExpandedChanged;
+
         var terms = IsSearchActive ? GetSearchTerms() : null;
         var displayed = new List<StartupGroup>();
-        foreach (var group in AllStartupGroups)
+        _suppressStartupDisplayRebuild = true;
+        try
         {
-            var visible = group.Items.Where(item => IsStartupItemVisible(item, terms)).ToList();
-            if (visible.Count == 0)
-                continue;
+            foreach (var group in AllStartupGroups)
+            {
+                var visible = group.Items.Where(item => IsStartupItemVisible(item, terms)).ToList();
+                if (visible.Count == 0)
+                    continue;
 
-            var expanded = !_startupGroupExpanded.TryGetValue(group.NameKey, out var saved) || saved;
-            if (!visible.SequenceEqual(group.Items))
-            {
-                var filtered = new StartupGroup(group.Kind, visible)
+                var expanded = !_startupGroupExpanded.TryGetValue(group.NameKey, out var saved) || saved;
+                if (visible.Count != group.Items.Count)
                 {
-                    IsExpanded = expanded,
-                };
-                displayed.Add(filtered);
+                    var filtered = new StartupGroup(group.Kind, visible)
+                    {
+                        IsExpanded = expanded,
+                    };
+                    displayed.Add(filtered);
+                }
+                else
+                {
+                    group.IsExpanded = expanded;
+                    displayed.Add(group);
+                }
             }
-            else
+
+            for (var i = 0; i < displayed.Count; i++)
             {
-                group.IsExpanded = expanded;
-                displayed.Add(group);
+                displayed[i].IsFirstGroup = i == 0;
+                displayed[i].ExpandedChanged += OnStartupGroupExpandedChanged;
             }
+        }
+        finally
+        {
+            _suppressStartupDisplayRebuild = false;
         }
 
         StartupGroups.Replace(displayed);
+        RebuildStartupDisplayRows();
 
         _suppressGroupNavSelection = true;
         StartupGroupNavItems.Replace(displayed.Select(GroupNavItem.FromStartupGroup));
@@ -412,6 +438,53 @@ public partial class MainViewModel
         _suppressGroupNavSelection = false;
 
         OnPropertyChanged(nameof(IsNoSearchResultsVisible));
+    }
+
+    private void OnStartupGroupExpandedChanged(StartupGroup group)
+    {
+        _startupGroupExpanded[group.NameKey] = group.IsExpanded;
+        if (_suppressStartupDisplayRebuild)
+            return;
+        RebuildStartupDisplayRows();
+    }
+
+    private void SetStartupGroupsExpanded(bool expanded)
+    {
+        _suppressStartupDisplayRebuild = true;
+        try
+        {
+            foreach (var group in StartupGroups)
+            {
+                group.IsExpanded = expanded;
+                _startupGroupExpanded[group.NameKey] = expanded;
+            }
+        }
+        finally
+        {
+            _suppressStartupDisplayRebuild = false;
+        }
+
+        RebuildStartupDisplayRows();
+    }
+
+    private void RebuildStartupDisplayRows()
+    {
+        var capacity = StartupGroups.Count;
+        foreach (var group in StartupGroups)
+        {
+            if (group.IsExpanded)
+                capacity += group.Items.Count;
+        }
+
+        var rows = new List<object>(capacity);
+        foreach (var group in StartupGroups)
+        {
+            rows.Add(group);
+            if (group.IsExpanded)
+                rows.AddRange(group.Items);
+        }
+
+        StartupDisplayRows.Replace(rows);
     }
 
     private void UpdateStartupSummary()

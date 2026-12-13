@@ -223,8 +223,8 @@ public partial class MainWindow : Window
         };
         if (items is null || scroll is null || !items.IsEffectivelyVisible) return;
         UpdateLayout();
-        var container = items.ContainerFromItem(group);
-        if (container is null)
+        var index = items.Items.IndexOf(group);
+        if (index < 0)
         {
             if (retry) Dispatcher.UIThread.Post(() => ScrollContentToGroup(group, version, false), DispatcherPriority.Loaded);
             return;
@@ -235,34 +235,84 @@ public partial class MainWindow : Window
         _applyingProgrammaticScroll = true;
         try
         {
+            // A short final group needs trailing space to put its heading at the viewport top, but
+            // only as much as this target really needs: space left over from an earlier navigation
+            // is dead scroll area, and it goes stale on resize or when a group is collapsed.
+            var margin = items.Margin;
+            if (margin.Bottom != 0)
+            {
+                items.Margin = margin = new Thickness(margin.Left, margin.Top, margin.Right, 0);
+                UpdateLayout();
+            }
 
-        // A short final group needs trailing space to put its heading at the viewport top, but
-        // only as much as this target really needs: space left over from an earlier navigation
-        // is dead scroll area, and it goes stale on resize or when a group is collapsed.
-        var margin = items.Margin;
-        if (margin.Bottom != 0)
-        {
-            items.Margin = margin = new Thickness(margin.Left, margin.Top, margin.Right, 0);
-            UpdateLayout();
-        }
-        if (container.TranslatePoint(default, items) is not { } position)
-            return;
+            if (items.ItemsPanelRoot is VirtualizingStackPanel)
+            {
+                ScrollVirtualizedGroupToTop(items, scroll, index);
+                return;
+            }
 
-        var offset = position.Y + margin.Top;
-        var missing = offset + scroll.Viewport.Height - scroll.Extent.Height;
-        if (missing > 0)
-        {
-            items.Margin = new Thickness(margin.Left, margin.Top, margin.Right, missing);
-            UpdateLayout();
-        }
-        scroll.Offset = new Vector(scroll.Offset.X, Math.Clamp(offset,
-            0, Math.Max(0, scroll.Extent.Height - scroll.Viewport.Height)));
+            var container = items.ContainerFromItem(group);
+            if (container is null)
+            {
+                if (retry) Dispatcher.UIThread.Post(() => ScrollContentToGroup(group, version, false), DispatcherPriority.Loaded);
+                return;
+            }
+            if (container.TranslatePoint(default, items) is not { } position)
+                return;
+
+            var offset = position.Y + margin.Top;
+            var missing = offset + scroll.Viewport.Height - scroll.Extent.Height;
+            if (missing > 0)
+            {
+                items.Margin = new Thickness(margin.Left, margin.Top, margin.Right, missing);
+                UpdateLayout();
+            }
+            scroll.Offset = new Vector(scroll.Offset.X, Math.Clamp(offset,
+                0, Math.Max(0, scroll.Extent.Height - scroll.Viewport.Height)));
         }
         finally
         {
             // Avalonia can raise ScrollChanged on a later layout pass, so release the guard
             // after that pass rather than at the end of this method.
             Dispatcher.UIThread.Post(() => _applyingProgrammaticScroll = false, DispatcherPriority.Loaded);
+        }
+    }
+
+    private void ScrollVirtualizedGroupToTop(ItemsControl items, ScrollViewer scroll, int index)
+    {
+        // A virtualized panel only materializes containers near the viewport and initially uses
+        // estimated heights for off-screen rows, so converge over a few layout passes until the
+        // target heading sits at the viewport top.
+        for (var attempt = 0; attempt < 4; attempt++)
+        {
+            var container = items.ContainerFromIndex(index);
+            if (container is null)
+            {
+                items.ScrollIntoView(index);
+                UpdateLayout();
+                container = items.ContainerFromIndex(index);
+                if (container is null)
+                    return;
+            }
+
+            if (container.TranslatePoint(default, items) is not { } position)
+                return;
+
+            var margin = items.Margin;
+            var targetOffset = position.Y + margin.Top;
+            var missing = targetOffset + scroll.Viewport.Height - scroll.Extent.Height;
+            if (missing > 0.5)
+            {
+                items.Margin = new Thickness(margin.Left, margin.Top, margin.Right, margin.Bottom + missing);
+                UpdateLayout();
+            }
+
+            var clamped = Math.Clamp(targetOffset, 0, Math.Max(0, scroll.Extent.Height - scroll.Viewport.Height));
+            if (Math.Abs(scroll.Offset.Y - clamped) < 0.5)
+                return;
+
+            scroll.Offset = new Vector(scroll.Offset.X, clamped);
+            UpdateLayout();
         }
     }
 
@@ -281,7 +331,7 @@ public partial class MainWindow : Window
         var items = GroupsItemsControlFor(scroll);
         if (items is null || !items.IsEffectivelyVisible) return;
 
-        if (FindGroupAtViewportTop(items, scroll) is { } group)
+        if (FindGroupAtViewportTop(items, scroll, vm) is { } group)
             vm.SyncGroupNavigationToScroll(group);
     }
 
@@ -293,8 +343,11 @@ public partial class MainWindow : Window
         : null;
 
     /// <summary>The last group whose heading has reached the top of the viewport.</summary>
-    private static object? FindGroupAtViewportTop(ItemsControl items, ScrollViewer scroll)
+    private static object? FindGroupAtViewportTop(ItemsControl items, ScrollViewer scroll, MainViewModel vm)
     {
+        if (items.ItemsPanelRoot is VirtualizingStackPanel virtualizing)
+            return FindVirtualizedStartupGroupAtViewportTop(items, virtualizing, scroll, vm);
+
         var groups = items.Items;
         if (groups.Count == 0) return null;
 
@@ -319,6 +372,44 @@ public partial class MainWindow : Window
         }
 
         return current;
+    }
+
+    private static Startup.StartupGroup? FindVirtualizedStartupGroupAtViewportTop(
+        ItemsControl items,
+        VirtualizingStackPanel panel,
+        ScrollViewer scroll,
+        MainViewModel vm
+    )
+    {
+        if (vm.StartupGroups.Count == 0 || items.Items.Count == 0)
+            return null;
+
+        if (scroll.Offset.Y >= scroll.Extent.Height - scroll.Viewport.Height - 1)
+            return vm.StartupGroups[^1];
+
+        var first = panel.FirstRealizedIndex;
+        var last = panel.LastRealizedIndex;
+        if (first < 0 || last < first)
+            return vm.StartupGroups[0];
+
+        var top = scroll.Offset.Y + 1;
+        var topIndex = first;
+        for (var i = first; i <= last && i < items.Items.Count; i++)
+        {
+            var container = items.ContainerFromIndex(i);
+            if (container?.TranslatePoint(default, items) is not { } position)
+                continue;
+            if (position.Y + items.Margin.Top > top)
+                break;
+            topIndex = i;
+        }
+
+        return items.Items[topIndex] switch
+        {
+            Startup.StartupGroup group => group,
+            Startup.StartupItem item => vm.StartupGroups.FirstOrDefault(g => g.Kind == item.Kind),
+            _ => vm.StartupGroups[0],
+        };
     }
 
     private void SaveUncheckedOptimizationItemsIfChanged()

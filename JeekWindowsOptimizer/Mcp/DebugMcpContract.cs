@@ -255,6 +255,11 @@ public static class DebugMcpContract
                 + "reset epoch, sync conflict copies, unreadable files, identity keys and the browser "
                 + "add-on switch. Reads no real startup entry and never touches the real decision files.",
             new() { ["scenario"] = Prop("string", "Scenario: merge | shards | epoch | conflict | poison | identity | addon | all (default all).") }),
+        Tool("startup_virtualization_probe",
+            "Toggle showing Windows system components on/off on the live Startup tab, verify UI virtualization "
+                + "(realized containers stay small vs hundreds of rows), measure toggle latency, and check "
+                + "group collapse/expand plus virtualized nav click and scroll sync. Restores all user settings afterwards.",
+            new()),
         Tool("disk_space_move_checked",
             "Run the batch move (each checked relocation item to its own selected drive) without the GUI confirmation. Destructive; debug surface only.",
             new()
