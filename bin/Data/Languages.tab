@@ -1221,9 +1221,21 @@ DiskTreeActionWslGuideTooltip	WSL distributions must use the dedicated WSL migra
 DiskTreeActionReparseNoMoveTooltip	Reparse points and symlinks cannot be relocated directly.	符号链接或重解析点不支持直接迁移。
 DiskTreeActionDeletePermanentTooltip	Permanently delete without sending to the Recycle Bin.	直接永久删除（不进入回收站，无法恢复）。
 DiskTreeActionDeleteJunctionTooltip	Remove the junction link or permanently delete both link and target data.	移除 C 盘链接，或同时永久删除目标盘数据。
-DiskTreeMenuOpenInExplorer	Open containing folder	打开所在目录
+DiskTreeMenuOpenInExplorer	Open in File Explorer	在资源管理器中打开
+DiskTreeMenuOpenTargetLocation	Open relocated target	打开迁移目标位置
+DiskTreeMenuOpenSourceLocation	Open original {0}: location	打开原 {0} 盘位置
 DiskTreeMenuCopyPath	Copy path	复制路径
-DiskTreeMenuRescanFolder	Rescan this folder	局部重测
+DiskTreeMenuCopyTargetPath	Copy target path	复制目标路径
+DiskTreeMenuRescanFolder	Rescan this folder	重新扫描此目录
+DiskTreeMenuExpand	Expand	展开
+DiskTreeMenuCollapse	Collapse	折叠
+DiskTreeMenuJumpToParent	Go to parent folder	跳转到父目录
+DiskTreeMenuJumpToDedicatedMigrator	Go to native migrator	跳转到原生迁移项
+DiskTreeMenuLocateInTree	Locate in directory tree	在目录树中定位
+DiskTreeMenuRelocate	Move to another drive…	迁移到其他盘…
+DiskTreeMenuRestore	Restore to {0}:…	迁回 {0} 盘…
+DiskTreeMenuRetarget	Move to different drive…	改迁到其他盘…
+DiskTreeMenuDeletePermanent	Permanently delete…	永久删除…
 DiskTreeProgressScanningTitle	Analyzing system drive space…	正在分析系统盘目录空间…
 DiskTreeProgressDeletingTitle	Permanently deleting {0}…	正在永久删除：{0}…
 DiskTreeScanDirsStat	{0:N0} folders	{0:N0} 个目录

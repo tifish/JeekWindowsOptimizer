@@ -1234,7 +1234,7 @@ public partial class MainViewModel
         MoveCheckedDiskSpaceItemsCommand.NotifyCanExecuteChanged();
     }
 
-    private void RefreshDisplayedDiskSpaceGroups()
+    internal void RefreshDisplayedDiskSpaceGroups()
     {
         var terms = IsSearchActive ? GetSearchTerms() : null;
         var list = new List<DiskSpaceGroup>(AllDiskSpaceGroups.Count);

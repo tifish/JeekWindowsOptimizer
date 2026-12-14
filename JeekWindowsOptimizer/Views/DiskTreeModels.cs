@@ -414,6 +414,16 @@ public sealed partial class DiskTreeRow : ObservableObject
     public bool ShowDeleteButton => !IsBucketRow && !IsRoot;
     public bool ShowMoreButton => !IsBucketRow;
     public bool CanRescanSubtree => IsDirectoryRow;
+    public bool CanJumpToParent => !IsRoot && (!string.IsNullOrEmpty(ParentRowKey) || Node.Parent is not null);
+    public bool HasDedicatedMigrator =>
+        IsDirectoryRow
+        && !IsRoot
+        && !string.IsNullOrWhiteSpace(DedicatedItemNameKey)
+        && RouteKind is RelocationRouteKind.UserFolderShellRedirect
+            or RelocationRouteKind.DedicatedWsl
+            or RelocationRouteKind.DedicatedDocker
+            or RelocationRouteKind.DedicatedDeveloperCache;
+    public bool HasRelocatedTarget => IsRelocatedJunction && !string.IsNullOrWhiteSpace(ReparseTarget);
 
     public bool CanRelocate => _baseCanRelocate && !IsQueuedOrRunning;
     public bool CanRestore => _baseCanRestore && !IsQueuedOrRunning;

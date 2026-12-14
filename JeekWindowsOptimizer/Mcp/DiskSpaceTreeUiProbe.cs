@@ -110,6 +110,8 @@ internal static class DiskSpaceTreeUiProbe
         AddFile(dockerDir, "ext4.vhdx", 18_500_000_000L);
         var cargoDir = AddDir(me, ".cargo");
         AddFile(cargoDir, "registry-cache.dat", 3_200_000_000L);
+        var gradleDir = AddDir(me, ".gradle");
+        AddFile(gradleDir, "caches.bin", 2_800_000_000L);
 
         var windows = AddDir(root, "Windows", directBytes: 24_000_000_000L, directFiles: 45_000);
         var programFiles = AddDir(root, "Program Files");
@@ -523,6 +525,9 @@ internal static class DiskSpaceTreeUiProbe
             Check(await probeVm.HandleDiskTreeKeyNavigationAsync("Up"), "keyboard Up");
             Check(probeVm.SelectedDiskTreeRow == probeVm.DiskTreeRows[0], "keyboard Up moved selection back");
 
+            // Context menu & shared '...' menu checks (zh/en, all row kinds, safe jump actions, sidebar relocated menu)
+            var contextMenuChecks = await VerifyContextMenusAsync(probeWindow, probeVm, root, LayoutProbeAsync);
+
             // Responsive layout checks at 920px, 1220px & 1400px across zh/en x dark/light,
             // with Games expanded so relocated rows (Restore + Move + Delete + More) are verified for clipping & scrollbar overlap.
             var treePanel = probeWindow.FindControl<Border>("DiskTreePanel")!;
@@ -858,12 +863,15 @@ internal static class DiskSpaceTreeUiProbe
             report.Append(
                 $"PASS disk_space_tree_ui_probe: virtualized={realized}/{totalRows} rows, "
                 + $"expand/collapse + <Files> lazy bucket + QuickJump + Breadcrumbs + Hide<10MB + Search + KeyboardNav verified, "
+                + $"contextMenuChecks={contextMenuChecks} (all row kinds + sidebar relocated + shared '...' parity + zh/en + safe jump actions), "
                 + $"{layoutMatrixCount} responsive tree layouts (920/1220/1400 x zh/en x dark/light with relocated action-button geometry), "
                 + $"{dialogChecks} relocate/delete confirm dialog layouts verified, live sub-view switch verified.");
             return report.ToString();
         }
         finally
         {
+            probeWindow.CloseActiveDiskTreeMenu();
+            probeVm.ClearDiskSpaceItemHighlight();
             probeWindow.DataContext = null;
             probeWindow.Close();
             if (app is not null && savedTheme is not null)
@@ -1061,6 +1069,467 @@ internal static class DiskSpaceTreeUiProbe
             if (langArg is "zh" or "en")
                 Localizer.Language = savedLanguage;
         }
+    }
+
+    private static async Task<int> VerifyContextMenusAsync(
+        MainWindow probeWindow,
+        MainViewModel probeVm,
+        DiskTreeNode root,
+        Func<Task> layoutProbeAsync
+    )
+    {
+        var checks = 0;
+
+        // 1. Explorer argument builder (directory opens directly; files use /select, without launching Explorer).
+        Check(MainViewModel.BuildExplorerArguments(@"C:\", selectItem: false) == @"C:\",
+            "root directory Explorer args");
+        Check(MainViewModel.BuildExplorerArguments(@"C:\Program Files\Adobe Studio", selectItem: false) == "\"C:\\Program Files\\Adobe Studio\"",
+            "subdirectory opens directly in Explorer");
+        Check(MainViewModel.BuildExplorerArguments(@"D:\Games\Cyberpunk2077", selectItem: false) == "\"D:\\Games\\Cyberpunk2077\"",
+            "relocated target opens directly in Explorer");
+        Check(MainViewModel.BuildExplorerArguments(@"C:\Games\shader-pack.pak", selectItem: true) == "/select,\"C:\\Games\\shader-pack.pak\"",
+            "single file uses /select, in Explorer");
+        checks++;
+
+        // Prepare tree so all row kinds (root, normal dir, relocated junction, dedicated user folder,
+        // dedicated dev cache, <Files> bucket, normal file, protected file, Tier 0 protected dir) are present.
+        var userProfile = DirectoryJunction.NormalizeDisplayPath(
+            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
+        var gamesPath = Path.Join(root.FullPath, "Games");
+        var cyberpunkPath = Path.Join(gamesPath, "Cyberpunk2077");
+        var windowsPath = Path.Join(root.FullPath, "Windows");
+        var downloadsPath = Path.Join(userProfile, "Downloads");
+        var gradlePath = Path.Join(userProfile, ".gradle");
+
+        probeVm.DiskTreeFlattener.ResetExpansion(root.FullPath);
+        probeVm.DiskTreeFlattener.SetDirExpanded(gamesPath, true);
+        probeVm.DiskTreeFlattener.SetBucketExpanded(root.FullPath, true);
+        if (probeVm.DiskTreeIndex.FindNode(userProfile) is { } userNode)
+            probeVm.DiskTreeFlattener.ExpandAncestorChain(userNode, expandSelf: true);
+        probeVm.RefreshDiskTreeRows();
+        await layoutProbeAsync();
+
+        static List<MenuItem> ExtractAndValidateMenu(MenuFlyout flyout, string scenario)
+        {
+            Check(flyout.Items.Count > 0, $"{scenario}: menu is empty");
+            Check(flyout.Items[0] is MenuItem, $"{scenario}: leading separator");
+            Check(flyout.Items[^1] is MenuItem, $"{scenario}: trailing separator");
+
+            var prevWasSep = false;
+            var items = new List<MenuItem>();
+            foreach (var obj in flyout.Items)
+            {
+                if (obj is Separator)
+                {
+                    Check(!prevWasSep, $"{scenario}: consecutive separators");
+                    prevWasSep = true;
+                    continue;
+                }
+
+                prevWasSep = false;
+                Check(obj is MenuItem, $"{scenario}: unexpected menu entry {obj?.GetType().Name}");
+                var mi = (MenuItem)obj!;
+                var header = mi.Header as string;
+                Check(!string.IsNullOrWhiteSpace(header)
+                    && !header!.StartsWith("DiskTree", StringComparison.Ordinal)
+                    && !header.Equals("AiAsk", StringComparison.Ordinal)
+                    && !header.Contains(":DiskTree", StringComparison.Ordinal),
+                    $"{scenario}: missing or unlocalized header '{header}' for tag '{mi.Tag}'");
+                Check(mi.Tag is string tag && tag.Length > 0, $"{scenario}: missing action Tag on '{header}'");
+                items.Add(mi);
+            }
+            return items;
+        }
+
+        static void AssertMenuSpec(
+            List<MenuItem> items,
+            (string Id, bool Enabled)[] expected,
+            string scenario
+        )
+        {
+            var actualIds = items.Select(i => (string)i.Tag!).ToArray();
+            var expectedIds = expected.Select(e => e.Id).ToArray();
+            Check(actualIds.SequenceEqual(expectedIds),
+                $"{scenario}: menu IDs mismatch. actual=[{string.Join(",", actualIds)}] expected=[{string.Join(",", expectedIds)}]");
+            for (var i = 0; i < expected.Length; i++)
+            {
+                Check(items[i].IsEnabled == expected[i].Enabled,
+                    $"{scenario}: item '{expected[i].Id}' IsEnabled={items[i].IsEnabled}, expected={expected[i].Enabled}");
+                if (!expected[i].Enabled)
+                {
+                    var tip = ToolTip.GetTip(items[i]) as string;
+                    Check(!string.IsNullOrWhiteSpace(tip),
+                        $"{scenario}: disabled item '{expected[i].Id}' missing explanatory tooltip");
+                }
+            }
+        }
+
+        // 2. Verify menu composition, enablement, and zh/en localization for every row type + sidebar entry.
+        var headersByLang = new Dictionary<string, Dictionary<string, string>>();
+        foreach (var lang in new[] { "zh", "en" })
+        {
+            Localizer.Language = lang;
+            probeVm.RefreshDiskTreeRows();
+            await layoutProbeAsync();
+
+            var capturedHeaders = new Dictionary<string, string>(StringComparer.Ordinal);
+            headersByLang[lang] = capturedHeaders;
+            void CaptureHeaders(List<MenuItem> menuItems)
+            {
+                foreach (var mi in menuItems)
+                    capturedHeaders[(string)mi.Tag!] = (string)mi.Header!;
+            }
+
+            DiskTreeRow FindRow(Func<DiskTreeRow, bool> pred, string name)
+            {
+                var found = probeVm.DiskTreeRows.FirstOrDefault(pred);
+                Check(found is not null, $"{lang}: missing synthetic row '{name}'");
+                return found!;
+            }
+
+            var rootRow = FindRow(r => r.IsRoot, "root");
+            var gamesRow = FindRow(r => r.IsDirectoryRow && string.Equals(r.FullPath, gamesPath, StringComparison.OrdinalIgnoreCase), "Games");
+            var relocatedRow = FindRow(r => r.IsRelocatedJunction && string.Equals(r.FullPath, cyberpunkPath, StringComparison.OrdinalIgnoreCase), "Cyberpunk2077");
+            var downloadsRow = FindRow(r => r.IsDirectoryRow && string.Equals(r.FullPath, downloadsPath, StringComparison.OrdinalIgnoreCase), "Downloads");
+            var gradleRow = FindRow(r => r.IsDirectoryRow && string.Equals(r.FullPath, gradlePath, StringComparison.OrdinalIgnoreCase), ".gradle");
+            var bucketRow = FindRow(r => r.IsBucketRow && string.Equals(r.FullPath, root.FullPath, StringComparison.OrdinalIgnoreCase), "<Files>");
+            var normalFileRow = FindRow(r => r.IsFileRow && r.DisplayName.Equals("big-root-archive.iso", StringComparison.OrdinalIgnoreCase), "big-root-archive.iso");
+            var protectedFileRow = FindRow(r => r.IsFileRow && r.DisplayName.Equals("pagefile.sys", StringComparison.OrdinalIgnoreCase), "pagefile.sys");
+            var protectedDirRow = FindRow(r => r.IsDirectoryRow && string.Equals(r.FullPath, windowsPath, StringComparison.OrdinalIgnoreCase), "Windows");
+
+            var rootItems = ExtractAndValidateMenu(DiskTreeContextMenuBuilder.BuildRowMenu(rootRow, probeVm, probeWindow), $"{lang}/root");
+            AssertMenuSpec(rootItems,
+            [
+                (DiskTreeMenuActionIds.ToggleExpand, true),
+                (DiskTreeMenuActionIds.OpenExplorer, true),
+                (DiskTreeMenuActionIds.CopyPath, true),
+                (DiskTreeMenuActionIds.Rescan, true),
+                (DiskTreeMenuActionIds.AskAi, true),
+            ], $"{lang}/root");
+            CaptureHeaders(rootItems);
+
+            var gamesItems = ExtractAndValidateMenu(DiskTreeContextMenuBuilder.BuildRowMenu(gamesRow, probeVm, probeWindow), $"{lang}/normal_dir");
+            AssertMenuSpec(gamesItems,
+            [
+                (DiskTreeMenuActionIds.ToggleExpand, true),
+                (DiskTreeMenuActionIds.JumpParent, true),
+                (DiskTreeMenuActionIds.Relocate, true),
+                (DiskTreeMenuActionIds.Delete, true),
+                (DiskTreeMenuActionIds.OpenExplorer, true),
+                (DiskTreeMenuActionIds.CopyPath, true),
+                (DiskTreeMenuActionIds.Rescan, true),
+                (DiskTreeMenuActionIds.AskAi, true),
+            ], $"{lang}/normal_dir");
+            CaptureHeaders(gamesItems);
+
+            var relocatedItems = ExtractAndValidateMenu(DiskTreeContextMenuBuilder.BuildRowMenu(relocatedRow, probeVm, probeWindow), $"{lang}/relocated");
+            AssertMenuSpec(relocatedItems,
+            [
+                (DiskTreeMenuActionIds.JumpParent, true),
+                (DiskTreeMenuActionIds.Restore, true),
+                (DiskTreeMenuActionIds.Retarget, true),
+                (DiskTreeMenuActionIds.Delete, true),
+                (DiskTreeMenuActionIds.OpenExplorer, true),
+                (DiskTreeMenuActionIds.OpenTarget, true),
+                (DiskTreeMenuActionIds.CopyPath, true),
+                (DiskTreeMenuActionIds.CopyTargetPath, true),
+                (DiskTreeMenuActionIds.Rescan, true),
+                (DiskTreeMenuActionIds.AskAi, true),
+            ], $"{lang}/relocated");
+            CaptureHeaders(relocatedItems);
+
+            Check(downloadsRow.HasDedicatedMigrator && downloadsRow.RouteKind == RelocationRouteKind.UserFolderShellRedirect,
+                $"{lang}: Downloads should match UserFolderShellRedirect dedicated migrator");
+            var downloadsItems = ExtractAndValidateMenu(DiskTreeContextMenuBuilder.BuildRowMenu(downloadsRow, probeVm, probeWindow), $"{lang}/downloads");
+            AssertMenuSpec(downloadsItems,
+            [
+                (DiskTreeMenuActionIds.ToggleExpand, true),
+                (DiskTreeMenuActionIds.JumpParent, true),
+                (DiskTreeMenuActionIds.JumpDedicated, true),
+                (DiskTreeMenuActionIds.Relocate, true),
+                (DiskTreeMenuActionIds.Delete, true),
+                (DiskTreeMenuActionIds.OpenExplorer, true),
+                (DiskTreeMenuActionIds.CopyPath, true),
+                (DiskTreeMenuActionIds.Rescan, true),
+                (DiskTreeMenuActionIds.AskAi, true),
+            ], $"{lang}/downloads");
+            CaptureHeaders(downloadsItems);
+
+            Check(gradleRow.HasDedicatedMigrator && gradleRow.RouteKind == RelocationRouteKind.DedicatedDeveloperCache,
+                $"{lang}: .gradle should match DedicatedDeveloperCache migrator");
+            var gradleItems = ExtractAndValidateMenu(DiskTreeContextMenuBuilder.BuildRowMenu(gradleRow, probeVm, probeWindow), $"{lang}/gradle");
+            AssertMenuSpec(gradleItems,
+            [
+                (DiskTreeMenuActionIds.ToggleExpand, true),
+                (DiskTreeMenuActionIds.JumpParent, true),
+                (DiskTreeMenuActionIds.JumpDedicated, true),
+                (DiskTreeMenuActionIds.Relocate, true),
+                (DiskTreeMenuActionIds.Delete, true),
+                (DiskTreeMenuActionIds.OpenExplorer, true),
+                (DiskTreeMenuActionIds.CopyPath, true),
+                (DiskTreeMenuActionIds.Rescan, true),
+                (DiskTreeMenuActionIds.AskAi, true),
+            ], $"{lang}/gradle");
+
+            var bucketItems = ExtractAndValidateMenu(DiskTreeContextMenuBuilder.BuildRowMenu(bucketRow, probeVm, probeWindow), $"{lang}/bucket");
+            AssertMenuSpec(bucketItems,
+            [
+                (DiskTreeMenuActionIds.ToggleExpand, true),
+                (DiskTreeMenuActionIds.JumpParent, true),
+                (DiskTreeMenuActionIds.OpenExplorer, true),
+                (DiskTreeMenuActionIds.CopyPath, true),
+            ], $"{lang}/bucket");
+
+            var normalFileItems = ExtractAndValidateMenu(DiskTreeContextMenuBuilder.BuildRowMenu(normalFileRow, probeVm, probeWindow), $"{lang}/normal_file");
+            AssertMenuSpec(normalFileItems,
+            [
+                (DiskTreeMenuActionIds.JumpParent, true),
+                (DiskTreeMenuActionIds.Delete, true),
+                (DiskTreeMenuActionIds.OpenExplorer, true),
+                (DiskTreeMenuActionIds.CopyPath, true),
+                (DiskTreeMenuActionIds.AskAi, true),
+            ], $"{lang}/normal_file");
+
+            var protectedFileItems = ExtractAndValidateMenu(DiskTreeContextMenuBuilder.BuildRowMenu(protectedFileRow, probeVm, probeWindow), $"{lang}/protected_file");
+            AssertMenuSpec(protectedFileItems,
+            [
+                (DiskTreeMenuActionIds.JumpParent, true),
+                (DiskTreeMenuActionIds.Delete, false),
+                (DiskTreeMenuActionIds.OpenExplorer, true),
+                (DiskTreeMenuActionIds.CopyPath, true),
+                (DiskTreeMenuActionIds.AskAi, true),
+            ], $"{lang}/protected_file");
+
+            var protectedDirItems = ExtractAndValidateMenu(DiskTreeContextMenuBuilder.BuildRowMenu(protectedDirRow, probeVm, probeWindow), $"{lang}/protected_dir");
+            AssertMenuSpec(protectedDirItems,
+            [
+                (DiskTreeMenuActionIds.ToggleExpand, true),
+                (DiskTreeMenuActionIds.JumpParent, true),
+                (DiskTreeMenuActionIds.Relocate, false),
+                (DiskTreeMenuActionIds.Delete, false),
+                (DiskTreeMenuActionIds.OpenExplorer, true),
+                (DiskTreeMenuActionIds.CopyPath, true),
+                (DiskTreeMenuActionIds.Rescan, true),
+                (DiskTreeMenuActionIds.AskAi, true),
+            ], $"{lang}/protected_dir");
+
+            Check(probeVm.DiskTreeRelocatedEntries.Count >= 1, $"{lang}: missing sidebar relocated entries");
+            var sidebarEntry = probeVm.DiskTreeRelocatedEntries[0];
+            var sidebarItems = ExtractAndValidateMenu(DiskTreeContextMenuBuilder.BuildRelocatedEntryMenu(sidebarEntry, probeVm), $"{lang}/sidebar_relocated");
+            AssertMenuSpec(sidebarItems,
+            [
+                (DiskTreeMenuActionIds.LocateInTree, true),
+                (DiskTreeMenuActionIds.Restore, true),
+                (DiskTreeMenuActionIds.OpenTarget, true),
+                (DiskTreeMenuActionIds.OpenSource, true),
+                (DiskTreeMenuActionIds.CopyTargetPath, true),
+            ], $"{lang}/sidebar_relocated");
+            CaptureHeaders(sidebarItems);
+
+            checks += 10;
+        }
+
+        // Verify zh and en localizations actually differ across all captured action IDs.
+        foreach (var (actionId, zhHeader) in headersByLang["zh"])
+        {
+            Check(headersByLang["en"].TryGetValue(actionId, out var enHeader) && !string.Equals(zhHeader, enHeader, StringComparison.Ordinal),
+                $"context menu action '{actionId}' did not localize distinctly between zh ('{zhHeader}') and en ('{enHeader}')");
+        }
+        checks++;
+
+        // 3. Live popup interaction tests: auto-selection, shared '...' button parity, safe jump actions, and clean close.
+        var itemsControl = probeWindow.FindControl<ItemsControl>("DiskTreeItemsControl")!;
+        Border FindRowBorder(string rowKey)
+        {
+            var idx = probeVm.IndexOfDiskTreeRow(rowKey);
+            Check(idx >= 0, $"row '{rowKey}' not found in DiskTreeRows");
+            probeWindow.ScrollDiskTreeRowIntoView(idx);
+            var container = itemsControl.ContainerFromIndex(idx);
+            var border = container?.GetVisualDescendants().OfType<Border>()
+                .FirstOrDefault(b => b.Classes.Contains("tree-row"));
+            Check(border is not null, $"realized tree-row border not found for '{rowKey}'");
+            return border!;
+        }
+
+        MenuItem FindMenuItem(MenuFlyout flyout, string actionId)
+        {
+            var mi = flyout.Items.OfType<MenuItem>().FirstOrDefault(i => string.Equals(i.Tag as string, actionId, StringComparison.Ordinal));
+            Check(mi is not null, $"menu item '{actionId}' not found in open flyout");
+            return mi!;
+        }
+
+        async Task ExecuteMenuItemAsync(MenuFlyout flyout, string actionId)
+        {
+            var mi = FindMenuItem(flyout, actionId);
+            Check(mi.IsEnabled && mi.Command is not null, $"menu item '{actionId}' is not executable");
+            var cmd = mi.Command!;
+            var param = mi.CommandParameter;
+            probeWindow.CloseActiveDiskTreeMenu();
+            if (cmd is CommunityToolkit.Mvvm.Input.IAsyncRelayCommand asyncCmd)
+                await asyncCmd.ExecuteAsync(param);
+            else
+                cmd.Execute(param);
+            await layoutProbeAsync();
+        }
+
+        // 3a. Right-click auto-selects row + updates breadcrumbs + matches '...' overflow button menu identically.
+        probeVm.SelectedDiskTreeRow = probeVm.DiskTreeRows[0];
+        var gamesRowLive = probeVm.DiskTreeRows.First(r => string.Equals(r.FullPath, gamesPath, StringComparison.OrdinalIgnoreCase));
+        var gamesBorder = FindRowBorder(gamesRowLive.RowKey);
+        var ctxFlyout = probeWindow.OpenDiskTreeRowContextMenuForProbe(gamesBorder, gamesRowLive)!;
+        await layoutProbeAsync();
+        Check(probeVm.SelectedDiskTreeRow == gamesRowLive && gamesRowLive.IsSelected,
+            "right-click context menu must auto-select the target row");
+        Check(probeVm.DiskTreeBreadcrumbs[^1].Label.Equals("Games", StringComparison.OrdinalIgnoreCase),
+            "right-click context menu must update breadcrumbs to the selected row");
+        Check(probeWindow.ActiveDiskTreeMenuFlyout == ctxFlyout && ctxFlyout.IsOpen,
+            "context menu flyout should be open");
+
+        var ctxSnapshot = ctxFlyout.Items.OfType<MenuItem>()
+            .Select(m => ((string)m.Tag!, (string)m.Header!, m.IsEnabled)).ToList();
+        var moreButton = gamesBorder.GetVisualDescendants().OfType<Button>()
+            .FirstOrDefault(b => b.Classes.Contains("tree-action-more"));
+        Check(moreButton is not null, "Games row missing '...' overflow button");
+        var moreFlyout = probeWindow.OpenDiskTreeMoreButtonMenuForProbe(moreButton!, gamesRowLive)!;
+        await layoutProbeAsync();
+        Check(!ctxFlyout.IsOpen && probeWindow.ActiveDiskTreeMenuFlyout == moreFlyout && moreFlyout.IsOpen,
+            "opening '...' menu should close previous context menu and open the shared menu");
+        var moreSnapshot = moreFlyout.Items.OfType<MenuItem>()
+            .Select(m => ((string)m.Tag!, (string)m.Header!, m.IsEnabled)).ToList();
+        Check(ctxSnapshot.SequenceEqual(moreSnapshot),
+            "right-click context menu and '...' button must produce identical menu items");
+        checks++;
+
+        // 3b. Collapse and re-expand via context menu 'toggle_expand'.
+        Check(gamesRowLive.IsExpanded, "Games initially expanded before collapse menu action");
+        await ExecuteMenuItemAsync(moreFlyout, DiskTreeMenuActionIds.ToggleExpand);
+        var collapsedGames = probeVm.DiskTreeRows.First(r => string.Equals(r.FullPath, gamesPath, StringComparison.OrdinalIgnoreCase));
+        Check(!collapsedGames.IsExpanded && !probeVm.DiskTreeRows.Any(r => string.Equals(r.FullPath, cyberpunkPath, StringComparison.OrdinalIgnoreCase)),
+            "context menu Collapse should collapse Games and hide children");
+
+        var collapsedGamesBorder = FindRowBorder(collapsedGames.RowKey);
+        var reexpandFlyout = probeWindow.OpenDiskTreeRowContextMenuForProbe(collapsedGamesBorder, collapsedGames)!;
+        await layoutProbeAsync();
+        Check((string)FindMenuItem(reexpandFlyout, DiskTreeMenuActionIds.ToggleExpand).Header! == Localizer.Get("DiskTreeMenuExpand"),
+            "collapsed row context menu should show Expand label");
+        await ExecuteMenuItemAsync(reexpandFlyout, DiskTreeMenuActionIds.ToggleExpand);
+        Check(probeVm.DiskTreeRows.Any(r => string.Equals(r.FullPath, cyberpunkPath, StringComparison.OrdinalIgnoreCase)),
+            "context menu Expand should re-expand Games and show Cyberpunk2077");
+        checks++;
+
+        // 3c. Jump to parent folder from a relocated subdirectory.
+        var cyberRow = probeVm.DiskTreeRows.First(r => string.Equals(r.FullPath, cyberpunkPath, StringComparison.OrdinalIgnoreCase));
+        var cyberBorder = FindRowBorder(cyberRow.RowKey);
+        var cyberFlyout = probeWindow.OpenDiskTreeRowContextMenuForProbe(cyberBorder, cyberRow)!;
+        await layoutProbeAsync();
+        Check(probeVm.SelectedDiskTreeRow == cyberRow, "right-click selected Cyberpunk2077");
+        await ExecuteMenuItemAsync(cyberFlyout, DiskTreeMenuActionIds.JumpParent);
+        Check(probeVm.SelectedDiskTreeRow is not null
+            && string.Equals(probeVm.SelectedDiskTreeRow.FullPath, gamesPath, StringComparison.OrdinalIgnoreCase),
+            $"JumpParent from Cyberpunk2077 should select Games, got '{probeVm.SelectedDiskTreeRow?.FullPath}'");
+        checks++;
+
+        // 3d. Jump to parent folder from a single file row (goes to owning directory, not stuck on <Files> bucket).
+        var isoRow = probeVm.DiskTreeRows.First(r => r.IsFileRow && r.DisplayName.Equals("big-root-archive.iso", StringComparison.OrdinalIgnoreCase));
+        var isoBorder = FindRowBorder(isoRow.RowKey);
+        var isoFlyout = probeWindow.OpenDiskTreeRowContextMenuForProbe(isoBorder, isoRow)!;
+        await layoutProbeAsync();
+        await ExecuteMenuItemAsync(isoFlyout, DiskTreeMenuActionIds.JumpParent);
+        Check(probeVm.SelectedDiskTreeRow is not null && probeVm.SelectedDiskTreeRow.IsRoot,
+            $"JumpParent from root direct file should select root dir, got '{probeVm.SelectedDiskTreeRow?.RowKey}'");
+        checks++;
+
+        // 3e. Sidebar relocated entry context menu 'locate_in_tree'.
+        var sidebarList = probeWindow.FindControl<ItemsControl>("DiskTreeRelocatedList")!;
+        var sidebarBorder = sidebarList.GetVisualDescendants().OfType<Border>()
+            .FirstOrDefault(b => b.Classes.Contains("relocated-entry"));
+        Check(sidebarBorder?.DataContext is DiskTreeRelocatedEntry, "realized sidebar relocated entry not found");
+        var relocatedSidebarEntry = (DiskTreeRelocatedEntry)sidebarBorder!.DataContext!;
+        var sidebarFlyout = probeWindow.OpenRelocatedEntryContextMenuForProbe(sidebarBorder, relocatedSidebarEntry)!;
+        await layoutProbeAsync();
+        Check(sidebarFlyout.IsOpen, "sidebar relocated entry context menu should open");
+        await ExecuteMenuItemAsync(sidebarFlyout, DiskTreeMenuActionIds.LocateInTree);
+        Check(probeVm.SelectedDiskTreeRow is not null
+            && string.Equals(probeVm.SelectedDiskTreeRow.FullPath, relocatedSidebarEntry.SourcePath, StringComparison.OrdinalIgnoreCase),
+            $"sidebar LocateInTree should select '{relocatedSidebarEntry.SourcePath}', got '{probeVm.SelectedDiskTreeRow?.FullPath}'");
+        checks++;
+
+        // 3f. Jump to native migrator from Downloads & .gradle rows: switches to Cleanup sub-view, expands collapsed group, highlights & scrolls card.
+        var downloadsItem = probeVm.AllRegisteredDiskSpaceItems.FirstOrDefault(i =>
+            string.Equals(i.NameKey, "DownloadsRelocationName", StringComparison.OrdinalIgnoreCase));
+        if (downloadsItem is null)
+        {
+            downloadsItem = new UserFolderRelocationItem(
+                KnownFolders.Downloads,
+                "Downloads",
+                "DownloadsRelocationName",
+                "DownloadsRelocationDescription"
+            );
+            probeVm.AddDiskSpaceItem(downloadsItem);
+        }
+        var gradleItem = probeVm.AllRegisteredDiskSpaceItems.FirstOrDefault(i =>
+            string.Equals(i.NameKey, "DeveloperRelocationGradleName", StringComparison.OrdinalIgnoreCase));
+        if (gradleItem is null)
+        {
+            gradleItem = new DeveloperCacheRelocationItem("Gradle");
+            probeVm.AddDiskSpaceItem(gradleItem);
+        }
+        probeVm.RefreshDisplayedDiskSpaceGroups();
+
+        var downloadsRowLive = probeVm.DiskTreeRows.First(r => string.Equals(r.FullPath, downloadsPath, StringComparison.OrdinalIgnoreCase));
+        var userGroup = probeVm.DiskSpaceGroups.FirstOrDefault(g => g.Items.Contains(downloadsItem));
+        Check(userGroup is not null, "User folder relocation group missing in probeVm");
+        userGroup!.IsExpanded = false;
+
+        var downloadsBorder = FindRowBorder(downloadsRowLive.RowKey);
+        var downloadsFlyout = probeWindow.OpenDiskTreeRowContextMenuForProbe(downloadsBorder, downloadsRowLive)!;
+        await layoutProbeAsync();
+        await ExecuteMenuItemAsync(downloadsFlyout, DiskTreeMenuActionIds.JumpDedicated);
+        await Dispatcher.UIThread.InvokeAsync(probeWindow.UpdateLayout, DispatcherPriority.Loaded);
+        await layoutProbeAsync();
+
+        Check(probeVm.DiskSpaceSubView == DiskSpaceSubViewMode.Cleanup,
+            "JumpDedicated(Downloads) should switch to Cleanup & Migration sub-view");
+        Check(downloadsItem.IsLocatedHighlight,
+            "JumpDedicated(Downloads) should highlight the target relocation card");
+        var cleanupItemsControl = probeWindow.FindControl<ItemsControl>("DiskSpaceGroupsItemsControl")!;
+        Check(cleanupItemsControl.Items.Contains(downloadsItem),
+            "JumpDedicated(Downloads) should expand the target group so the relocation card is visible");
+        var dlIdx = cleanupItemsControl.Items.IndexOf(downloadsItem);
+        var dlCard = cleanupItemsControl.ContainerFromIndex(dlIdx)?.GetVisualDescendants().OfType<Border>()
+            .FirstOrDefault(b => b.Classes.Contains("setting-card"));
+        Check(dlCard is not null && dlCard.Classes.Contains("located-highlight"),
+            "JumpDedicated(Downloads) realized setting-card should have 'located-highlight' class");
+
+        // Switch back to Tree and also verify JumpDedicated for .gradle (developer cache migrator).
+        probeVm.DiskSpaceSubView = DiskSpaceSubViewMode.Tree;
+        await layoutProbeAsync();
+        var gradleRowLive = probeVm.DiskTreeRows.First(r => string.Equals(r.FullPath, gradlePath, StringComparison.OrdinalIgnoreCase));
+        var gradleBorder = FindRowBorder(gradleRowLive.RowKey);
+        var gradleFlyout = probeWindow.OpenDiskTreeRowContextMenuForProbe(gradleBorder, gradleRowLive)!;
+        await layoutProbeAsync();
+        await ExecuteMenuItemAsync(gradleFlyout, DiskTreeMenuActionIds.JumpDedicated);
+        await Dispatcher.UIThread.InvokeAsync(probeWindow.UpdateLayout, DispatcherPriority.Loaded);
+        await layoutProbeAsync();
+
+        Check(probeVm.DiskSpaceSubView == DiskSpaceSubViewMode.Cleanup,
+            "JumpDedicated(.gradle) should switch to Cleanup & Migration sub-view");
+        Check(gradleItem.IsLocatedHighlight && !downloadsItem.IsLocatedHighlight,
+            "JumpDedicated(.gradle) should move highlight to Gradle relocation card");
+        Check(cleanupItemsControl.Items.Contains(gradleItem),
+            "JumpDedicated(.gradle) should expose Gradle relocation card in Cleanup view");
+
+        // Restore tree mode & verify clean menu close and cleared highlight state.
+        probeVm.ClearDiskSpaceItemHighlight();
+        Check(!gradleItem.IsLocatedHighlight && !downloadsItem.IsLocatedHighlight,
+            "ClearDiskSpaceItemHighlight should clear all highlights cleanly");
+        probeVm.DiskSpaceSubView = DiskSpaceSubViewMode.Tree;
+        probeWindow.CloseActiveDiskTreeMenu();
+        await layoutProbeAsync();
+        Check(probeWindow.ActiveDiskTreeMenuFlyout is null, "active context menu must be null after close");
+        checks += 2;
+
+        return checks;
     }
 
     private static (byte[] PngBytes, PixelSize Size) RenderWindowToPng(Window window)

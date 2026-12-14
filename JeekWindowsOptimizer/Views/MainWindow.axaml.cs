@@ -23,6 +23,9 @@ public partial class MainWindow : Window
     private MainViewModel? _subscribedViewModel;
     private bool _allowCloseWithoutPrompt;
     private bool _isCloseConfirmationOpen;
+    private MenuFlyout? _activeDiskTreeMenu;
+
+    internal MenuFlyout? ActiveDiskTreeMenuFlyout => _activeDiskTreeMenu;
 
     internal Func<string, string, string, string, Task<bool>>? ExitConfirmationOverride { get; set; }
     internal Action? CloseWindowOverride { get; set; }
@@ -131,6 +134,7 @@ public partial class MainWindow : Window
             return;
         }
 
+        CloseActiveDiskTreeMenu();
         _assistant?.Shutdown();
         SaveUncheckedOptimizationItemsIfChanged();
         Localizer.LanguageChanged -= OnLanguageChanged;
@@ -748,15 +752,28 @@ public partial class MainWindow : Window
     private void OnScrollToDiskSpaceItemRequested(DiskSpaceItem item)
     {
         var version = ++_scrollRequestVersion;
-        Dispatcher.UIThread.Post(() =>
+        void ScrollTarget(bool retry)
         {
             if (version != _scrollRequestVersion || !DiskSpaceGroupsItemsControl.IsEffectivelyVisible)
                 return;
             UpdateLayout();
             var idx = DiskSpaceGroupsItemsControl.Items.IndexOf(item);
-            if (idx >= 0)
-                ScrollVirtualizedGroupToTop(DiskSpaceGroupsItemsControl, DiskSpaceContentScrollViewer, idx, pad: false);
-        }, DispatcherPriority.Loaded);
+            if (idx < 0)
+            {
+                if (retry)
+                    Dispatcher.UIThread.Post(() => ScrollTarget(false), DispatcherPriority.Loaded);
+                return;
+            }
+
+            ScrollVirtualizedGroupToTop(DiskSpaceGroupsItemsControl, DiskSpaceContentScrollViewer, idx, pad: false);
+            if (DataContext is MainViewModel vm
+                && vm.DiskSpaceGroups.FirstOrDefault(g => g.Items.Contains(item)) is { } group)
+            {
+                vm.SyncGroupNavigationToScroll(group);
+            }
+        }
+
+        Dispatcher.UIThread.Post(() => ScrollTarget(true), DispatcherPriority.Loaded);
     }
 
     private void OnAskAiForDiskTreeRowRequested(DiskTreeRow row)
@@ -767,9 +784,19 @@ public partial class MainWindow : Window
     // ReSharper disable once AsyncVoidMethod
     private async void DiskTreeRow_OnPointerPressed(object? sender, PointerPressedEventArgs e)
     {
-        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
-            return;
         if (sender is not Control { DataContext: DiskTreeRow row } || DataContext is not MainViewModel vm)
+            return;
+
+        var point = e.GetCurrentPoint(this);
+        if (point.Properties.IsRightButtonPressed)
+        {
+            // Select the right-clicked row immediately (including breadcrumbs) before ContextRequested fires.
+            vm.SelectedDiskTreeRow = row;
+            DiskTreePanel.Focus();
+            return;
+        }
+
+        if (!point.Properties.IsLeftButtonPressed)
             return;
 
         // Don't hijack clicks on interactive buttons inside the row.
@@ -784,6 +811,114 @@ public partial class MainWindow : Window
             await vm.ToggleDiskTreeRowAsync(row);
         }
     }
+
+    private void DiskTreeRow_OnContextRequested(object? sender, ContextRequestedEventArgs e)
+    {
+        if (sender is not Control { DataContext: DiskTreeRow row } anchor || DataContext is not MainViewModel vm)
+            return;
+
+        var showAtPointer = e.TryGetPosition(anchor, out _);
+        ShowDiskTreeRowMenu(anchor, row, vm, showAtPointer, showAtPointer ? PlacementMode.Pointer : PlacementMode.BottomEdgeAlignedLeft);
+        e.Handled = true;
+    }
+
+    private void DiskTreePanel_OnContextRequested(object? sender, ContextRequestedEventArgs e)
+    {
+        if (e.Handled || DataContext is not MainViewModel { IsDiskSpaceTabSelected: true, IsDiskSpaceTreeMode: true, SelectedDiskTreeRow: { } row } vm)
+            return;
+
+        Control anchor = DiskTreePanel;
+        var idx = vm.IndexOfDiskTreeRow(row.RowKey);
+        if (idx >= 0 && DiskTreeItemsControl.ContainerFromIndex(idx) is Control container)
+            anchor = container;
+
+        var showAtPointer = e.TryGetPosition(anchor, out _);
+        ShowDiskTreeRowMenu(anchor, row, vm, showAtPointer, showAtPointer ? PlacementMode.Pointer : PlacementMode.BottomEdgeAlignedLeft);
+        e.Handled = true;
+    }
+
+    private void DiskTreeMoreButton_OnClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { DataContext: DiskTreeRow row } button || DataContext is not MainViewModel vm)
+            return;
+
+        ShowDiskTreeRowMenu(button, row, vm, showAtPointer: false, PlacementMode.BottomEdgeAlignedRight);
+        e.Handled = true;
+    }
+
+    private void DiskTreeRelocatedEntry_OnContextRequested(object? sender, ContextRequestedEventArgs e)
+    {
+        if (sender is not Control { DataContext: DiskTreeRelocatedEntry entry } anchor || DataContext is not MainViewModel vm)
+            return;
+
+        var showAtPointer = e.TryGetPosition(anchor, out _);
+        ShowRelocatedEntryMenu(anchor, entry, vm, showAtPointer, showAtPointer ? PlacementMode.Pointer : PlacementMode.BottomEdgeAlignedLeft);
+        e.Handled = true;
+    }
+
+    private MenuFlyout ShowDiskTreeRowMenu(
+        Control anchor,
+        DiskTreeRow row,
+        MainViewModel vm,
+        bool showAtPointer,
+        PlacementMode placement
+    )
+    {
+        vm.SelectedDiskTreeRow = row;
+        DiskTreePanel.Focus();
+
+        var flyout = DiskTreeContextMenuBuilder.BuildRowMenu(row, vm, this, placement);
+        ShowTrackedDiskTreeMenu(flyout, anchor, showAtPointer);
+        return flyout;
+    }
+
+    private MenuFlyout ShowRelocatedEntryMenu(
+        Control anchor,
+        DiskTreeRelocatedEntry entry,
+        MainViewModel vm,
+        bool showAtPointer,
+        PlacementMode placement
+    )
+    {
+        var flyout = DiskTreeContextMenuBuilder.BuildRelocatedEntryMenu(entry, vm, placement);
+        ShowTrackedDiskTreeMenu(flyout, anchor, showAtPointer);
+        return flyout;
+    }
+
+    private void ShowTrackedDiskTreeMenu(MenuFlyout flyout, Control anchor, bool showAtPointer)
+    {
+        CloseActiveDiskTreeMenu();
+        _activeDiskTreeMenu = flyout;
+        flyout.Closed += (_, _) =>
+        {
+            if (ReferenceEquals(_activeDiskTreeMenu, flyout))
+                _activeDiskTreeMenu = null;
+        };
+        flyout.ShowAt(anchor, showAtPointer);
+    }
+
+    internal void CloseActiveDiskTreeMenu()
+    {
+        if (_activeDiskTreeMenu is not { } menu)
+            return;
+        _activeDiskTreeMenu = null;
+        menu.Hide();
+    }
+
+    internal MenuFlyout? OpenDiskTreeRowContextMenuForProbe(Control anchor, DiskTreeRow row) =>
+        DataContext is MainViewModel vm
+            ? ShowDiskTreeRowMenu(anchor, row, vm, showAtPointer: false, PlacementMode.BottomEdgeAlignedLeft)
+            : null;
+
+    internal MenuFlyout? OpenDiskTreeMoreButtonMenuForProbe(Button moreButton, DiskTreeRow row) =>
+        DataContext is MainViewModel vm
+            ? ShowDiskTreeRowMenu(moreButton, row, vm, showAtPointer: false, PlacementMode.BottomEdgeAlignedRight)
+            : null;
+
+    internal MenuFlyout? OpenRelocatedEntryContextMenuForProbe(Control anchor, DiskTreeRelocatedEntry entry) =>
+        DataContext is MainViewModel vm
+            ? ShowRelocatedEntryMenu(anchor, entry, vm, showAtPointer: false, PlacementMode.BottomEdgeAlignedLeft)
+            : null;
 
     // ReSharper disable once AsyncVoidMethod
     private async void DiskTreePanel_OnKeyDown(object? sender, KeyEventArgs e)

@@ -46,6 +46,8 @@ public partial class MainViewModel
     private RelocationPathMapperContext? _cachedTreeMapperContext;
     private Dictionary<string, long> _relocatedBytesMap = new(StringComparer.OrdinalIgnoreCase);
     private IReadOnlyList<DriveOption>? _syntheticTreeTargetDrives;
+    private DiskSpaceItem? _highlightedDiskSpaceItem;
+    private int _highlightVersion;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsDiskSpaceCleanupMode))]
@@ -719,35 +721,138 @@ public partial class MainViewModel
     }
 
     [RelayCommand]
+    private void JumpToParentDiskTreeRow(DiskTreeRow? row)
+    {
+        if (row is not null)
+            JumpToParentDiskTreeRowCore(row);
+    }
+
+    internal bool JumpToParentDiskTreeRowCore(DiskTreeRow row)
+    {
+        if (row.IsRoot)
+            return false;
+
+        var targetKey = row.IsFileRow
+            ? (row.Node.Parent?.FullPath ?? row.ParentRowKey)
+            : row.ParentRowKey;
+
+        if (string.IsNullOrEmpty(targetKey))
+            return false;
+
+        var parentIdx = IndexOfDiskTreeRow(targetKey);
+        if (parentIdx >= 0)
+        {
+            SelectedDiskTreeRow = DiskTreeRows[parentIdx];
+            ScrollToDiskTreeRowRequested?.Invoke(parentIdx);
+            return true;
+        }
+
+        return NavigateToDiskTreePathCore(targetKey, expandTarget: false);
+    }
+
+    [RelayCommand(AllowConcurrentExecutions = true)]
+    private Task JumpToDedicatedDiskTreeRow(DiskTreeRow? row) =>
+        row is null || !row.HasDedicatedMigrator || string.IsNullOrWhiteSpace(row.DedicatedItemNameKey)
+            ? Task.CompletedTask
+            : JumpToDedicatedMigratorAsync(row.DedicatedItemNameKey);
+
+    [RelayCommand]
     private void OpenDiskTreePathInExplorer(DiskTreeRow? row)
     {
         if (row is null || string.IsNullOrWhiteSpace(row.FullPath))
             return;
 
+        OpenPathInExplorer(row.FullPath, selectItem: row.IsFileRow);
+    }
+
+    [RelayCommand]
+    private void OpenDiskTreeTargetInExplorer(DiskTreeRow? row)
+    {
+        if (row is null || !row.HasRelocatedTarget)
+            return;
+
+        OpenPathInExplorer(row.ReparseTarget, selectItem: false);
+    }
+
+    [RelayCommand]
+    private Task CopyDiskTreePath(DiskTreeRow? row) =>
+        row is null ? Task.CompletedTask : CopyTextPathAsync(row.FullPath);
+
+    [RelayCommand]
+    private Task CopyDiskTreeTargetPath(DiskTreeRow? row) =>
+        row is null || !row.HasRelocatedTarget ? Task.CompletedTask : CopyTextPathAsync(row.ReparseTarget);
+
+    [RelayCommand]
+    private void LocateRelocatedEntryInTree(DiskTreeRelocatedEntry? entry)
+    {
+        if (entry is null || string.IsNullOrWhiteSpace(entry.SourcePath))
+            return;
+
+        NavigateToDiskTreePathCore(entry.SourcePath, expandTarget: false);
+    }
+
+    [RelayCommand]
+    private void OpenRelocatedEntryTargetInExplorer(DiskTreeRelocatedEntry? entry)
+    {
+        if (entry is null || string.IsNullOrWhiteSpace(entry.TargetPath))
+            return;
+
+        OpenPathInExplorer(entry.TargetPath, selectItem: false);
+    }
+
+    [RelayCommand]
+    private void OpenRelocatedEntrySourceInExplorer(DiskTreeRelocatedEntry? entry)
+    {
+        if (entry is null || string.IsNullOrWhiteSpace(entry.SourcePath))
+            return;
+
+        OpenPathInExplorer(entry.SourcePath, selectItem: false);
+    }
+
+    [RelayCommand]
+    private Task CopyRelocatedEntryTargetPath(DiskTreeRelocatedEntry? entry) =>
+        entry is null ? Task.CompletedTask : CopyTextPathAsync(entry.TargetPath);
+
+    internal static string BuildExplorerArguments(string path, bool selectItem)
+    {
+        var normalized = path.Trim();
+        var root = Path.GetPathRoot(normalized);
+        var isRoot = !string.IsNullOrEmpty(root)
+            && string.Equals(normalized.TrimEnd('\\'), root.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
+
+        if (selectItem && !isRoot)
+            return $"/select,\"{normalized.TrimEnd('\\')}\"";
+
+        if (isRoot)
+            return root!;
+
+        return $"\"{normalized.TrimEnd('\\')}\"";
+    }
+
+    private static void OpenPathInExplorer(string? path, bool selectItem)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+            return;
+
         try
         {
-            var isRoot = string.Equals(
-                row.FullPath.TrimEnd('\\'),
-                (Path.GetPathRoot(row.FullPath) ?? "").TrimEnd('\\'),
-                StringComparison.OrdinalIgnoreCase);
             var psi = new ProcessStartInfo
             {
                 FileName = "explorer.exe",
-                Arguments = isRoot ? $"\"{row.FullPath}\"" : $"/select,\"{row.FullPath}\"",
+                Arguments = BuildExplorerArguments(path, selectItem),
                 UseShellExecute = true,
             };
             Process.Start(psi);
         }
         catch (Exception ex)
         {
-            Log.ZLogWarning(ex, $"Failed to open Explorer for {row.FullPath}");
+            Log.ZLogWarning(ex, $"Failed to open Explorer for {path}");
         }
     }
 
-    [RelayCommand]
-    private async Task CopyDiskTreePath(DiskTreeRow? row)
+    private async Task CopyTextPathAsync(string? path)
     {
-        if (row is null || string.IsNullOrWhiteSpace(row.FullPath))
+        if (string.IsNullOrWhiteSpace(path))
             return;
 
         try
@@ -755,13 +860,13 @@ public partial class MainViewModel
             var owner = (Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.MainWindow;
             if (owner?.Clipboard is { } clipboard)
             {
-                await clipboard.SetTextAsync(row.FullPath);
-                SetStatus("DiskTreePathCopied", row.FullPath);
+                await clipboard.SetTextAsync(path);
+                SetStatus("DiskTreePathCopied", path);
             }
         }
         catch (Exception ex)
         {
-            Log.ZLogWarning(ex, $"Failed to copy path {row.FullPath}");
+            Log.ZLogWarning(ex, $"Failed to copy path {path}");
         }
     }
 
@@ -950,7 +1055,7 @@ public partial class MainViewModel
 
         var item = AllRegisteredDiskSpaceItems.FirstOrDefault(i =>
             string.Equals(i.NameKey, itemNameKey, StringComparison.OrdinalIgnoreCase));
-        if (item is null && !DiskSpaceScannedOnce && !IsDiskSpaceBusy)
+        if (item is null && !_probe && !DiskSpaceScannedOnce && !IsDiskSpaceBusy)
         {
             await ScanDiskSpaceAsync();
             item = AllRegisteredDiskSpaceItems.FirstOrDefault(i =>
@@ -959,11 +1064,49 @@ public partial class MainViewModel
 
         if (item is not null)
         {
-            var group = AllDiskSpaceGroups.FirstOrDefault(g => g.Items.Contains(item));
-            if (group is not null)
-                group.IsExpanded = true;
+            var backingGroup = AllDiskSpaceGroups.FirstOrDefault(g => g.Items.Contains(item));
+            if (backingGroup is not null)
+                backingGroup.IsExpanded = true;
+            var displayedGroup = DiskSpaceGroups.FirstOrDefault(g => g.Items.Contains(item));
+            if (displayedGroup is not null)
+                displayedGroup.IsExpanded = true;
+
+            HighlightDiskSpaceItem(item);
             ScrollToDiskSpaceItemRequested?.Invoke(item);
         }
+    }
+
+    internal void HighlightDiskSpaceItem(DiskSpaceItem item)
+    {
+        if (_highlightedDiskSpaceItem is not null && !ReferenceEquals(_highlightedDiskSpaceItem, item))
+            _highlightedDiskSpaceItem.IsLocatedHighlight = false;
+        _highlightedDiskSpaceItem = item;
+        item.IsLocatedHighlight = true;
+        var version = ++_highlightVersion;
+        _ = ClearDiskSpaceItemHighlightLaterAsync(item, version);
+    }
+
+    internal void ClearDiskSpaceItemHighlight()
+    {
+        _highlightVersion++;
+        if (_highlightedDiskSpaceItem is not null)
+        {
+            _highlightedDiskSpaceItem.IsLocatedHighlight = false;
+            _highlightedDiskSpaceItem = null;
+        }
+    }
+
+    private async Task ClearDiskSpaceItemHighlightLaterAsync(DiskSpaceItem item, int version)
+    {
+        await Task.Delay(2500);
+        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            if (version != _highlightVersion)
+                return;
+            item.IsLocatedHighlight = false;
+            if (ReferenceEquals(_highlightedDiskSpaceItem, item))
+                _highlightedDiskSpaceItem = null;
+        });
     }
 
     private void OnDiskTreeMutationCompleted(DiskTreeActionOutcome? outcome)

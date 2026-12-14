@@ -375,6 +375,10 @@
         <Style Selector="Border.setting-card.large-size:pointerover, Border.setting-card.large-size.preview-hover">
             <Setter Property="BorderBrush" Value="{DynamicResource LargeDiskCardBorderHoverBrush}" />
         </Style>
+        <Style Selector="Border.setting-card.located-highlight">
+            <Setter Property="Background" Value="{DynamicResource AccentTintBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+        </Style>
 
         <!-- Semantic Banner Cards -->
         <Style Selector="Border.banner-warning">
@@ -1179,6 +1183,15 @@
         <Style Selector="Border.tree-status-pill.status-neutral TextBlock">
             <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}" />
         </Style>
+        <Style Selector="MenuItem.menu-danger">
+            <Setter Property="Foreground" Value="{DynamicResource DangerForegroundBrush}" />
+        </Style>
+        <Style Selector="MenuItem.menu-danger:disabled">
+            <Setter Property="Foreground" Value="{DynamicResource TertiaryTextBrush}" />
+        </Style>
+        <Style Selector="MenuItem.menu-ai PathIcon">
+            <Setter Property="Foreground" Value="{DynamicResource AiAskForegroundBrush}" />
+        </Style>
     </Window.Styles>
 
     <Design.DataContext>
@@ -1915,7 +1928,8 @@
                                                     <Border
                                                         Classes="relocated-entry"
                                                         ToolTip.Tip="{Binding RouteSummary}"
-                                                        PointerPressed="DiskTreeRelocatedEntry_OnPointerPressed">
+                                                        PointerPressed="DiskTreeRelocatedEntry_OnPointerPressed"
+                                                        ContextRequested="DiskTreeRelocatedEntry_OnContextRequested">
                                                         <StackPanel Spacing="5">
                                                             <Grid ColumnDefinitions="Auto,*">
                                                                 <TextBlock
@@ -2367,7 +2381,7 @@
                                 </DataTemplate>
                                 <!-- Cleanup Row -->
                                 <DataTemplate DataType="local:DiskSpaceCleanupItem" x:DataType="local:DiskSpaceCleanupItem">
-                                    <Border Classes="setting-card" Margin="0,0,0,8" Classes.large-size="{Binding IsLargeSize}">
+                                    <Border Classes="setting-card" Margin="0,0,0,8" Classes.large-size="{Binding IsLargeSize}" Classes.located-highlight="{Binding IsLocatedHighlight}">
                                         <Grid ColumnDefinitions="* Auto">
                                             <Grid ColumnDefinitions="Auto *" RowDefinitions="Auto Auto Auto Auto">
                                                 <CheckBox
@@ -2484,7 +2498,7 @@
 
                                 <!-- Hibernation Row -->
                                 <DataTemplate DataType="local:HibernationDiskSpaceItem" x:DataType="local:HibernationDiskSpaceItem">
-                                    <Border Classes="setting-card" Margin="0,0,0,8" Classes.large-size="{Binding IsLargeSize}">
+                                    <Border Classes="setting-card" Margin="0,0,0,8" Classes.large-size="{Binding IsLargeSize}" Classes.located-highlight="{Binding IsLocatedHighlight}">
                                         <Grid ColumnDefinitions="* Auto">
                                             <StackPanel Grid.Column="0" Margin="0,0,24,0" Spacing="5">
                                                 <StackPanel Orientation="Horizontal" Spacing="8">
@@ -2569,7 +2583,7 @@
 
                                 <!-- Relocation Row -->
                                 <DataTemplate DataType="local:DiskSpaceRelocationItem" x:DataType="local:DiskSpaceRelocationItem">
-                                    <Border Classes="setting-card" Margin="0,0,0,8" Classes.large-size="{Binding IsLargeSize}">
+                                    <Border Classes="setting-card" Margin="0,0,0,8" Classes.large-size="{Binding IsLargeSize}" Classes.located-highlight="{Binding IsLocatedHighlight}">
                                         <Grid ColumnDefinitions="* Auto">
                                             <Grid Grid.Column="0" ColumnDefinitions="Auto *" RowDefinitions="Auto Auto Auto Auto Auto">
                                                 <CheckBox
@@ -2748,6 +2762,7 @@
                         ClipToBounds="True"
                         Focusable="True"
                         KeyDown="DiskTreePanel_OnKeyDown"
+                        ContextRequested="DiskTreePanel_OnContextRequested"
                         IsVisible="{Binding IsDiskSpaceTreeMode}">
                         <Grid RowDefinitions="Auto,*">
                             <!-- Fixed Aligned Column Header -->
@@ -2817,7 +2832,8 @@
                                             <Border
                                                 Classes="tree-row"
                                                 Classes.selected="{Binding IsSelected}"
-                                                PointerPressed="DiskTreeRow_OnPointerPressed">
+                                                PointerPressed="DiskTreeRow_OnPointerPressed"
+                                                ContextRequested="DiskTreeRow_OnContextRequested">
                                                 <DockPanel LastChildFill="True">
                                                     <!-- Column 6: Actions -->
                                                     <Border DockPanel.Dock="Right" Classes="tree-col-actions">
@@ -2865,30 +2881,9 @@
                                                             <Button
                                                                 Classes="tree-action-more"
                                                                 IsVisible="{Binding ShowMoreButton}"
-                                                                ToolTip.Tip="{l:Localize DiskTreeActionMore}">
+                                                                ToolTip.Tip="{l:Localize DiskTreeActionMore}"
+                                                                Click="DiskTreeMoreButton_OnClick">
                                                                 <TextBlock Classes="glyph" FontSize="12" Text="&#xE712;" />
-                                                                <Button.Flyout>
-                                                                    <MenuFlyout Placement="BottomEdgeAlignedRight">
-                                                                        <MenuItem
-                                                                            Header="{l:Localize DiskTreeMenuOpenInExplorer}"
-                                                                            Command="{Binding $parent[Window].((local:MainViewModel)DataContext).OpenDiskTreePathInExplorerCommand}"
-                                                                            CommandParameter="{Binding}" />
-                                                                        <MenuItem
-                                                                            Header="{l:Localize DiskTreeMenuCopyPath}"
-                                                                            Command="{Binding $parent[Window].((local:MainViewModel)DataContext).CopyDiskTreePathCommand}"
-                                                                            CommandParameter="{Binding}" />
-                                                                        <MenuItem
-                                                                            Header="{l:Localize DiskTreeMenuRescanFolder}"
-                                                                            IsVisible="{Binding CanRescanSubtree}"
-                                                                            Command="{Binding $parent[Window].((local:MainViewModel)DataContext).RescanDiskTreeRowCommand}"
-                                                                            CommandParameter="{Binding}" />
-                                                                        <Separator />
-                                                                        <MenuItem
-                                                                            Header="{l:Localize AiAsk}"
-                                                                            Command="{Binding $parent[Window].((local:MainViewModel)DataContext).AskAiForDiskTreeRowCommand}"
-                                                                            CommandParameter="{Binding}" />
-                                                                    </MenuFlyout>
-                                                                </Button.Flyout>
                                                             </Button>
                                                         </StackPanel>
                                                     </Border>
