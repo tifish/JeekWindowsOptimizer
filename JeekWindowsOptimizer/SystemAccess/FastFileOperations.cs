@@ -37,6 +37,8 @@ internal static class FastFileOperations
     private const uint FileAttributeArchive = 0x00000020;
     private const uint FileAttributeNormal = 0x00000080;
     private const uint FileAttributeReparsePoint = 0x00000400;
+    private const uint FileAttributeRecallOnOpen = 0x00040000;
+    private const uint FileAttributeRecallOnDataAccess = 0x00400000;
 
     private const uint FileFlagBackupSemantics = 0x02000000;
     private const uint FileFlagSequentialScan = 0x08000000;
@@ -999,7 +1001,9 @@ internal static class FastFileOperations
     internal readonly record struct CollectedLink(
         string SourceExt,
         string TargetExt,
-        bool IsDirectory
+        bool IsDirectory,
+        uint ReparseTag = 0,
+        uint Attributes = 0
     );
 
     internal sealed class CollectedTree
@@ -1009,6 +1013,12 @@ internal static class FastFileOperations
         public List<CollectedLink> Links { get; } = [];
         public long TotalBytes { get; set; }
     }
+
+    internal static bool IsWofRegularFile(bool isDirectory, uint attributes, uint reparseTag) =>
+        !isDirectory
+        && (attributes & FileAttributeReparsePoint) != 0
+        && reparseTag == ReparsePointInfo.TagWof
+        && (attributes & (FileAttributeRecallOnDataAccess | FileAttributeRecallOnOpen)) == 0;
 
     /// <summary>
     ///     Collects all directories, files (with size, attributes, and FILETIME timestamps),
@@ -1083,9 +1093,30 @@ internal static class FastFileOperations
                     var childSrc = JoinChild(srcExt, name);
                     var childDst = JoinChild(dstExt, name);
 
-                    if ((attrs & FileAttributeReparsePoint) != 0)
+                    var isReparse = (attrs & FileAttributeReparsePoint) != 0;
+                    var hasRecallAttr = (attrs & (FileAttributeRecallOnDataAccess | FileAttributeRecallOnOpen)) != 0;
+                    var reparseTag = isReparse ? findData.dwReserved0 : 0u;
+
+                    if (isReparse || hasRecallAttr)
                     {
-                        linkBag.Add(new CollectedLink(childSrc, childDst, isDir));
+                        // WOF-compressed regular files (0x80000017 without cloud recall attributes)
+                        // transparently decompress on normal read; collect them as regular files.
+                        if (IsWofRegularFile(isDir, attrs, reparseTag))
+                        {
+                            var wofLength = ((long)findData.nFileSizeHigh << 32) | findData.nFileSizeLow;
+                            fileBag.Add(new CollectedFile(
+                                childSrc,
+                                childDst,
+                                wofLength,
+                                attrs,
+                                findData.ftCreationTime.ToInt64(),
+                                findData.ftLastWriteTime.ToInt64()
+                            ));
+                            localBytes = checked(localBytes + wofLength);
+                            continue;
+                        }
+
+                        linkBag.Add(new CollectedLink(childSrc, childDst, isDir, reparseTag, attrs));
                         continue;
                     }
 
@@ -1572,11 +1603,12 @@ internal static class FastFileOperations
                 TryPreallocate(dstHandle, file.Length);
 
             long written = 0;
+            var pauseGate = PauseGate.Current;
             fixed (byte* ptr = buffer)
             {
                 while (true)
                 {
-                    cancellationToken.ThrowIfCancellationRequested();
+                    CheckPauseOrCancel(pauseGate, cancellationToken);
                     if (!ReadFile(srcHandle, ptr, (uint)buffer.Length, out var bytesRead, IntPtr.Zero))
                         ThrowWin32(Marshal.GetLastWin32Error());
                     if (bytesRead == 0)
@@ -1673,9 +1705,10 @@ internal static class FastFileOperations
             TryPreallocate(dstHandle, file.Length);
 
             long totalWritten = 0;
+            var pauseGate = PauseGate.Current;
             while (true)
             {
-                cancellationToken.ThrowIfCancellationRequested();
+                CheckPauseOrCancel(pauseGate, cancellationToken);
                 var currentRead = ReadChunkManaged(srcHandle, buf, LargeFileBufferBytes);
                 if (currentRead == 0)
                     break;

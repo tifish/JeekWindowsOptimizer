@@ -163,6 +163,15 @@ internal static class DebugMcpServer
             ToolText(await VirtualDiskMigrationProbe.RunNativeWslAsync()));
         host.AddTool("developer_cache_migration_probe", async _ =>
             ToolText(await DeveloperCacheMigrationProbe.RunAsync()));
+        host.AddTool("disk_space_tree_scan", DiskSpaceTreeScanAsync);
+        host.AddTool("disk_space_tree_list", DiskSpaceTreeListAsync);
+        host.AddTool("disk_space_tree_plan", DiskSpaceTreePlanAsync);
+        host.AddTool("directory_relocation_probe", async args =>
+        {
+            var text = await DirectoryRelocationProbe.RunAsync(args["scenario"]?.GetValue<string>() ?? "all");
+            return ToolText(text, isError: !text.StartsWith("ALL PASSED", StringComparison.Ordinal));
+        });
+        host.AddTool("disk_space_tree_action", DiskSpaceTreeActionAsync);
         static async Task<string> QueueProbeAsync(string scenario) =>
             scenario switch
             {
@@ -1219,6 +1228,209 @@ internal static class DebugMcpServer
             : $"succeeded={succeeded} failed={failed}\nstatus={await OnUiAsync(() => RequireMainVm().StatusMessage)}\n";
         return ToolText(header + text, timedOut);
     }
+
+    private static async Task<JsonObject> DiskSpaceTreeScanAsync(JsonObject args)
+    {
+        var root = args["root"]?.GetValue<string>();
+        var forceWin32 = args["force_win32"]?.GetValue<bool>() ?? false;
+        var timeout = TimeSpan.FromSeconds(Math.Clamp(args["timeout_seconds"]?.GetValue<int>() ?? 120, 1, 1800));
+
+        var tree = await OnUiAsync(() => RequireMainVm().DiskTreeIndex);
+        using var cts = new CancellationTokenSource(timeout);
+        var result = await tree.ScanAsync(root, forceWin32, progress: null, cts.Token);
+        var topChildren = tree.GetChildren(result.RootPath, includeDirectFiles: true, limit: 20, cts.Token);
+        var relocated = tree.GetRelocatedDirectories();
+
+        var sb = new StringBuilder();
+        sb.AppendLine($"root={result.RootPath}");
+        sb.AppendLine($"engine={result.Engine}");
+        sb.AppendLine($"elapsedMs={result.ElapsedMilliseconds}");
+        sb.AppendLine($"indexedBytes={result.IndexedBytes} ({ByteSize.Format(result.IndexedBytes)})");
+        sb.AppendLine($"volumeTotalBytes={result.VolumeTotalBytes} ({ByteSize.Format(result.VolumeTotalBytes)}) volumeFreeBytes={result.VolumeFreeBytes} ({ByteSize.Format(result.VolumeFreeBytes)})");
+        sb.AppendLine($"totalFiles={result.TotalFiles} totalDirectories={result.TotalDirectories} relocatedCount={relocated.Count}");
+        sb.AppendLine($"topEntries ({topChildren.Count}):");
+        foreach (var child in topChildren)
+        {
+            var share = result.IndexedBytes > 0 ? child.SizeBytes * 100.0 / result.IndexedBytes : 0;
+            var kind = child.IsJunction ? "junction"
+                : child.IsSymbolicLink ? "symlink"
+                : child.IsDirectory ? "dir"
+                : "file";
+            var extra = child.ReparseTarget is not null ? $" -> {child.ReparseTarget}" : "";
+            sb.AppendLine($"  [{kind}] {child.Name} size={child.SizeBytes} ({ByteSize.Format(child.SizeBytes)}, {share:0.0}%) files={child.SubtreeFileCount} dirs={child.SubtreeDirCount}{extra}");
+        }
+        return ToolText(sb.ToString());
+    }
+
+    private static async Task<JsonObject> DiskSpaceTreeListAsync(JsonObject args)
+    {
+        var pathArg = args["path"]?.GetValue<string>();
+        var includeFiles = args["include_files"]?.GetValue<bool>() ?? true;
+        var limit = Math.Clamp(args["limit"]?.GetValue<int>() ?? 100, 1, 1000);
+
+        var tree = await OnUiAsync(() => RequireMainVm().DiskTreeIndex);
+        if (!tree.HasIndex)
+            await tree.ScanAsync(DiskSpaceItemManager.SystemDriveRoot);
+
+        var targetPath = string.IsNullOrWhiteSpace(pathArg) ? tree.RootPath : DirectoryJunction.NormalizeDisplayPath(pathArg);
+        var node = tree.FindNode(targetPath);
+        if (node is null)
+            return ToolText($"Path not found in current tree index (root={tree.RootPath}): {targetPath}", isError: true);
+
+        var children = tree.GetChildren(targetPath, includeFiles, limit);
+        var guardCtx = DiskPathGuardContext.CreateLive();
+        var mapperCtx = RelocationPathMapperContext.CreateLive();
+        var rootTotal = tree.Root?.SizeBytes ?? 0;
+
+        var sb = new StringBuilder();
+        sb.AppendLine($"path={node.FullPath} engine={tree.Engine} size={node.SizeBytes} ({ByteSize.Format(node.SizeBytes)}) directFiles={node.DirectFileCount} subtreeFiles={node.SubtreeFileCount} subtreeDirs={node.SubtreeDirCount} isReparse={node.IsReparsePoint} reparseTag=0x{node.ReparseTag:X8} accessDenied={node.IsAccessDenied}");
+        sb.AppendLine($"entries={children.Count}");
+
+        foreach (var child in children)
+        {
+            var kind = child.IsJunction ? "junction"
+                : child.IsSymbolicLink ? "symlink"
+                : child.IsCloudPlaceholder && child.IsDirectory ? "cloud_dir"
+                : child.IsCloudPlaceholder ? "cloud_file"
+                : child.IsDirectory ? "dir"
+                : "file";
+            var guard = DiskPathGuard.Evaluate(child.FullPath, DiskPathAction.Relocate, includeRuntimeChecks: false, guardCtx);
+            var route = child.IsDirectory
+                ? RelocationPathMapper.Resolve(child.FullPath, null, mapperCtx)
+                : null;
+            var parentPct = child.ShareOfParent * 100.0;
+            var volPct = rootTotal > 0 ? child.SizeBytes * 100.0 / rootTotal : 0;
+
+            sb.Append($"  [{kind}] {child.Name} | size={child.SizeBytes} ({ByteSize.Format(child.SizeBytes)}) | parent={parentPct:0.0}% vol={volPct:0.0}%");
+            if (child.IsDirectory)
+                sb.Append($" | files={child.SubtreeFileCount} dirs={child.SubtreeDirCount}");
+            if (child.IsReparsePoint)
+                sb.Append($" | tag=0x{child.ReparseTag:X8} target={child.ReparseTarget ?? "(unknown)"} relocated={child.IsRelocatedJunction}");
+            if (child.IsAccessDenied)
+                sb.Append(" | accessDenied=true");
+            sb.Append($" | guard={guard.Tier}({guard.ReasonCode})");
+            if (route is not null)
+                sb.Append($" | route={route.Route}" + (route.DedicatedItemNameKey is not null ? $"({route.DedicatedItemNameKey})" : ""));
+            sb.AppendLine();
+        }
+
+        if (string.Equals(node.FullPath, tree.RootPath, StringComparison.OrdinalIgnoreCase))
+        {
+            var relocated = tree.GetRelocatedDirectories();
+            sb.AppendLine($"relocatedInventory={relocated.Count}");
+            foreach (var rec in relocated)
+                sb.AppendLine($"  relocated: {rec.SourcePath} -> {rec.TargetPath} managed={rec.IsManaged} linkExists={rec.LinkExists} targetExists={rec.TargetExists} lastKnownBytes={rec.LastKnownBytes}");
+        }
+
+        return ToolText(sb.ToString());
+    }
+
+    private static async Task<JsonObject> DiskSpaceTreePlanAsync(JsonObject args)
+    {
+        var path = McpHost.RequiredString(args, "path");
+        var actionStr = (args["action"]?.GetValue<string>() ?? "relocate").Trim().ToLowerInvariant();
+        var targetDrive = args["target_drive"]?.GetValue<string>();
+        var deleteModeStr = (args["junction_delete_mode"]?.GetValue<string>() ?? "").Trim().ToLowerInvariant();
+        var checkLocks = args["check_locks"]?.GetValue<bool>() ?? true;
+
+        var action = actionStr switch
+        {
+            "relocate" => DiskPathAction.Relocate,
+            "restore" => DiskPathAction.Restore,
+            "delete" => DiskPathAction.Delete,
+            _ => throw new ArgumentException("action must be relocate | restore | delete."),
+        };
+        var deleteMode = ParseJunctionDeleteMode(deleteModeStr);
+        var tree = await OnUiAsync(() => RequireMainVm().DiskTreeIndex);
+
+        var plan = await Task.Run(() =>
+            DirectoryJunctionRelocator.Plan(
+                path,
+                action,
+                targetDrive,
+                deleteMode,
+                checkLocks,
+                tree.HasIndex ? tree : null
+            )
+        );
+
+        var sb = new StringBuilder();
+        sb.AppendLine($"sourcePath={plan.SourcePath}");
+        sb.AppendLine($"action={plan.Action}");
+        sb.AppendLine($"canProceed={plan.CanProceed}");
+        sb.AppendLine($"guardTier={plan.Guard.Tier} reasonCode={plan.Guard.ReasonCode}");
+        if (plan.Guard.Reasons.Count > 0)
+            sb.AppendLine($"guardReasons={string.Join(" | ", plan.Guard.Reasons)}");
+        sb.AppendLine($"route={plan.Route.Route} dedicatedItem={plan.Route.DedicatedItemNameKey ?? ""} dedicatedKind={plan.Route.DedicatedKind ?? ""} allowJunctionFallback={plan.Route.AllowJunctionFallback}");
+        sb.AppendLine($"mappedTargetPath={plan.ResolvedTargetPath ?? plan.Route.MappedTargetPath ?? ""}");
+        sb.AppendLine($"isSourceJunction={plan.IsSourceJunction} currentJunctionTarget={plan.CurrentJunctionTarget ?? ""}");
+        sb.AppendLine($"requiredBytes={plan.RequiredBytes} ({ByteSize.Format(plan.RequiredBytes)}) availableBytes={plan.AvailableBytes} ({ByteSize.Format(plan.AvailableBytes)})");
+        sb.AppendLine($"lockingProcesses={plan.Guard.LockingProcesses.Count}");
+        foreach (var proc in plan.Guard.LockingProcesses)
+            sb.AppendLine($"  lock: pid={proc.ProcessId} name={proc.ProcessName} app=\"{proc.ApplicationName}\" source={proc.Source} exe={proc.ExecutablePath ?? ""}");
+        sb.AppendLine($"matchingServices={plan.Guard.MatchingServices.Count}");
+        foreach (var svc in plan.Guard.MatchingServices)
+            sb.AppendLine($"  service: name={svc.ServiceName} display=\"{svc.DisplayName}\" running={svc.IsRunning} image={svc.ImagePath}");
+        if (plan.ValidationErrors.Count > 0)
+            sb.AppendLine($"validationErrors={string.Join(" | ", plan.ValidationErrors)}");
+
+        return ToolText(sb.ToString());
+    }
+
+    private static async Task<JsonObject> DiskSpaceTreeActionAsync(JsonObject args)
+    {
+        var path = McpHost.RequiredString(args, "path");
+        var actionStr = McpHost.RequiredString(args, "action").Trim().ToLowerInvariant();
+        var confirm = args["confirm"]?.GetValue<bool>() ?? false;
+        if (!confirm)
+            return ToolText("Refused: confirm=true is required to execute disk_space_tree_action.", isError: true);
+
+        var action = actionStr switch
+        {
+            "relocate" => DiskPathAction.Relocate,
+            "restore" => DiskPathAction.Restore,
+            "delete" => DiskPathAction.Delete,
+            _ => throw new ArgumentException("action must be relocate | restore | delete."),
+        };
+        var targetDrive = args["target_drive"]?.GetValue<string>();
+        var deleteMode = ParseJunctionDeleteMode((args["junction_delete_mode"]?.GetValue<string>() ?? "").Trim().ToLowerInvariant());
+        var confirmHighRisk = args["confirm_high_risk"]?.GetValue<bool>() ?? false;
+        var allowJunctionForDedicated = args["allow_junction_for_dedicated"]?.GetValue<bool>() ?? false;
+        var timeout = TimeSpan.FromSeconds(Math.Clamp(args["timeout_seconds"]?.GetValue<int>() ?? 1800, 1, 7200));
+
+        var work = OnUiAsync(() => RequireMainVm().ExecuteDiskTreeActionAsync(
+            path,
+            action,
+            targetDrive,
+            deleteMode,
+            confirmHighRisk,
+            allowJunctionForDedicated
+        )).Unwrap();
+
+        var timedOut = await WaitWithTimeoutAsync(work, timeout);
+        if (timedOut)
+            return ToolText("TIMED OUT waiting for queued tree action; it keeps running.", isError: true);
+
+        var outcome = await work;
+        var text = $"succeeded={outcome.Succeeded}\n"
+            + $"cancelled={outcome.Cancelled}\n"
+            + $"action={outcome.Action}\n"
+            + $"sourcePath={outcome.SourcePath}\n"
+            + $"targetPath={outcome.TargetPath ?? ""}\n"
+            + $"freedBytes={outcome.FreedBytes} ({ByteSize.Format(outcome.FreedBytes)})\n"
+            + $"transferredBytes={outcome.TransferredBytes} ({ByteSize.Format(outcome.TransferredBytes)})\n"
+            + $"leftoverCount={outcome.LeftoverCount}\n"
+            + $"error={outcome.Error ?? ""}";
+        return ToolText(text, isError: !outcome.Succeeded);
+    }
+
+    private static JunctionDeleteMode ParseJunctionDeleteMode(string value) => value switch
+    {
+        "" => JunctionDeleteMode.Unspecified,
+        "link_only" or "linkonly" => JunctionDeleteMode.LinkOnly,
+        "link_and_target" or "linkandtarget" => JunctionDeleteMode.LinkAndTarget,
+        _ => throw new ArgumentException("junction_delete_mode must be link_only | link_and_target."),
+    };
 
     #endregion
 

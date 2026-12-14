@@ -22,6 +22,14 @@ internal enum AutoUpdateInterval
     Never,
 }
 
+internal sealed class RelocatedDirectoryRecord
+{
+    public string SourcePath { get; set; } = "";
+    public string TargetPath { get; set; } = "";
+    public DateTimeOffset RelocatedAtUtc { get; set; }
+    public long LastKnownBytes { get; set; }
+}
+
 /// <summary>
 ///     Machine-bound settings that must not roam (e.g. which storage location this install uses).
 ///     Always stored in <c>%LocalAppData%\&lt;App&gt;\Config</c>, regardless of storage location.
@@ -33,6 +41,8 @@ internal sealed class MachineSettings
     public string? CustomStoragePath { get; set; }
 
     public Dictionary<string, string>? DiskSpaceGroupTargetDrives { get; set; }
+
+    public List<RelocatedDirectoryRecord>? RelocatedDirectories { get; set; }
 }
 
 /// <summary>Machine-independent user preferences. Stored according to the active <see cref="StorageLocation" />.</summary>
@@ -269,6 +279,81 @@ internal static class AppSettingsStore
             return;
         Machine.DiskSpaceGroupTargetDrives[groupNameKey] = driveRoot;
         SaveMachine();
+    }
+
+    public static List<RelocatedDirectoryRecord> GetRelocatedDirectories()
+    {
+        lock (SettingsLock)
+        {
+            if (Machine.RelocatedDirectories is not { Count: > 0 } list)
+                return [];
+            return list
+                .Select(r => new RelocatedDirectoryRecord
+                {
+                    SourcePath = r.SourcePath,
+                    TargetPath = r.TargetPath,
+                    RelocatedAtUtc = r.RelocatedAtUtc,
+                    LastKnownBytes = r.LastKnownBytes,
+                })
+                .ToList();
+        }
+    }
+
+    public static bool IsManagedRelocatedSource(string sourcePath)
+    {
+        if (string.IsNullOrWhiteSpace(sourcePath))
+            return false;
+        var norm = DirectoryJunction.NormalizeDisplayPath(sourcePath);
+        lock (SettingsLock)
+        {
+            return Machine.RelocatedDirectories?.Any(r =>
+                string.Equals(r.SourcePath, norm, StringComparison.OrdinalIgnoreCase)) == true;
+        }
+    }
+
+    public static void UpsertRelocatedDirectory(string sourcePath, string targetPath, long lastKnownBytes)
+    {
+        var normSource = DirectoryJunction.NormalizeDisplayPath(sourcePath);
+        var normTarget = DirectoryJunction.NormalizeDisplayPath(targetPath);
+        lock (SettingsLock)
+        {
+            Machine.RelocatedDirectories ??= [];
+            var existing = Machine.RelocatedDirectories.FirstOrDefault(r =>
+                string.Equals(r.SourcePath, normSource, StringComparison.OrdinalIgnoreCase));
+            if (existing is not null)
+            {
+                existing.TargetPath = normTarget;
+                existing.RelocatedAtUtc = DateTimeOffset.UtcNow;
+                existing.LastKnownBytes = lastKnownBytes;
+            }
+            else
+            {
+                Machine.RelocatedDirectories.Add(new RelocatedDirectoryRecord
+                {
+                    SourcePath = normSource,
+                    TargetPath = normTarget,
+                    RelocatedAtUtc = DateTimeOffset.UtcNow,
+                    LastKnownBytes = lastKnownBytes,
+                });
+            }
+        }
+        SaveMachine();
+    }
+
+    public static void RemoveRelocatedDirectory(string sourcePath)
+    {
+        var normSource = DirectoryJunction.NormalizeDisplayPath(sourcePath);
+        var removed = false;
+        lock (SettingsLock)
+        {
+            if (Machine.RelocatedDirectories is { Count: > 0 } list)
+            {
+                removed = list.RemoveAll(r =>
+                    string.Equals(r.SourcePath, normSource, StringComparison.OrdinalIgnoreCase)) > 0;
+            }
+        }
+        if (removed)
+            SaveMachine();
     }
 
     public static void SaveRoaming(bool forceAllLocal = false)

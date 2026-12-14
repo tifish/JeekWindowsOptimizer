@@ -16,6 +16,8 @@ namespace JeekWindowsOptimizer;
         typeof(JsonStringEnumConverter<StartupDecision>),
     ])]
 [JsonSerializable(typeof(AiPreferences))]
+[JsonSerializable(typeof(RelocatedDirectoryRecord))]
+[JsonSerializable(typeof(List<RelocatedDirectoryRecord>))]
 [JsonSerializable(typeof(MachineSettings))]
 [JsonSerializable(typeof(RoamingSettings))]
 [JsonSerializable(typeof(StartupLocalSettings))]

@@ -12,11 +12,13 @@ public sealed class DiskSpaceOperationQueue : IDisposable
 {
     private sealed record QueueEntry(
         DiskSpaceItem Item,
+        IReadOnlyList<string> LockedPaths,
         Func<CancellationToken, Task<DiskSpaceOperationResult>> Run,
         TaskCompletionSource<DiskSpaceOperationResult> Completion
     );
 
     private readonly List<QueueEntry> _pending = [];
+    private IReadOnlyList<string> _currentLockedPaths = [];
     private CancellationTokenSource? _currentItemCts;
 
     public PauseGate PauseGate { get; } = new();
@@ -40,22 +42,143 @@ public sealed class DiskSpaceOperationQueue : IDisposable
     public bool WasCancelled => CancelledCount > 0;
     public bool RequiresReboot { get; private set; }
 
-    public bool CanEnqueue(DiskSpaceItem item) => !item.IsBusy
-        && item != CurrentItem
-        && !_pending.Any(entry => entry.Item == item);
+    public bool CanEnqueue(DiskSpaceItem item) => CanEnqueue(item, lockedPaths: null);
+
+    public bool CanEnqueue(DiskSpaceItem item, IEnumerable<string>? lockedPaths)
+    {
+        if (item.IsBusy || item == CurrentItem || _pending.Any(entry => entry.Item == item))
+            return false;
+        if (lockedPaths is not null && HasPathConflict(lockedPaths, out _))
+            return false;
+        return true;
+    }
+
+    public static bool PathsOverlap(string pathA, string pathB)
+    {
+        if (string.IsNullOrWhiteSpace(pathA) || string.IsNullOrWhiteSpace(pathB))
+            return false;
+        string a, b;
+        try
+        {
+            a = CanonicalizeForOverlap(pathA);
+            b = CanonicalizeForOverlap(pathB);
+        }
+        catch
+        {
+            return false;
+        }
+
+        if (string.Equals(a, b, StringComparison.OrdinalIgnoreCase))
+            return true;
+        var aPrefix = a.EndsWith('\\') ? a : a + "\\";
+        var bPrefix = b.EndsWith('\\') ? b : b + "\\";
+        return b.StartsWith(aPrefix, StringComparison.OrdinalIgnoreCase)
+            || a.StartsWith(bPrefix, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string CanonicalizeForOverlap(string rawPath)
+    {
+        var normalized = DirectoryJunction.NormalizeDisplayPath(rawPath);
+        // Map local loopback administrative shares (e.g. \\localhost\C$\Foo, \\127.0.0.1\C$\Foo)
+        // to the corresponding local drive path so overlap detection always matches C:\Foo.
+        if (normalized.StartsWith(@"\\", StringComparison.Ordinal))
+        {
+            var rest = normalized[2..];
+            var hostEnd = rest.IndexOf('\\');
+            if (hostEnd > 0 && hostEnd + 2 < rest.Length)
+            {
+                var host = rest[..hostEnd];
+                var afterHost = rest[(hostEnd + 1)..];
+                if ((string.Equals(host, "localhost", StringComparison.OrdinalIgnoreCase)
+                     || string.Equals(host, "127.0.0.1", StringComparison.Ordinal)
+                     || string.Equals(host, Environment.MachineName, StringComparison.OrdinalIgnoreCase))
+                    && afterHost.Length >= 2
+                    && char.IsAsciiLetter(afterHost[0])
+                    && afterHost[1] == '$'
+                    && (afterHost.Length == 2 || afterHost[2] == '\\'))
+                {
+                    var localEquivalent = $"{char.ToUpperInvariant(afterHost[0])}:{(afterHost.Length == 2 ? "\\" : afterHost[2..])}";
+                    return DirectoryJunction.NormalizeDisplayPath(localEquivalent);
+                }
+            }
+        }
+        return normalized;
+    }
+
+    public bool HasPathConflict(IEnumerable<string> paths, out string? conflictingPath)
+    {
+        conflictingPath = null;
+        var candidates = NormalizeLockedPaths(paths);
+        if (candidates.Length == 0)
+            return false;
+
+        foreach (var candidate in candidates)
+        {
+            foreach (var active in _currentLockedPaths)
+            {
+                if (PathsOverlap(candidate, active))
+                {
+                    conflictingPath = active;
+                    return true;
+                }
+            }
+
+            foreach (var entry in _pending)
+            {
+                foreach (var pendingPath in entry.LockedPaths)
+                {
+                    if (PathsOverlap(candidate, pendingPath))
+                    {
+                        conflictingPath = pendingPath;
+                        return true;
+                    }
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private static string[] NormalizeLockedPaths(IEnumerable<string>? paths)
+    {
+        if (paths is null)
+            return [];
+        var list = new List<string>();
+        foreach (var p in paths)
+        {
+            if (string.IsNullOrWhiteSpace(p))
+                continue;
+            try
+            {
+                list.Add(CanonicalizeForOverlap(p));
+            }
+            catch
+            {
+                // Ignore malformed path.
+            }
+        }
+        return list.Count == 0 ? [] : [.. list.Distinct(StringComparer.OrdinalIgnoreCase)];
+    }
 
     public Task<DiskSpaceOperationResult>? Enqueue(DiskSpaceItem item, Func<Task<DiskSpaceOperationResult>> run) =>
-        Enqueue(item, _ => run());
+        Enqueue(item, lockedPaths: null, _ => run());
 
     public Task<DiskSpaceOperationResult>? Enqueue(
         DiskSpaceItem item,
         Func<CancellationToken, Task<DiskSpaceOperationResult>> run
+    ) => Enqueue(item, lockedPaths: null, run);
+
+    public Task<DiskSpaceOperationResult>? Enqueue(
+        DiskSpaceItem item,
+        IEnumerable<string>? lockedPaths,
+        Func<CancellationToken, Task<DiskSpaceOperationResult>> run
     )
     {
-        if (!CanEnqueue(item))
+        var normalizedPaths = NormalizeLockedPaths(lockedPaths);
+        if (!CanEnqueue(item, normalizedPaths))
             return null;
         var completion = new TaskCompletionSource<DiskSpaceOperationResult>(TaskCreationOptions.RunContinuationsAsynchronously);
-        _pending.Add(new QueueEntry(item, run, completion));
+        _pending.Add(new QueueEntry(item, normalizedPaths, run, completion));
         item.QueuePosition = _pending.Count;
         if (!IsRunning)
         {
@@ -179,6 +302,7 @@ public sealed class DiskSpaceOperationQueue : IDisposable
             var entry = _pending[0];
             _pending.RemoveAt(0);
             CurrentItem = entry.Item;
+            _currentLockedPaths = entry.LockedPaths;
             entry.Item.QueuePosition = 0;
             entry.Item.IsPaused = false;
             RenumberPending();
@@ -221,11 +345,13 @@ public sealed class DiskSpaceOperationQueue : IDisposable
                 IsCancelling = false;
                 if (ReferenceEquals(_currentItemCts, itemCts))
                     _currentItemCts = null;
+                _currentLockedPaths = [];
                 CurrentItem = null;
             }
         }
         PauseGate.Resume();
         IsCancelling = false;
+        _currentLockedPaths = [];
         CurrentItem = null;
         IsRunning = false;
         Changed?.Invoke();

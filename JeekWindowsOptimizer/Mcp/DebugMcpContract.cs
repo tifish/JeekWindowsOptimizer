@@ -140,6 +140,51 @@ public static class DebugMcpContract
         Tool("virtual_disk_migration_probe", "Test WSL orchestration and real Docker disk copy/junction/restore against isolated temporary fixtures. Does not move installed distributions or Docker data.", new()),
         Tool("wsl_native_migration_probe", "Create a random temporary WSL 2 distribution, migrate it across two NTFS drives and back, verify its exported filesystem, then unregister only that fixture. Does not move user distributions.", new()),
         Tool("developer_cache_migration_probe", "Test dynamic discovery, native env-var/Maven relocation, internal symlink preservation, read-only files, safety guards, and rollback for developer cache relocation against isolated temporary fixtures. Does not modify real user caches or environment variables.", new()),
+        Tool("disk_space_tree_scan",
+            "Scan the system drive (or an explicit root) into the directory tree space index using NTFS $MFT with Win32 parallel fallback, returning engine type, elapsed time, totals, relocated directory count, and top-level directory summary.",
+            new()
+            {
+                ["root"] = Prop("string", "Optional root directory to scan (default: system drive, e.g. C:\\)."),
+                ["force_win32"] = Prop("boolean", "Force the parallel Win32 fallback scanner instead of NTFS $MFT (default false)."),
+                ["timeout_seconds"] = Prop("integer", "Max seconds to wait (default 120)."),
+            }),
+        Tool("disk_space_tree_list",
+            "List child directories (and optionally lazily enumerated direct files) under a path in the disk space tree with sizes, percentages, file/dir counts, reparse/relocation targets, guard tier, and relocation route.",
+            new()
+            {
+                ["path"] = Prop("string", "Directory path to list (default: current tree root / C:\\)."),
+                ["include_files"] = Prop("boolean", "Include lazily enumerated direct files in this directory (default true)."),
+                ["limit"] = Prop("integer", "Maximum entries to return, 1-1000 (default 100)."),
+            }),
+        Tool("disk_space_tree_plan",
+            "Read-only dry-run planner for relocating, restoring, or permanently deleting a path: reports Tier 0/1/2 safety guard verdict, mapped target path, dedicated migrator route, space check, and active locking processes/services. Changes nothing.",
+            new()
+            {
+                ["path"] = Prop("string", "Absolute file or directory path."),
+                ["action"] = Prop("string", "relocate | restore | delete (default relocate)."),
+                ["target_drive"] = Prop("string", "Target drive letter or root for relocate, e.g. D or D:\\."),
+                ["junction_delete_mode"] = Prop("string", "For deleting a junction: link_only | link_and_target."),
+                ["check_locks"] = Prop("boolean", "Run Restart Manager, running-process, and Windows service checks (default true)."),
+            }, ["path"]),
+        Tool("directory_relocation_probe",
+            "Run isolated Stage 1 directory relocation & tree index regression checks in throwaway temporary folders without touching real user data or MachineSettings.",
+            new()
+            {
+                ["scenario"] = Prop("string", "all (default) | path_rules | guard | unicode_junction | relocate_and_restore | cross_drive_or_retarget | locked_file | cancel_rollback | permanent_delete_and_junction_modes | tree_mft_and_refresh | queue_path_conflict"),
+            }),
+        Tool("disk_space_tree_action",
+            "Execute a relocate, restore, or permanent delete operation on a directory/file through DiskSpaceOperationQueue with path conflict protection and O(Depth) tree refresh. Enforces Tier 0 blocks (unbypassable) and requires confirm=true (and confirm_high_risk=true for Tier 1). Destructive; debug surface only.",
+            new()
+            {
+                ["path"] = Prop("string", "Absolute file or directory path."),
+                ["action"] = Prop("string", "relocate | restore | delete"),
+                ["target_drive"] = Prop("string", "Target drive letter or root for relocate, e.g. D or D:\\."),
+                ["junction_delete_mode"] = Prop("string", "Required when deleting a junction: link_only | link_and_target."),
+                ["confirm"] = Prop("boolean", "Must be true to execute the destructive operation."),
+                ["confirm_high_risk"] = Prop("boolean", "Must be true when the path evaluates to Tier 1 HighRisk (default false)."),
+                ["allow_junction_for_dedicated"] = Prop("boolean", "Allow Junction fallback for Docker or developer cache paths instead of their dedicated migrator (default false; WSL never allows Junction)."),
+                ["timeout_seconds"] = Prop("integer", "Max seconds to wait (default 1800)."),
+            }, ["path", "action", "confirm"]),
         Tool("disk_space_cleanup_probe",
             "Run isolated cleanup regression checks in the app. Does not clean user data.",
             new() { ["scenario"] = Prop("string", "Scenario: accuracy | fast_file_ops | browser | nuget | user_dumps | queue | pause | progress | exit_guard | shadows | hibernation | drivers | graphics | installer_baseline | lcu | developer | ai_tools | app_caches | pnpm | selection | services | disk_cleanup | previous_installation | mft | large_size | confirm_dialog.") }),

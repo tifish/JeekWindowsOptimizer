@@ -42,6 +42,9 @@ public static class NtfsMftScanner
     private const uint AttrEndMarker = 0xFFFFFFFF;
 
     private const uint FileAttrReparsePoint = 0x00000400;
+    private const uint FileAttrOffline = 0x00001000;
+    private const uint FileAttrRecallOnOpen = 0x00040000;
+    private const uint FileAttrRecallOnDataAccess = 0x00400000;
     private const uint FileNameFlagDirectory = 0x10000000;
     private const uint ReparseTagNameSurrogateBit = 0x20000000;
     private const uint ReparseTagWof = 0x80000017;
@@ -820,27 +823,30 @@ public static class NtfsMftScanner
 
     internal sealed class MftIndexBuilder(int recordCount, int recordSize)
     {
-        private const byte FlagInUse = 1 << 0;
-        private const byte FlagDirectory = 1 << 1;
-        private const byte FlagReparsePoint = 1 << 2;
-        private const byte FlagHasParent = 1 << 3;
-        private const byte FlagHasMultipleParents = 1 << 4;
-        private const byte FlagHasWin32DirName = 1 << 5;
-        private const byte FlagStdReparseAttr = 1 << 6;
-        private const byte FlagHasWofReparse = 1 << 7;
+        private const ushort FlagInUse = 1 << 0;
+        private const ushort FlagDirectory = 1 << 1;
+        private const ushort FlagReparsePoint = 1 << 2;
+        private const ushort FlagHasParent = 1 << 3;
+        private const ushort FlagHasMultipleParents = 1 << 4;
+        private const ushort FlagHasWin32DirName = 1 << 5;
+        private const ushort FlagStdReparseAttr = 1 << 6;
+        private const ushort FlagHasNonSurrogateReparse = 1 << 7;
+        private const ushort FlagDehydratedCloud = 1 << 8;
 
         internal sealed class WorkerLocalState
         {
             public readonly List<(int Frn, string Name)> DirNames = [];
             public readonly List<(int Frn, int ParentFrn)> ExtraParents = [];
-            public readonly List<(int BaseFrn, byte FlagsOr, long Size, bool HasSize)> ExtensionUpdates = [];
+            public readonly List<(int Frn, uint ReparseTag)> ReparseTags = [];
+            public readonly List<(int BaseFrn, ushort FlagsOr, long Size, bool HasSize)> ExtensionUpdates = [];
             public readonly List<(int BaseFrn, int ParentFrn, string? DirName, byte Ns, bool IsDir)> ExtensionNames = [];
         }
 
-        private readonly byte[] _flags = new byte[recordCount];
+        private readonly ushort[] _flags = new ushort[recordCount];
         private readonly long[] _fileSizes = new long[recordCount];
         private readonly int[] _firstParent = new int[recordCount];
         private readonly Dictionary<int, string> _dirNames = new();
+        private readonly Dictionary<int, uint> _reparseTags = new();
         private readonly Dictionary<int, List<int>> _hardlinkParents = new();
         private readonly WorkerLocalState _singleThreadLocal = new();
 
@@ -863,13 +869,14 @@ public static class NtfsMftScanner
                 return;
 
             var isDirectory = (recFlags & RecordFlagDirectory) != 0;
-            byte baseFlags = isExtension ? (byte)0 : (byte)(FlagInUse | (isDirectory ? FlagDirectory : 0));
+            ushort baseFlags = isExtension ? (ushort)0 : (ushort)(FlagInUse | (isDirectory ? FlagDirectory : 0));
             long extSize = 0;
             var extHasSize = false;
             var baseHasParent = false;
             var baseFirstParent = 0;
             var baseHasWin32Name = false;
             string? baseDirName = null;
+            uint parsedReparseTag = 0;
 
             var attrOff = (int)MemoryMarshal.Read<ushort>(rec.Slice(20, 2));
             while (attrOff + 16 <= rec.Length)
@@ -895,6 +902,8 @@ public static class NtfsMftScanner
                             var stdAttrs = MemoryMarshal.Read<uint>(rec.Slice(attrOff + valOff + 32, 4));
                             if ((stdAttrs & FileAttrReparsePoint) != 0)
                                 baseFlags |= FlagStdReparseAttr;
+                            if ((stdAttrs & (FileAttrRecallOnDataAccess | FileAttrRecallOnOpen | FileAttrOffline)) != 0)
+                                baseFlags |= FlagDehydratedCloud;
                         }
                         break;
                     }
@@ -907,10 +916,13 @@ public static class NtfsMftScanner
                             if (valLen >= 4 && valOff + 4 <= attrLen)
                             {
                                 var tag = MemoryMarshal.Read<uint>(rec.Slice(attrOff + valOff, 4));
-                                if (tag == ReparseTagWof)
-                                    baseFlags |= FlagHasWofReparse;
-                                else if ((tag & ReparseTagNameSurrogateBit) != 0)
+                                parsedReparseTag = tag;
+                                if ((tag & ReparseTagNameSurrogateBit) != 0)
                                     baseFlags |= FlagReparsePoint;
+                                else if (tag == ReparseTagWof || DirectoryJunction.IsCloudReparseTag(tag))
+                                    baseFlags |= FlagHasNonSurrogateReparse;
+                                else
+                                    baseFlags |= FlagHasNonSurrogateReparse;
                             }
                             else
                             {
@@ -1005,6 +1017,9 @@ public static class NtfsMftScanner
                 attrOff += (int)attrLen;
             }
 
+            if (parsedReparseTag != 0)
+                local.ReparseTags.Add((targetFrn, parsedReparseTag));
+
             if (isExtension)
             {
                 if (baseFlags != 0 || extHasSize)
@@ -1037,6 +1052,9 @@ public static class NtfsMftScanner
         {
             foreach (var (frn, name) in w.DirNames)
                 _dirNames[frn] = name;
+
+            foreach (var (frn, tag) in w.ReparseTags)
+                _reparseTags[frn] = tag;
 
             foreach (var (frn, parentFrn) in w.ExtraParents)
                 AddFileParent(frn, parentFrn);
@@ -1102,6 +1120,7 @@ public static class NtfsMftScanner
 
             var directFileBytes = new long[recordCount];
             var directHardlinkBytes = new long[recordCount];
+            var directFileCount = new int[recordCount];
             var hardlinks = new List<NtfsHardlink>(_hardlinkParents.Count);
             var dirCount = 0;
             var fileCount = 0;
@@ -1113,8 +1132,10 @@ public static class NtfsMftScanner
                     continue;
 
                 var isDir = (f & FlagDirectory) != 0;
+                // Only NameSurrogate reparse points (junctions, symlinks) or unknown/unparsed reparse points
+                // block descent. Non-surrogate reparse points such as WOF and Cloud placeholders are traversed normally.
                 var reparse = (f & FlagReparsePoint) != 0
-                    || ((f & FlagStdReparseAttr) != 0 && (isDir || (f & FlagHasWofReparse) == 0));
+                    || ((f & FlagStdReparseAttr) != 0 && (f & FlagHasNonSurrogateReparse) == 0);
                 isReparse[frn] = reparse;
 
                 if (isDir)
@@ -1136,25 +1157,36 @@ public static class NtfsMftScanner
                     if (reparse || (f & FlagHasParent) == 0)
                         continue;
 
-                    var size = _fileSizes[frn];
-                    if (size <= 0)
-                        continue;
+                    // Dehydrated cloud-only placeholder files occupy 0 local bytes on disk.
+                    var isDehydratedCloud = (f & FlagDehydratedCloud) != 0
+                        && _reparseTags.TryGetValue(frn, out var fileTag)
+                        && DirectoryJunction.IsCloudReparseTag(fileTag);
+                    var size = isDehydratedCloud ? 0L : _fileSizes[frn];
 
                     if ((f & FlagHasMultipleParents) != 0 && _hardlinkParents.TryGetValue(frn, out var parents))
                     {
                         var parentArr = parents.ToArray();
-                        hardlinks.Add(new NtfsHardlink(size, parentArr));
+                        if (size > 0)
+                            hardlinks.Add(new NtfsHardlink(size, parentArr));
                         foreach (var p in parentArr)
                         {
                             if ((uint)p < (uint)recordCount)
-                                directHardlinkBytes[p] += size;
+                            {
+                                directFileCount[p]++;
+                                if (size > 0)
+                                    directHardlinkBytes[p] += size;
+                            }
                         }
                     }
                     else
                     {
                         var p = _firstParent[frn];
                         if ((uint)p < (uint)recordCount)
-                            directFileBytes[p] += size;
+                        {
+                            directFileCount[p]++;
+                            if (size > 0)
+                                directFileBytes[p] += size;
+                        }
                     }
                 }
             }
@@ -1163,6 +1195,8 @@ public static class NtfsMftScanner
             var tout = new int[recordCount];
             var subtreeBytes = new long[recordCount];
             var subtreeAllBytes = new long[recordCount];
+            var subtreeFileCount = new int[recordCount];
+            var subtreeDirCount = new int[recordCount];
             var timer = 0;
 
             if (RootDirectoryFrn < recordCount && (_flags[RootDirectoryFrn] & (FlagInUse | FlagDirectory)) == (FlagInUse | FlagDirectory))
@@ -1181,6 +1215,8 @@ public static class NtfsMftScanner
                     tin[node] = ++timer;
                     subtreeBytes[node] = directFileBytes[node];
                     subtreeAllBytes[node] = directFileBytes[node] + directHardlinkBytes[node];
+                    subtreeFileCount[node] = directFileCount[node];
+                    subtreeDirCount[node] = 0;
                     stackNode[top] = node;
                     stackNextChild[top] = isReparse[node] ? -1 : firstChild[node];
                     top++;
@@ -1195,8 +1231,15 @@ public static class NtfsMftScanner
                     if (child != -1)
                     {
                         stackNextChild[idx] = nextSibling[child];
-                        if (tin[child] == 0 && !isReparse[child])
+                        if (isReparse[child])
+                        {
+                            // Count the visible reparse directory entry itself without descending into its target.
+                            subtreeDirCount[u]++;
+                        }
+                        else if (tin[child] == 0)
+                        {
                             Push(child);
+                        }
                     }
                     else
                     {
@@ -1207,6 +1250,8 @@ public static class NtfsMftScanner
                             var parent = stackNode[top - 1];
                             subtreeBytes[parent] += subtreeBytes[u];
                             subtreeAllBytes[parent] += subtreeAllBytes[u];
+                            subtreeFileCount[parent] += subtreeFileCount[u];
+                            subtreeDirCount[parent] += subtreeDirCount[u] + 1;
                         }
                     }
                 }
@@ -1221,12 +1266,19 @@ public static class NtfsMftScanner
                 scanMilliseconds,
                 firstChild,
                 nextSibling,
+                _firstParent,
                 isReparse,
                 tin,
                 tout,
+                directFileBytes,
+                directHardlinkBytes,
+                directFileCount,
                 subtreeBytes,
                 subtreeAllBytes,
-                _dirNames
+                subtreeFileCount,
+                subtreeDirCount,
+                _dirNames,
+                _reparseTags
             );
         }
     }
@@ -1340,6 +1392,19 @@ public sealed class NtfsScanScope : IDisposable
     }
 }
 
+/// <summary>Read-only directory entry projection from an <see cref="NtfsVolumeSnapshot" />.</summary>
+public readonly record struct NtfsDirectoryEntry(
+    int Frn,
+    string Name,
+    long SubtreeBytes,
+    long DirectFileBytes,
+    int DirectFileCount,
+    int SubtreeFileCount,
+    int SubtreeDirCount,
+    bool IsNameSurrogateReparse,
+    uint ReparseTag
+);
+
 /// <summary>Immutable in-memory NTFS directory-size index built from a single <c>$MFT</c> pass.</summary>
 public sealed class NtfsVolumeSnapshot
 {
@@ -1347,12 +1412,19 @@ public sealed class NtfsVolumeSnapshot
 
     private readonly int[] _firstChild;
     private readonly int[] _nextSibling;
+    private readonly int[] _parentFrn;
     private readonly bool[] _isReparse;
     private readonly int[] _tin;
     private readonly int[] _tout;
+    private readonly long[] _directFileBytes;
+    private readonly long[] _directHardlinkBytes;
+    private readonly int[] _directFileCount;
     private readonly long[] _subtreeBytes;
     private readonly long[] _subtreeAllBytes;
+    private readonly int[] _subtreeFileCount;
+    private readonly int[] _subtreeDirCount;
     private readonly Dictionary<int, string> _dirNames;
+    private readonly Dictionary<int, uint> _reparseTags;
     private readonly NtfsHardlink[] _hardlinks;
 
     public string VolumeRoot { get; }
@@ -1371,12 +1443,19 @@ public sealed class NtfsVolumeSnapshot
         long scanMilliseconds,
         int[] firstChild,
         int[] nextSibling,
+        int[] parentFrn,
         bool[] isReparse,
         int[] tin,
         int[] tout,
+        long[] directFileBytes,
+        long[] directHardlinkBytes,
+        int[] directFileCount,
         long[] subtreeBytes,
         long[] subtreeAllBytes,
-        Dictionary<int, string> dirNames
+        int[] subtreeFileCount,
+        int[] subtreeDirCount,
+        Dictionary<int, string> dirNames,
+        Dictionary<int, uint> reparseTags
     )
     {
         VolumeRoot = volumeRoot;
@@ -1387,12 +1466,162 @@ public sealed class NtfsVolumeSnapshot
         ScanMilliseconds = scanMilliseconds;
         _firstChild = firstChild;
         _nextSibling = nextSibling;
+        _parentFrn = parentFrn;
         _isReparse = isReparse;
         _tin = tin;
         _tout = tout;
+        _directFileBytes = directFileBytes;
+        _directHardlinkBytes = directHardlinkBytes;
+        _directFileCount = directFileCount;
         _subtreeBytes = subtreeBytes;
         _subtreeAllBytes = subtreeAllBytes;
+        _subtreeFileCount = subtreeFileCount;
+        _subtreeDirCount = subtreeDirCount;
         _dirNames = dirNames;
+        _reparseTags = reparseTags;
+    }
+
+    public NtfsDirectoryEntry GetRootEntry() => BuildEntry(RootDirectoryFrn, VolumeRoot);
+
+    public bool TryGetDirectoryInfo(string directoryPath, out NtfsDirectoryEntry entry)
+    {
+        entry = default;
+        if (string.IsNullOrWhiteSpace(directoryPath))
+            return false;
+
+        var full = Path.GetFullPath(directoryPath);
+        if (full.Length > 3)
+            full = Path.TrimEndingDirectorySeparator(full);
+        var root = NtfsMftScanner.NormalizeVolumeRoot(full);
+        if (!string.Equals(root, VolumeRoot, StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        if (!TryResolveDirectoryFrn(full, out var frn, allowTerminalReparse: true))
+            return false;
+
+        var name = frn == RootDirectoryFrn ? VolumeRoot : (_dirNames.TryGetValue(frn, out var n) ? n : Path.GetFileName(full));
+        entry = BuildEntry(frn, name);
+        return true;
+    }
+
+    public bool TryGetChildDirectories(string directoryPath, out List<NtfsDirectoryEntry> children)
+    {
+        children = [];
+        if (string.IsNullOrWhiteSpace(directoryPath))
+            return false;
+
+        var full = Path.GetFullPath(directoryPath);
+        if (full.Length > 3)
+            full = Path.TrimEndingDirectorySeparator(full);
+        var root = NtfsMftScanner.NormalizeVolumeRoot(full);
+        if (!string.Equals(root, VolumeRoot, StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        if (!TryResolveDirectoryFrn(full, out var frn, allowTerminalReparse: true))
+            return false;
+
+        if (_isReparse[frn])
+            return true; // Never traverse children of a NameSurrogate reparse point.
+
+        GetChildDirectoriesByFrn(frn, children);
+        return true;
+    }
+
+    public void GetChildDirectoriesByFrn(int parentFrn, List<NtfsDirectoryEntry> destination)
+    {
+        if ((uint)parentFrn >= (uint)_firstChild.Length || _isReparse[parentFrn])
+            return;
+
+        for (var child = _firstChild[parentFrn]; child != -1; child = _nextSibling[child])
+        {
+            if (!_dirNames.TryGetValue(child, out var name) || string.IsNullOrEmpty(name))
+                continue;
+            // Skip NTFS root metadata pseudo-dir "." if ever linked.
+            if (name == ".")
+                continue;
+            destination.Add(BuildEntry(child, name));
+        }
+    }
+
+    /// <summary>
+    ///     Returns all reachable directory junctions (<c>IO_REPARSE_TAG_MOUNT_POINT</c>) indexed in this snapshot
+    ///     without traversing into any NameSurrogate reparse point.
+    /// </summary>
+    public List<(string FullPath, uint ReparseTag)> GetMountPointDirectories()
+    {
+        var results = new List<(string FullPath, uint ReparseTag)>();
+        var segments = new List<string>(16);
+
+        foreach (var (frn, tag) in _reparseTags)
+        {
+            if (tag != DirectoryJunction.IoReparseTagMountPoint)
+                continue;
+            if ((uint)frn >= (uint)_parentFrn.Length || !_dirNames.ContainsKey(frn))
+                continue;
+
+            segments.Clear();
+            var cur = frn;
+            var reachedRoot = false;
+            var guard = 0;
+            while (guard++ < 128)
+            {
+                if (cur == RootDirectoryFrn)
+                {
+                    reachedRoot = true;
+                    break;
+                }
+                if ((uint)cur >= (uint)_parentFrn.Length || !_dirNames.TryGetValue(cur, out var seg))
+                    break;
+                if (cur != frn && _isReparse[cur])
+                    break; // Ignore junctions sitting inside another reparse directory.
+                segments.Add(seg);
+                var p = _parentFrn[cur];
+                if (p == cur)
+                    break;
+                cur = p;
+            }
+
+            if (!reachedRoot || segments.Count == 0)
+                continue;
+
+            segments.Reverse();
+            var fullPath = VolumeRoot + string.Join('\\', segments);
+            results.Add((fullPath, tag));
+        }
+
+        return results;
+    }
+
+    private NtfsDirectoryEntry BuildEntry(int frn, string name)
+    {
+        var isSurrogate = _isReparse[frn];
+        _reparseTags.TryGetValue(frn, out var tag);
+        if (isSurrogate)
+        {
+            return new NtfsDirectoryEntry(
+                frn,
+                name,
+                SubtreeBytes: 0,
+                DirectFileBytes: 0,
+                DirectFileCount: 0,
+                SubtreeFileCount: 0,
+                SubtreeDirCount: 0,
+                IsNameSurrogateReparse: true,
+                ReparseTag: tag
+            );
+        }
+
+        return new NtfsDirectoryEntry(
+            frn,
+            name,
+            SubtreeBytes: _subtreeAllBytes[frn],
+            DirectFileBytes: _directFileBytes[frn] + _directHardlinkBytes[frn],
+            DirectFileCount: _directFileCount[frn],
+            SubtreeFileCount: _subtreeFileCount[frn],
+            SubtreeDirCount: _subtreeDirCount[frn],
+            IsNameSurrogateReparse: false,
+            ReparseTag: tag
+        );
     }
 
     public bool TryGetDirectorySize(
@@ -1500,7 +1729,7 @@ public sealed class NtfsVolumeSnapshot
         return t != 0 && t >= _tin[ancestor] && _tout[node] <= _tout[ancestor];
     }
 
-    private bool TryResolveDirectoryFrn(string fullPath, out int frn)
+    private bool TryResolveDirectoryFrn(string fullPath, out int frn, bool allowTerminalReparse = false)
     {
         frn = RootDirectoryFrn;
         if (RootDirectoryFrn >= _tin.Length || _tin[RootDirectoryFrn] == 0 || _isReparse[RootDirectoryFrn])
@@ -1520,6 +1749,7 @@ public sealed class NtfsVolumeSnapshot
             if (segment.Length == 0)
                 continue;
 
+            var isLast = start >= relative.Length;
             var matched = -1;
             for (var child = _firstChild[cur]; child != -1; child = _nextSibling[child])
             {
@@ -1531,7 +1761,20 @@ public sealed class NtfsVolumeSnapshot
                 }
             }
 
-            if (matched < 0 || _isReparse[matched] || _tin[matched] == 0)
+            if (matched < 0)
+                return false;
+
+            if (_isReparse[matched])
+            {
+                if (isLast && allowTerminalReparse)
+                {
+                    frn = matched;
+                    return true;
+                }
+                return false;
+            }
+
+            if (_tin[matched] == 0)
                 return false;
 
             cur = matched;

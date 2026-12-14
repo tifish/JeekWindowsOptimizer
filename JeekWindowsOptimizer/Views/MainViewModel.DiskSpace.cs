@@ -47,6 +47,7 @@ public partial class MainViewModel
         _pendingCleanupSelections.Clear();
     }
     public DiskSpaceOperationQueue OperationQueue { get; } = new();
+    internal DiskTreeIndexService DiskTreeIndex { get; } = new();
 
     [ObservableProperty]
     public partial GroupNavItem? SelectedDiskSpaceGroupNavItem { get; set; }
@@ -1303,6 +1304,203 @@ public partial class MainViewModel
                     relocation.IsChecked = selected;
             }
         });
+    }
+
+    internal sealed record DiskTreeActionOutcome(
+        bool Succeeded,
+        bool Cancelled,
+        string Action,
+        string SourcePath,
+        string? TargetPath,
+        long FreedBytes,
+        long TransferredBytes,
+        int LeftoverCount,
+        string? Error
+    );
+
+    internal async Task<DiskTreeActionOutcome> ExecuteDiskTreeActionAsync(
+        string path,
+        DiskPathAction action,
+        string? targetDrive = null,
+        JunctionDeleteMode junctionDeleteMode = JunctionDeleteMode.Unspecified,
+        bool confirmHighRisk = false,
+        bool allowJunctionForDedicated = false
+    )
+    {
+        EnsureDiskSpaceItems();
+        if (IsDiskSpaceBusy && !OperationQueue.IsRunning)
+            return new(false, false, action.ToString(), path, null, 0, 0, 0, "Disk space subsystem is currently busy.");
+
+        var plan = await Task.Run(() =>
+            DirectoryJunctionRelocator.Plan(
+                path,
+                action,
+                targetDrive,
+                junctionDeleteMode,
+                checkLocks: true,
+                treeIndex: DiskTreeIndex.HasIndex ? DiskTreeIndex : null
+            )
+        );
+
+        if (plan.Guard.IsBlocked)
+        {
+            return new(false, false, action.ToString(), plan.SourcePath, plan.ResolvedTargetPath, 0, 0, 0,
+                $"Blocked by Tier 0 safety guard ({plan.Guard.ReasonCode}): {string.Join(" ", plan.Guard.Reasons)}");
+        }
+
+        if (plan.Guard.RequiresHighRiskConfirm && !confirmHighRisk)
+        {
+            return new(false, false, action.ToString(), plan.SourcePath, plan.ResolvedTargetPath, 0, 0, 0,
+                $"Tier 1 high-risk confirmation required ({plan.Guard.ReasonCode}): {string.Join(" ", plan.Guard.Reasons)}");
+        }
+
+        if (!plan.CanProceed)
+        {
+            return new(false, false, action.ToString(), plan.SourcePath, plan.ResolvedTargetPath, 0, 0, 0,
+                string.Join(" ", plan.ValidationErrors));
+        }
+
+        if (plan.Route.Route == RelocationRouteKind.UserFolderShellRedirect
+            && action is DiskPathAction.Relocate or DiskPathAction.Restore
+            && plan.Route.DedicatedItemNameKey is { } userFolderKey)
+        {
+            var userItem = AllRegisteredDiskSpaceItems
+                .OfType<UserFolderRelocationItem>()
+                .FirstOrDefault(i => string.Equals(i.NameKey, userFolderKey, StringComparison.OrdinalIgnoreCase));
+            if (userItem is null)
+                return new(false, false, action.ToString(), plan.SourcePath, plan.ResolvedTargetPath, 0, 0, 0,
+                    $"Matching user folder relocation item not found: {userFolderKey}");
+
+            if (userItem.State == DiskSpaceItemState.NotScanned || !userItem.HasCurrentLocation)
+                await userItem.RefreshAsync();
+
+            var driveRoot = action == DiskPathAction.Restore
+                ? DiskSpaceItemManager.SystemDriveRoot
+                : RelocationPathMapper.NormalizeDriveRoot(targetDrive);
+            if (driveRoot is null)
+                return new(false, false, action.ToString(), plan.SourcePath, plan.ResolvedTargetPath, 0, 0, 0, "Invalid target drive.");
+
+            var isRestoringToSystemDrive = action == DiskPathAction.Restore
+                || string.Equals(driveRoot, DiskSpaceItemManager.SystemDriveRoot, StringComparison.OrdinalIgnoreCase);
+
+            var userTargetPath = isRestoringToSystemDrive
+                ? userItem.DefaultLocation
+                : plan.ResolvedTargetPath;
+            var userLockedPaths = new List<string> { plan.SourcePath };
+            if (!string.IsNullOrWhiteSpace(userTargetPath))
+                userLockedPaths.Add(userTargetPath);
+            if (OperationQueue.HasPathConflict(userLockedPaths, out var userConflict))
+            {
+                return new(false, false, action.ToString(), plan.SourcePath, userTargetPath, 0, 0, 0,
+                    $"Path conflict with an active or queued operation covering '{userConflict}'.");
+            }
+
+            if (isRestoringToSystemDrive)
+            {
+                if (userItem.IsAtDefaultLocation)
+                    return new(false, false, "Restore", plan.SourcePath, userItem.DefaultLocation, 0, 0, 0,
+                        $"User folder is already at its default location: {userItem.DefaultLocation}");
+
+                var restoredOk = await RestoreDiskSpaceItemDefaultAsync(userItem, confirm: false);
+                if (restoredOk && DiskTreeIndex.HasIndex)
+                    await Task.Run(() => DiskTreeIndex.RefreshAfterMutation(userItem.DefaultLocation, DiskTreeMutationKind.Restored));
+                return new(restoredOk, false, "Restore", plan.SourcePath, userItem.DefaultLocation, 0, userItem.SizeBytes ?? 0, 0,
+                    restoredOk ? null : (string.IsNullOrWhiteSpace(userItem.ErrorMessage) ? "User folder restore failed." : userItem.ErrorMessage));
+            }
+
+            var drive = DiskSpaceItemManager.GetTargetDrives()
+                .FirstOrDefault(d => string.Equals(d.Root, driveRoot, StringComparison.OrdinalIgnoreCase));
+            if (drive is null)
+                return new(false, false, action.ToString(), plan.SourcePath, plan.ResolvedTargetPath, 0, 0, 0, $"Unavailable NTFS target drive: {driveRoot}");
+
+            if (!userItem.HasTargetDrives)
+                userItem.SetTargetDrives(DiskSpaceItemManager.GetTargetDrives());
+
+            var ok = await MoveDiskSpaceItemAsync(userItem, drive, confirm: false);
+            if (ok && DiskTreeIndex.HasIndex)
+                await Task.Run(() => DiskTreeIndex.RefreshAfterMutation(plan.SourcePath, DiskTreeMutationKind.Deleted));
+            return new(ok, false, action.ToString(), plan.SourcePath, userItem.GetTargetPath(drive), 0, userItem.SizeBytes ?? 0, 0,
+                ok ? null : (string.IsNullOrWhiteSpace(userItem.ErrorMessage) ? "User folder move failed." : userItem.ErrorMessage));
+        }
+
+        if (action == DiskPathAction.Relocate)
+        {
+            if (plan.Route.Route is RelocationRouteKind.DedicatedDocker or RelocationRouteKind.DedicatedDeveloperCache
+                && !allowJunctionForDedicated)
+            {
+                return new(false, false, action.ToString(), plan.SourcePath, plan.ResolvedTargetPath, 0, 0, 0,
+                    $"Path matches dedicated migrator '{plan.Route.DedicatedItemNameKey}' ({plan.Route.Route}). Set allow_junction_for_dedicated=true to confirm Junction relocation.");
+            }
+        }
+
+        var lockedPaths = new List<string> { plan.SourcePath };
+        if (!string.IsNullOrWhiteSpace(plan.ResolvedTargetPath))
+            lockedPaths.Add(plan.ResolvedTargetPath);
+        if (!string.IsNullOrWhiteSpace(plan.CurrentJunctionTarget))
+            lockedPaths.Add(plan.CurrentJunctionTarget);
+
+        if (OperationQueue.HasPathConflict(lockedPaths, out var conflict))
+        {
+            return new(false, false, action.ToString(), plan.SourcePath, plan.ResolvedTargetPath, 0, 0, 0,
+                $"Path conflict with an active or queued operation covering '{conflict}'.");
+        }
+
+        var opItem = new DiskTreeOperationItem(plan.Action, plan.SourcePath, plan.ResolvedTargetPath);
+        DiskTreeActionOutcome? outcome = null;
+
+        var completion = OperationQueue.Enqueue(opItem, lockedPaths, async ct =>
+        {
+            opItem.MarkWorking();
+            using var pauseScope = PauseGate.Enter(OperationQueue.PauseGate);
+
+            if (action == DiskPathAction.Relocate)
+            {
+                var progress = new Progress<DirectoryRelocationProgress>(p =>
+                    opItem.ReportProgress($"{p.Phase}: {ByteSize.Format(p.CopiedBytes)} / {ByteSize.Format(p.TotalBytes)}", p.Percent));
+                var res = plan.IsSourceJunction
+                    ? await DirectoryJunctionRelocator.RetargetAsync(plan.SourcePath, plan.ResolvedTargetPath!, progress, ct)
+                    : await DirectoryJunctionRelocator.RelocateAsync(plan.SourcePath, plan.ResolvedTargetPath!, progress, ct);
+                if (res.Succeeded && DiskTreeIndex.HasIndex)
+                {
+                    var kind = plan.IsSourceJunction ? DiskTreeMutationKind.Retargeted : DiskTreeMutationKind.Relocated;
+                    await Task.Run(() => DiskTreeIndex.RefreshAfterMutation(plan.SourcePath, kind));
+                }
+                opItem.MarkFinished(res.Succeeded, res.Cancelled, res.Error);
+                outcome = new(res.Succeeded, res.Cancelled, plan.IsSourceJunction ? "Retarget" : "Relocate",
+                    res.SourceAnchor, res.TargetPath, 0, res.TransferredBytes, res.LeftoverCount, res.Error);
+                return new DiskSpaceOperationResult(res.Succeeded, 0, Cancelled: res.Cancelled);
+            }
+
+            if (action == DiskPathAction.Restore)
+            {
+                var progress = new Progress<DirectoryRelocationProgress>(p =>
+                    opItem.ReportProgress($"{p.Phase}: {ByteSize.Format(p.CopiedBytes)} / {ByteSize.Format(p.TotalBytes)}", p.Percent));
+                var res = await DirectoryJunctionRelocator.RestoreAsync(plan.SourcePath, progress, ct);
+                if (res.Succeeded && DiskTreeIndex.HasIndex)
+                    await Task.Run(() => DiskTreeIndex.RefreshAfterMutation(plan.SourcePath, DiskTreeMutationKind.Restored));
+                opItem.MarkFinished(res.Succeeded, res.Cancelled, res.Error);
+                outcome = new(res.Succeeded, res.Cancelled, "Restore",
+                    res.SourceAnchor, res.TargetPath, 0, res.TransferredBytes, res.LeftoverCount, res.Error);
+                return new DiskSpaceOperationResult(res.Succeeded, 0, Cancelled: res.Cancelled);
+            }
+
+            var delRes = await DiskTreeDeleter.DeleteAsync(plan.SourcePath, junctionDeleteMode, ct);
+            if (delRes.Succeeded && DiskTreeIndex.HasIndex)
+                await Task.Run(() => DiskTreeIndex.RefreshAfterMutation(plan.SourcePath, DiskTreeMutationKind.Deleted));
+            opItem.MarkFinished(delRes.Succeeded, delRes.Cancelled, delRes.Error);
+            outcome = new(delRes.Succeeded, delRes.Cancelled, plan.Action.ToString(),
+                delRes.Path, plan.CurrentJunctionTarget, delRes.FreedBytes + delRes.TargetFreedBytes, 0, delRes.LeftoverCount, delRes.Error);
+            return new DiskSpaceOperationResult(delRes.Succeeded, delRes.FreedBytes, Cancelled: delRes.Cancelled);
+        });
+
+        if (completion is null)
+        {
+            return new(false, false, action.ToString(), plan.SourcePath, plan.ResolvedTargetPath, 0, 0, 0,
+                "Could not enqueue operation due to an active path conflict.");
+        }
+
+        await completion;
+        return outcome ?? new(false, false, action.ToString(), plan.SourcePath, plan.ResolvedTargetPath, 0, 0, 0, "Operation ended without a result.");
     }
 
     private void NotifyDiskSpaceLanguageChanged()
