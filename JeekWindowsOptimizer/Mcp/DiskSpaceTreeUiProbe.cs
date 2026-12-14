@@ -124,6 +124,9 @@ internal static class DiskSpaceTreeUiProbe
         AddFile(games, "shader-pack.pak", 4_600_000_000L);
         games.SortDirectFilesBySize();
 
+        var logs = AddDir(root, "Logs", directBytes: 120L * 1024 * 1024, directFiles: 64);
+        _ = logs;
+
         var workspace = AddDir(root, "Projects");
         for (var i = 0; i < extraDirs; i++)
         {
@@ -554,12 +557,23 @@ internal static class DiskSpaceTreeUiProbe
                 Check(headerRect.Width > 500 && headerRect.Right <= probeWindow.ClientSize.Width + 1,
                     $"{scenario}: header bounds={headerRect} window={probeWindow.ClientSize}");
 
+                Border HeaderCol(string cls) => treeHeader.GetVisualDescendants().OfType<Border>()
+                    .First(b => b.Classes.Contains(cls));
+                var headerShareRect = Bounds(HeaderCol("tree-col-share"), probeWindow);
+                var headerSizeRect = Bounds(HeaderCol("tree-col-size"), probeWindow);
+                var headerStatusRect = Bounds(HeaderCol("tree-col-status"), probeWindow);
+                var headerActionsRect = Bounds(HeaderCol("tree-col-actions"), probeWindow);
+                Rect? headerCountRect = expectCountVisible ? Bounds(countCol, probeWindow) : null;
+
                 var panelRect = Bounds(treePanel, probeWindow);
                 var vBar = treeScrollViewer.GetVisualDescendants().OfType<ScrollBar>()
                     .FirstOrDefault(sb => sb.Orientation == Orientation.Vertical && sb.IsEffectivelyVisible);
                 Rect? vBarRect = vBar is not null ? Bounds(vBar, probeWindow) : null;
 
+                var minExpectedShareBarWidth = width >= 1150 ? 132.0 : 74.0;
                 var relocatedRowsChecked = 0;
+                var smallShareRowsChecked = 0;
+                var zeroShareRowsChecked = 0;
                 foreach (var container in itemsControl.GetRealizedContainers())
                 {
                     if (!container.IsEffectivelyVisible)
@@ -568,12 +582,74 @@ internal static class DiskSpaceTreeUiProbe
                         .FirstOrDefault(b => b.Classes.Contains("tree-row") && b.IsEffectivelyVisible);
                     if (rowBorder?.DataContext is not DiskTreeRow row)
                         continue;
-                    var actionsBorder = rowBorder.GetVisualDescendants().OfType<Border>()
-                        .FirstOrDefault(b => b.Classes.Contains("tree-col-actions") && b.IsEffectivelyVisible);
-                    if (actionsBorder is null)
+
+                    // Verify header/row column alignment & prominent share bar geometry
+                    Border? RowCol(string cls) => rowBorder.GetVisualDescendants().OfType<Border>()
+                        .FirstOrDefault(b => b.Classes.Contains(cls) && b.IsEffectivelyVisible);
+
+                    var shareBorder = RowCol("tree-col-share");
+                    var sizeBorder = RowCol("tree-col-size");
+                    var statusBorder = RowCol("tree-col-status");
+                    var actionsBorder = RowCol("tree-col-actions");
+                    if (shareBorder is null || sizeBorder is null || statusBorder is null || actionsBorder is null)
                         continue;
 
+                    void CheckAligned(string colName, Rect rowColRect, Rect hdrColRect)
+                    {
+                        Check(Math.Abs(rowColRect.Left - hdrColRect.Left) <= 1.0 && Math.Abs(rowColRect.Right - hdrColRect.Right) <= 1.0,
+                            $"{scenario}/{row.DisplayName}: {colName} misaligned row={rowColRect} header={hdrColRect}");
+                    }
+
+                    var shareRect = Bounds(shareBorder, probeWindow);
+                    var sizeRect = Bounds(sizeBorder, probeWindow);
+                    var statusRect = Bounds(statusBorder, probeWindow);
                     var actionsRect = Bounds(actionsBorder, probeWindow);
+                    CheckAligned("tree-col-share", shareRect, headerShareRect);
+                    CheckAligned("tree-col-size", sizeRect, headerSizeRect);
+                    CheckAligned("tree-col-status", statusRect, headerStatusRect);
+                    CheckAligned("tree-col-actions", actionsRect, headerActionsRect);
+                    if (headerCountRect is { } hdrCount)
+                    {
+                        var rowCountCol = RowCol("tree-col-count");
+                        Check(rowCountCol is not null, $"{scenario}/{row.DisplayName}: missing visible tree-col-count");
+                        CheckAligned("tree-col-count", Bounds(rowCountCol!, probeWindow), hdrCount);
+                    }
+
+                    var shareBar = shareBorder.GetVisualDescendants().OfType<ProgressBar>()
+                        .FirstOrDefault(p => p.Classes.Contains("tree-share-bar") && p.IsEffectivelyVisible);
+                    Check(shareBar is not null, $"{scenario}/{row.DisplayName}: missing tree-share-bar");
+                    var shareBarRect = Bounds(shareBar!, probeWindow);
+                    Check(shareBarRect.Height >= 14.5 && shareBarRect.Width >= minExpectedShareBarWidth,
+                        $"{scenario}/{row.DisplayName}: share bar too small size={shareBarRect.Size} (minW={minExpectedShareBarWidth}, minH=14.5)");
+
+                    var sharePctText = shareBorder.GetVisualDescendants().OfType<TextBlock>()
+                        .FirstOrDefault(t => t.Classes.Contains("tree-share-pct") && t.IsEffectivelyVisible);
+                    Check(sharePctText is not null, $"{scenario}/{row.DisplayName}: missing tree-share-pct");
+                    if (sharePctText is null)
+                        continue;
+                    var sharePctRect = Bounds(sharePctText, probeWindow);
+                    Check(shareBarRect.Right + 4 <= sharePctRect.Left
+                        && sharePctText.TextLayout.Width <= sharePctRect.Width + 1.5
+                        && !sharePctText.TextLayout.TextLines.Any(l => l.HasCollapsed || l.HasOverflowed),
+                        $"{scenario}/{row.DisplayName}: share percent clipped or overlapping bar={shareBarRect} pct={sharePctRect} text='{sharePctText.Text}'");
+
+                    var indicator = shareBar!.GetVisualDescendants().OfType<Border>()
+                        .FirstOrDefault(b => b.Name == "PART_Indicator");
+                    Check(indicator is not null, $"{scenario}/{row.DisplayName}: missing PART_Indicator in share bar template");
+                    if (row.IsZeroShare)
+                    {
+                        zeroShareRowsChecked++;
+                        Check(!indicator!.IsEffectivelyVisible,
+                            $"{scenario}/{row.DisplayName}: zero-share row should hide PART_Indicator");
+                    }
+                    else
+                    {
+                        Check(indicator!.IsEffectivelyVisible && indicator.Bounds.Width >= 3.5 && indicator.Bounds.Height >= 12.0,
+                            $"{scenario}/{row.DisplayName}: non-zero share indicator too small bounds={indicator.Bounds} share={row.ShareOfParentPercent:0.###}%");
+                        if (row.ShareOfParentPercent < 2.0)
+                            smallShareRowsChecked++;
+                    }
+
                     Check(actionsRect.Right <= panelRect.Right + 0.5,
                         $"{scenario}/{row.DisplayName}: actions column overflows panel actions={actionsRect} panel={panelRect}");
                     if (vBarRect is { } bar)
@@ -622,6 +698,10 @@ internal static class DiskSpaceTreeUiProbe
 
                 Check(relocatedRowsChecked >= 2,
                     $"{scenario}: expected >= 2 realized relocated rows checked, got {relocatedRowsChecked}");
+                Check(zeroShareRowsChecked >= 2,
+                    $"{scenario}: expected >= 2 zero-share rows checked, got {zeroShareRowsChecked}");
+                Check(smallShareRowsChecked >= 1,
+                    $"{scenario}: expected >= 1 small-share (<2%) row checked for min-width visibility, got {smallShareRowsChecked}");
                 layoutMatrixCount++;
             }
 

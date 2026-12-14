@@ -922,8 +922,8 @@
             <Setter Property="VerticalAlignment" Value="Center" />
         </Style>
         <Style Selector="Border.tree-row">
-            <Setter Property="Height" Value="34" />
-            <Setter Property="MinHeight" Value="34" />
+            <Setter Property="Height" Value="36" />
+            <Setter Property="MinHeight" Value="36" />
             <Setter Property="Padding" Value="10,0,22,0" />
             <Setter Property="Background" Value="Transparent" />
             <Setter Property="BorderBrush" Value="{DynamicResource DividerBrush}" />
@@ -938,16 +938,16 @@
 
         <!-- Responsive Disk Tree Column Widths (shared by Header & Rows) -->
         <Style Selector="Border.tree-col-share">
-            <Setter Property="Width" Value="116" />
-            <Setter Property="Padding" Value="6,0" />
+            <Setter Property="Width" Value="216" />
+            <Setter Property="Padding" Value="8,0" />
         </Style>
         <Style Selector="Border.tree-col-size">
-            <Setter Property="Width" Value="92" />
-            <Setter Property="Padding" Value="6,0" />
+            <Setter Property="Width" Value="88" />
+            <Setter Property="Padding" Value="5,0" />
         </Style>
         <Style Selector="Border.tree-col-count">
-            <Setter Property="Width" Value="70" />
-            <Setter Property="Padding" Value="6,0" />
+            <Setter Property="Width" Value="64" />
+            <Setter Property="Padding" Value="5,0" />
         </Style>
         <Style Selector="Border.tree-col-status">
             <Setter Property="Width" Value="80" />
@@ -958,11 +958,11 @@
             <Setter Property="Padding" Value="4,0,2,0" />
         </Style>
         <Style Selector="Window.compact Border.tree-col-share">
-            <Setter Property="Width" Value="92" />
+            <Setter Property="Width" Value="136" />
             <Setter Property="Padding" Value="4,0" />
         </Style>
         <Style Selector="Window.compact Border.tree-col-size">
-            <Setter Property="Width" Value="82" />
+            <Setter Property="Width" Value="78" />
             <Setter Property="Padding" Value="4,0" />
         </Style>
         <Style Selector="Window.compact Border.tree-col-count">
@@ -979,15 +979,72 @@
 
         <!-- WinDirStat Share Bar & Monospace Size -->
         <Style Selector="ProgressBar.tree-share-bar">
-            <Setter Property="Height" Value="6" />
-            <Setter Property="MinHeight" Value="6" />
-            <Setter Property="MinWidth" Value="20" />
-            <Setter Property="CornerRadius" Value="3" />
-            <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
-            <Setter Property="Background" Value="{DynamicResource DividerBrush}" />
+            <Setter Property="Height" Value="16" />
+            <Setter Property="MinHeight" Value="16" />
+            <Setter Property="MinWidth" Value="48" />
+            <Setter Property="CornerRadius" Value="4" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Foreground" Value="{DynamicResource DiskTreeShareBarNormalBrush}" />
+            <Setter Property="Background" Value="{DynamicResource DiskTreeShareTrackBackgroundBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource DiskTreeShareTrackBorderBrush}" />
+            <Setter Property="Template">
+                <ControlTemplate>
+                    <Border
+                        x:Name="PART_Root"
+                        Background="{TemplateBinding Background}"
+                        BorderBrush="{TemplateBinding BorderBrush}"
+                        BorderThickness="{TemplateBinding BorderThickness}"
+                        CornerRadius="{TemplateBinding CornerRadius}"
+                        ClipToBounds="True">
+                        <Panel>
+                            <Border
+                                x:Name="PART_Indicator"
+                                HorizontalAlignment="Left"
+                                VerticalAlignment="Stretch"
+                                MinWidth="4"
+                                Background="{TemplateBinding Foreground}"
+                                CornerRadius="3" />
+                        </Panel>
+                    </Border>
+                </ControlTemplate>
+            </Setter>
+        </Style>
+        <Style Selector="ProgressBar.tree-share-bar.zero /template/ Border#PART_Indicator">
+            <Setter Property="IsVisible" Value="False" />
         </Style>
         <Style Selector="ProgressBar.tree-share-bar.large">
-            <Setter Property="Foreground" Value="{DynamicResource LargeDiskSizeBorderBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource DiskTreeShareBarLargeBrush}" />
+        </Style>
+        <Style Selector="ProgressBar.tree-share-bar.critical">
+            <Setter Property="Foreground" Value="{DynamicResource DiskTreeShareBarCriticalBrush}" />
+        </Style>
+        <Style Selector="TextBlock.tree-share-pct">
+            <Setter Property="Width" Value="48" />
+            <Setter Property="Margin" Value="8,0,0,0" />
+            <Setter Property="HorizontalAlignment" Value="Right" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="TextAlignment" Value="Right" />
+            <Setter Property="FontFamily" Value="Consolas, Cascadia Mono, Segoe UI" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
+        </Style>
+        <Style Selector="Window.compact TextBlock.tree-share-pct">
+            <Setter Property="Width" Value="42" />
+            <Setter Property="Margin" Value="6,0,0,0" />
+            <Setter Property="FontSize" Value="11.5" />
+        </Style>
+        <Style Selector="TextBlock.tree-share-pct.zero">
+            <Setter Property="FontWeight" Value="Normal" />
+            <Setter Property="Foreground" Value="{DynamicResource TertiaryTextBrush}" />
+        </Style>
+        <Style Selector="TextBlock.tree-share-pct.large">
+            <Setter Property="FontWeight" Value="Bold" />
+            <Setter Property="Foreground" Value="{DynamicResource LargeDiskSizeForegroundBrush}" />
+        </Style>
+        <Style Selector="TextBlock.tree-share-pct.critical">
+            <Setter Property="FontWeight" Value="Bold" />
+            <Setter Property="Foreground" Value="{DynamicResource DiskTreeShareCriticalTextBrush}" />
         </Style>
         <Style Selector="TextBlock.tree-size">
             <Setter Property="FontFamily" Value="Consolas, Cascadia Mono, Segoe UI" />
@@ -2889,25 +2946,24 @@
                                                         DockPanel.Dock="Right"
                                                         Classes="tree-col-share"
                                                         ToolTip.Tip="{Binding ShareTooltipText}">
-                                                        <Grid ColumnDefinitions="*,42" VerticalAlignment="Center">
+                                                        <DockPanel LastChildFill="True" VerticalAlignment="Center">
+                                                            <TextBlock
+                                                                DockPanel.Dock="Right"
+                                                                Classes="tree-share-pct"
+                                                                Classes.zero="{Binding IsZeroShare}"
+                                                                Classes.large="{Binding IsEmphasizedShare}"
+                                                                Classes.critical="{Binding IsCriticalShare}"
+                                                                Text="{Binding SharePercentText}" />
                                                             <ProgressBar
-                                                                Grid.Column="0"
-                                                                Margin="0,0,6,0"
                                                                 VerticalAlignment="Center"
                                                                 Classes="tree-share-bar"
-                                                                Classes.large="{Binding IsLargeSize}"
+                                                                Classes.zero="{Binding IsZeroShare}"
+                                                                Classes.large="{Binding IsEmphasizedShare}"
+                                                                Classes.critical="{Binding IsCriticalShare}"
                                                                 Minimum="0"
                                                                 Maximum="100"
                                                                 Value="{Binding ShareOfParentPercent}" />
-                                                            <TextBlock
-                                                                Grid.Column="1"
-                                                                HorizontalAlignment="Right"
-                                                                VerticalAlignment="Center"
-                                                                FontFamily="Consolas, Cascadia Mono, Segoe UI"
-                                                                FontSize="11"
-                                                                Foreground="{DynamicResource SecondaryTextBrush}"
-                                                                Text="{Binding SharePercentText}" />
-                                                        </Grid>
+                                                        </DockPanel>
                                                     </Border>
 
                                                     <!-- Column 1: Indented Name (fills remaining width) -->

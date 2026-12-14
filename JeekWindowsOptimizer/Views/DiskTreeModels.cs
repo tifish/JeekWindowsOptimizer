@@ -321,6 +321,10 @@ public sealed partial class DiskTreeRow : ObservableObject
     public double ShareOfParent { get; }
     public double ShareOfVolume { get; }
     public double ShareOfParentPercent => Math.Clamp(ShareOfParent * 100.0, 0.0, 100.0);
+    public bool IsZeroShare => ShareOfParent <= 0;
+    public bool IsHighShare => !IsRoot && SizeBytes > 0 && ShareOfParent >= 0.35;
+    public bool IsEmphasizedShare => IsLargeSize || IsHighShare;
+    public bool IsCriticalShare => !IsRoot && IsLargeSize && ShareOfParent >= 0.30;
     public string SharePercentText { get; }
     public string ShareTooltipText { get; }
 

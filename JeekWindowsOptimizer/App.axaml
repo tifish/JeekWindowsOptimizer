@@ -80,6 +80,14 @@
                     <SolidColorBrush x:Key="LargeDiskSizeBorderBrush" Color="#88F59E0B" />
                     <SolidColorBrush x:Key="LargeDiskSizeForegroundBrush" Color="#FFFCD34D" />
 
+                    <!-- Disk Tree Share Bar (High-Prominence Primary Visual Signal) -->
+                    <SolidColorBrush x:Key="DiskTreeShareTrackBackgroundBrush" Color="#FF15181E" />
+                    <SolidColorBrush x:Key="DiskTreeShareTrackBorderBrush" Color="#FF3A4150" />
+                    <SolidColorBrush x:Key="DiskTreeShareBarNormalBrush" Color="#FF38BDF8" />
+                    <SolidColorBrush x:Key="DiskTreeShareBarLargeBrush" Color="#FFF59E0B" />
+                    <SolidColorBrush x:Key="DiskTreeShareBarCriticalBrush" Color="#FFF97316" />
+                    <SolidColorBrush x:Key="DiskTreeShareCriticalTextBrush" Color="#FFFDBA74" />
+
                     <!-- Icon & Tool Run Hint -->
                     <SolidColorBrush x:Key="TitleBarIconForegroundBrush" Color="#FFDCE2EC" />
                     <SolidColorBrush x:Key="ToolRunHintBackgroundBrush" Color="#FF2D323B" />
@@ -159,6 +167,14 @@
                     <SolidColorBrush x:Key="LargeDiskSizeBackgroundBrush" Color="#FFFEF3C7" />
                     <SolidColorBrush x:Key="LargeDiskSizeBorderBrush" Color="#FFF59E0B" />
                     <SolidColorBrush x:Key="LargeDiskSizeForegroundBrush" Color="#FFB45309" />
+
+                    <!-- Disk Tree Share Bar (High-Prominence Primary Visual Signal) -->
+                    <SolidColorBrush x:Key="DiskTreeShareTrackBackgroundBrush" Color="#FFE5ECF6" />
+                    <SolidColorBrush x:Key="DiskTreeShareTrackBorderBrush" Color="#FFC3CEE0" />
+                    <SolidColorBrush x:Key="DiskTreeShareBarNormalBrush" Color="#FF0078D4" />
+                    <SolidColorBrush x:Key="DiskTreeShareBarLargeBrush" Color="#FFD97706" />
+                    <SolidColorBrush x:Key="DiskTreeShareBarCriticalBrush" Color="#FFEA580C" />
+                    <SolidColorBrush x:Key="DiskTreeShareCriticalTextBrush" Color="#FFC2410C" />
 
                     <!-- Icon & Tool Run Hint -->
                     <SolidColorBrush x:Key="TitleBarIconForegroundBrush" Color="#FF2D3440" />
