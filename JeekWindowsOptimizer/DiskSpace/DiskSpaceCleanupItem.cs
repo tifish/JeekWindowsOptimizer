@@ -53,6 +53,18 @@ public abstract partial class DiskSpaceCleanupItem : DiskSpaceItem
     /// <summary>True for operations that run for minutes (cleanmgr).</summary>
     public virtual bool IsSlow => false;
 
+    /// <summary>
+    ///     True when cleaning permanently gives up rollback, repair, or locally-only data
+    ///     rather than a cache that rebuilds automatically.
+    /// </summary>
+    public virtual bool RequiresCaution => false;
+
+    /// <summary>
+    ///     Short note shown under the item in the cleanup confirmation dialog when extra
+    ///     attention is warranted.
+    /// </summary>
+    public virtual string? CleanupConfirmNote => null;
+
     [ObservableProperty]
     public partial bool IsChecked { get; set; }
 

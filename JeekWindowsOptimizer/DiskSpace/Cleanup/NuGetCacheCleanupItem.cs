@@ -1,3 +1,5 @@
+using Jeek.Avalonia.Localization;
+
 namespace JeekWindowsOptimizer;
 
 public sealed class NuGetCacheCleanupItem : DiskSpaceCleanupItem
@@ -19,6 +21,8 @@ public sealed class NuGetCacheCleanupItem : DiskSpaceCleanupItem
 
     public override string GroupNameKey => DeveloperCacheCleanupItem.DeveloperGroup;
     protected override bool DefaultChecked => !_packages;
+    public override bool RequiresCaution => _packages;
+    public override string? CleanupConfirmNote => _packages ? Localizer.Get("NuGetPackagesConfirmNote") : null;
     protected override bool IsDiscoveredAfterScan => _discovered;
     public override string NameKey => _packages ? "NuGetPackagesCleanupName" : "NuGetHttpCacheCleanupName";
     public override string DescriptionKey => _packages ? "NuGetPackagesCleanupDescription" : "NuGetHttpCacheCleanupDescription";

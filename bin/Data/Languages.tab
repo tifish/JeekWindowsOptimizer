@@ -584,8 +584,23 @@ DiskSpaceCleanIncomplete	Some files were in use and could not be removed.	部分
 DiskSpaceFailed	Failed: {0}	失败：{0}
 DiskSpaceNothingToClean	No reclaimable data in the checked items.	选中的项目当前无需清理。
 DiskSpaceCleanConfirmTitle	Confirm cleanup	确认清理
-DiskSpaceCleanConfirmMessage	Clean {0} item(s) and free about {1}? Deleted files cannot be recovered.	即将清理 {0} 项，预计释放约 {1}。删除后无法恢复，是否继续？
-DiskSpaceCleanConfirmMessageUpTo	Clean {0} item(s) and free up to {1}? Deleted files cannot be recovered.	即将清理 {0} 项，最多可释放 {1}。删除后无法恢复，是否继续？
+DiskSpaceCleanConfirmSubtitle	Deleted files cannot be recovered. Review the items below before continuing.	删除后无法恢复，请核对以下待清理项目。
+DiskSpaceCleanConfirmCaptionSingle	Est. freed · 1 item	预计释放 · 共 1 项
+DiskSpaceCleanConfirmCaptionPlural	Est. freed · {0} items	预计释放 · 共 {0} 项
+DiskSpaceCleanConfirmCaptionUpToSingle	Max freed · 1 item	最多可释放 · 共 1 项
+DiskSpaceCleanConfirmCaptionUpToPlural	Max freed · {0} items	最多可释放 · 共 {0} 项
+DiskSpaceCleanConfirmCautionBannerSingle	Includes 1 item that needs attention (pinned at the top). Review its note before cleaning.	包含 1 项需谨慎确认的项目（已置顶标出），清理前请留意其说明。
+DiskSpaceCleanConfirmCautionBannerPlural	Includes {0} items that need attention (pinned at the top). Review their notes before cleaning.	包含 {0} 项需谨慎确认的项目（已置顶标出），清理前请留意各项说明。
+DiskSpaceCleanConfirmSlowHint	Some items may take a while	部分项目耗时较长
+DiskSpaceCleanConfirmStart	Start cleanup	开始清理
+DiskSpaceCleanConfirmCancel	Cancel	取消
+ShadowCopiesConfirmNote	Removes older System Restore snapshots (keeps newest).	会删除较旧的系统还原快照（保留最新一份）。
+OldDriversConfirmNote	Removes rollback option for these older driver versions.	清理后将无法回滚到这些旧版本驱动。
+InstallerBaselineConfirmNote	Repairing or uninstalling some MSI updates may require original installers.	今后修复或卸载部分 MSI 补丁时可能需要重新提供原始安装包。
+LcuConfirmNote	Confirm the latest Windows update runs smoothly before removing staging files.	请确认最新系统更新运行正常后再清理暂存文件。
+NuGetPackagesConfirmNote	Next builds must re-restore packages; offline builds may fail.	下次编译需重新还原依赖，离线或内网环境可能受影响。
+DeveloperMavenConfirmNote	Private/local artifacts not on a remote repo cannot be re-downloaded.	仅存于本地的私有构件无法重新下载，清理前请确认已备份。
+DeveloperPackageCacheConfirmNote	Repairing or uninstalling older components may require original installers.	今后修复或卸载旧组件时可能需要重新提供原始安装包。
 SystemDriveUsage	System drive {0}: {1} used of {2}, {3} free	系统盘 {0}：已用 {1} / 共 {2}，可用 {3}
 DiskSpaceCurrentLocation	Current location: {0}	当前位置：{0}
 DiskSpaceMove	Move	迁移

@@ -1,7 +1,11 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.ApplicationLifetimes;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Jeek.Avalonia.Localization;
 using JeekTools;
+using JeekWindowsOptimizer.Views;
 using Microsoft.Extensions.Logging;
 using MsBox.Avalonia.Enums;
 using ZLogger;
@@ -711,15 +715,8 @@ public partial class MainViewModel
 
         if (confirm)
         {
-            var result = await ShowMessageDialogAsync(
-                Localizer.Get("DiskSpaceCleanConfirmTitle"),
-                string.Format(ReclaimableTemplate("DiskSpaceCleanConfirmMessage", targets), targets.Count,
-                    ReclaimableSize(targets))
-                    + "\n\n" + string.Join("\n", targets.Select(item => item.GroupNameKey == DeveloperCacheCleanupItem.DeveloperGroup ? item.Name + "\n" + item.Description : item.Name)),
-                ButtonEnum.YesNo,
-                MsBox.Avalonia.Enums.Icon.Question
-            );
-            if (result != ButtonResult.Yes)
+            var confirmed = await ShowDiskSpaceCleanConfirmDialogAsync(targets);
+            if (!confirmed)
             {
                 onConfirmedOrCancelled?.Invoke();
                 return 0;
@@ -747,6 +744,24 @@ public partial class MainViewModel
         onConfirmedOrCancelled?.Invoke();
         var results = await Task.WhenAll(completions);
         return results.Sum(result => result.FreedBytes);
+    }
+
+    private static async Task<bool> ShowDiskSpaceCleanConfirmDialogAsync(
+        IReadOnlyList<DiskSpaceCleanupItem> targets)
+    {
+        var owner =
+            (Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)
+                ?.MainWindow;
+        var dialog = new DiskSpaceCleanConfirmWindow(new DiskSpaceCleanConfirmViewModel(targets));
+        if (owner is { IsVisible: true })
+            return await dialog.ShowDialog<bool>(owner);
+
+        dialog.WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        dialog.Topmost = true;
+        var closed = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        dialog.Closed += (_, _) => closed.TrySetResult(dialog.Confirmed);
+        dialog.Show();
+        return await closed.Task;
     }
 
     private async void OnOperationQueueChanged()

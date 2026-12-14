@@ -7,6 +7,8 @@ public sealed class LcuCleanupItem : FixedDirectoryCleanupItem
     public override string NameKey => "LcuCleanupName";
     public override string DescriptionKey => "LcuCleanupDescription";
     protected override bool DefaultChecked => false;
+    public override bool RequiresCaution => true;
+    public override string CleanupConfirmNote => Localizer.Get("LcuConfirmNote");
     private bool _scannedNeedsReboot;
     private bool _scannedServicingBusy;
 

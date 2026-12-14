@@ -1,3 +1,5 @@
+using Jeek.Avalonia.Localization;
+
 namespace JeekWindowsOptimizer;
 
 public sealed class OldDriversCleanupItem : DiskSpaceCleanupItem
@@ -5,6 +7,8 @@ public sealed class OldDriversCleanupItem : DiskSpaceCleanupItem
     public override string NameKey => "OldDriversCleanupName";
     public override string DescriptionKey => "OldDriversCleanupDescription";
     protected override bool DefaultChecked => false;
+    public override bool RequiresCaution => true;
+    public override string CleanupConfirmNote => Localizer.Get("OldDriversConfirmNote");
 
     protected override async Task<long> ScanCore(CancellationToken cancellationToken)
     {

@@ -68,6 +68,10 @@ public class PreviousInstallationCleanupItem : DiskSpaceCleanupItem
 
     protected override bool DefaultChecked => false;
     public override bool IsSlow => true;
+    public override bool RequiresCaution => IsRollbackAvailable;
+    public override string? CleanupConfirmNote => IsRollbackAvailable
+        ? string.Format(Localizer.Get("PreviousInstallationRollbackAvailable"), RollbackDaysLeft)
+        : null;
     protected override bool TracksFreedBytesDuringClean => true;
 
     protected override bool? AutoCheckAfterScan => !IsRollbackAvailable;

@@ -10,6 +10,13 @@ public sealed class DeveloperCacheCleanupItem : DiskSpaceCleanupItem
     public override string NameKey => "Developer" + Kind + "CleanupName";
     public override string DescriptionKey => "Developer" + Kind + "CleanupDescription";
     protected override bool DefaultChecked => IsDefaultChecked(Kind);
+    public override bool RequiresCaution => Kind is "Maven" or "PackageCache";
+    public override string? CleanupConfirmNote => Kind switch
+    {
+        "Maven" => Localizer.Get("DeveloperMavenConfirmNote"),
+        "PackageCache" => Localizer.Get("DeveloperPackageCacheConfirmNote"),
+        _ => null,
+    };
     protected override bool TracksFreedBytesDuringClean => true;
     protected override bool IsDiscoveredAfterScan => _discovered;
     public string Kind { get; }

@@ -1,3 +1,5 @@
+using Jeek.Avalonia.Localization;
+
 namespace JeekWindowsOptimizer;
 
 public sealed class ShadowCopiesCleanupItem : DiskSpaceCleanupItem
@@ -5,6 +7,8 @@ public sealed class ShadowCopiesCleanupItem : DiskSpaceCleanupItem
     public override string NameKey => "ShadowCopiesCleanupName";
     public override string DescriptionKey => "ShadowCopiesCleanupDescription";
     protected override bool DefaultChecked => false;
+    public override bool RequiresCaution => true;
+    public override string CleanupConfirmNote => Localizer.Get("ShadowCopiesConfirmNote");
     public override bool CanClean => SnapshotCount > 1;
 
     private int _scannedSnapshotCount;
