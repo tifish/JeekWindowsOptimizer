@@ -1,8 +1,6 @@
-using System.Diagnostics;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
-using Avalonia.Input.Platform;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Jeek.Avalonia.Localization;
@@ -18,9 +16,11 @@ namespace JeekWindowsOptimizer;
 ///     directory tree, shared $MFT snapshot reuse, quick jumps, relocated directory inventory,
 ///     and Fluent 2 relocate / restore / permanent-delete workflows.
 /// </summary>
-public partial class MainViewModel
+public partial class MainViewModel : IDiskTreeCommandHost
 {
     private const string DiskTreeTargetDriveSettingKey = "DiskSpaceTreeTargetDrive";
+
+    string IDiskTreeCommandHost.DriveLetter => DiskSpaceItemManager.SystemDriveLetter;
 
     internal readonly DiskTreeFlattener DiskTreeFlattener = new();
     public FastObservableCollection<DiskTreeRow> DiskTreeRows => DiskTreeFlattener.Rows;
@@ -28,10 +28,16 @@ public partial class MainViewModel
     public FastObservableCollection<DiskTreeBreadcrumbItem> DiskTreeBreadcrumbs { get; } = [];
     public FastObservableCollection<DiskTreeRelocatedEntry> DiskTreeRelocatedEntries { get; } = [];
     public FastObservableCollection<DriveOption> DiskTreeTargetDrives { get; } = [];
+    public FastObservableCollection<AnalyzableDriveOption> AnalyzableDrives { get; } = [];
+
+    private readonly HashSet<string> _openAnalysisDriveRoots = new(StringComparer.OrdinalIgnoreCase);
 
     internal event Action<int>? ScrollToDiskTreeRowRequested;
     internal event Action<DiskSpaceItem>? ScrollToDiskSpaceItemRequested;
     internal event Action<DiskTreeRow>? AskAiForDiskTreeRowRequested;
+    internal event Action<string>? OpenDiskSpaceAnalysisDriveRequested;
+    internal event Action<DiskTreeActionOutcome?, DiskTreeIndexService>? DiskTreeMutationCompleted;
+    internal event Action? AnalyzableDrivesChanged;
 
     private NtfsVolumeSnapshot? _lastSystemMftSnapshot;
     private CancellationTokenSource? _diskTreeScanCts;
@@ -169,6 +175,7 @@ public partial class MainViewModel
 
     private void EnsureDiskTreeReadyOnSwitch()
     {
+        RefreshAnalyzableDrivesCore();
         EnsureDiskTreeQuickJumps();
         RefreshDiskTreeTargetDrives();
 
@@ -235,6 +242,67 @@ public partial class MainViewModel
         catch { return fallback; }
     }
 
+    [RelayCommand]
+    private void RefreshAnalyzableDrives() => RefreshAnalyzableDrivesCore();
+
+    internal void RefreshAnalyzableDrivesCore()
+    {
+        var sysRoot = DiskSpaceItemManager.SystemDriveRoot;
+        var drives = DiskSpaceItemManager.GetAnalyzableDrives();
+        foreach (var d in drives)
+        {
+            d.IsCurrentDrive = string.Equals(d.Root, sysRoot, StringComparison.OrdinalIgnoreCase);
+            d.IsWindowOpen = !d.IsSystemDrive && _openAnalysisDriveRoots.Contains(d.Root);
+        }
+        AnalyzableDrives.Replace(drives);
+        AnalyzableDrivesChanged?.Invoke();
+    }
+
+    internal void SetOpenAnalysisWindowDrives(IEnumerable<string> openRoots)
+    {
+        _openAnalysisDriveRoots.Clear();
+        foreach (var r in openRoots)
+        {
+            if (RelocationPathMapper.NormalizeDriveRoot(r) is { } normalized)
+                _openAnalysisDriveRoots.Add(normalized);
+        }
+
+        foreach (var d in AnalyzableDrives)
+            d.IsWindowOpen = !d.IsSystemDrive && _openAnalysisDriveRoots.Contains(d.Root);
+
+        AnalyzableDrivesChanged?.Invoke();
+    }
+
+    internal List<AnalyzableDriveOption> SnapshotAnalyzableDrivesForWindow(string currentDriveRoot)
+    {
+        if (AnalyzableDrives.Count == 0)
+            RefreshAnalyzableDrivesCore();
+        return AnalyzableDrives
+            .Select(d => d.CloneForWindow(currentDriveRoot, _openAnalysisDriveRoots))
+            .ToList();
+    }
+
+    [RelayCommand]
+    private void OpenAnalyzableDrive(string? driveRoot)
+    {
+        var normalized = RelocationPathMapper.NormalizeDriveRoot(driveRoot);
+        if (string.IsNullOrEmpty(normalized))
+            return;
+
+        if (string.Equals(normalized, DiskSpaceItemManager.SystemDriveRoot, StringComparison.OrdinalIgnoreCase))
+        {
+            SelectedTabIndex = DiskSpaceTabIndex;
+            DiskSpaceSubView = DiskSpaceSubViewMode.Tree;
+            if (DiskTreeIndex.HasIndex)
+                NavigateToDiskTreePathCore(DiskTreeIndex.RootPath, expandTarget: true);
+            else if (!_probe && !SuppressTabScan && !IsDiskTreeScanning && !IsDiskSpaceScanning)
+                _ = ScanDiskTreeAsync();
+            return;
+        }
+
+        OpenDiskSpaceAnalysisDriveRequested?.Invoke(normalized);
+    }
+
     internal void RefreshDiskTreeTargetDrives(IReadOnlyList<DriveOption>? overrideDrives = null)
     {
         if (overrideDrives is not null)
@@ -287,6 +355,7 @@ public partial class MainViewModel
 
     private async Task ScanDiskTreeCoreAsync(string? rootPath, bool forceWin32)
     {
+        RefreshAnalyzableDrivesCore();
         EnsureDiskTreeQuickJumps();
         RefreshDiskTreeTargetDrives();
         RefreshSystemDriveUsage();
@@ -368,7 +437,7 @@ public partial class MainViewModel
 
     internal void RefreshDiskTreeRelocatedEntries()
     {
-        var summaries = DiskTreeIndex.GetRelocatedDirectories();
+        var summaries = DiskTreeIndex.GetRelocatedDirectories(DiskSpaceItemManager.SystemDriveRoot);
         var entries = summaries
             .Where(s => s.LinkExists || s.IsManaged)
             .Select(s => new DiskTreeRelocatedEntry(s))
@@ -464,38 +533,8 @@ public partial class MainViewModel
 
     private void RebuildDiskTreeBreadcrumbs(string? fullPath)
     {
-        if (string.IsNullOrWhiteSpace(fullPath))
-        {
-            DiskTreeBreadcrumbs.Clear();
-            return;
-        }
-
-        var root = Path.GetPathRoot(fullPath) ?? DiskSpaceItemManager.SystemDriveRoot;
-        var crumbs = new List<DiskTreeBreadcrumbItem>();
-        var trimmed = fullPath.TrimEnd('\\');
-        var rootTrimmed = root.TrimEnd('\\');
-
-        if (string.Equals(trimmed, rootTrimmed, StringComparison.OrdinalIgnoreCase))
-        {
-            crumbs.Add(new DiskTreeBreadcrumbItem(root, root, isLast: true));
-            DiskTreeBreadcrumbs.Replace(crumbs);
-            return;
-        }
-
-        var relative = fullPath.Length > root.Length
-            ? fullPath[root.Length..].Trim('\\')
-            : "";
-        var parts = relative.Split('\\', StringSplitOptions.RemoveEmptyEntries);
-        crumbs.Add(new DiskTreeBreadcrumbItem(root, root, isLast: parts.Length == 0));
-
-        var acc = root;
-        for (var i = 0; i < parts.Length; i++)
-        {
-            acc = acc.EndsWith('\\') ? acc + parts[i] : acc + "\\" + parts[i];
-            crumbs.Add(new DiskTreeBreadcrumbItem(parts[i], acc, isLast: i == parts.Length - 1));
-        }
-
-        DiskTreeBreadcrumbs.Replace(crumbs);
+        DiskTreeBreadcrumbs.Replace(
+            DiskTreeBreadcrumbsBuilder.Build(fullPath, DiskSpaceItemManager.SystemDriveRoot));
     }
 
     [RelayCommand]
@@ -813,61 +852,16 @@ public partial class MainViewModel
     private Task CopyRelocatedEntryTargetPath(DiskTreeRelocatedEntry? entry) =>
         entry is null ? Task.CompletedTask : CopyTextPathAsync(entry.TargetPath);
 
-    internal static string BuildExplorerArguments(string path, bool selectItem)
-    {
-        var normalized = path.Trim();
-        var root = Path.GetPathRoot(normalized);
-        var isRoot = !string.IsNullOrEmpty(root)
-            && string.Equals(normalized.TrimEnd('\\'), root.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
+    internal static string BuildExplorerArguments(string path, bool selectItem) =>
+        DiskTreeExplorerHelper.BuildExplorerArguments(path, selectItem);
 
-        if (selectItem && !isRoot)
-            return $"/select,\"{normalized.TrimEnd('\\')}\"";
-
-        if (isRoot)
-            return root!;
-
-        return $"\"{normalized.TrimEnd('\\')}\"";
-    }
-
-    private static void OpenPathInExplorer(string? path, bool selectItem)
-    {
-        if (string.IsNullOrWhiteSpace(path))
-            return;
-
-        try
-        {
-            var psi = new ProcessStartInfo
-            {
-                FileName = "explorer.exe",
-                Arguments = BuildExplorerArguments(path, selectItem),
-                UseShellExecute = true,
-            };
-            Process.Start(psi);
-        }
-        catch (Exception ex)
-        {
-            Log.ZLogWarning(ex, $"Failed to open Explorer for {path}");
-        }
-    }
+    private static void OpenPathInExplorer(string? path, bool selectItem) =>
+        DiskTreeExplorerHelper.OpenPathInExplorer(path, selectItem);
 
     private async Task CopyTextPathAsync(string? path)
     {
-        if (string.IsNullOrWhiteSpace(path))
-            return;
-
-        try
-        {
-            var owner = (Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.MainWindow;
-            if (owner?.Clipboard is { } clipboard)
-            {
-                await clipboard.SetTextAsync(path);
-                SetStatus("DiskTreePathCopied", path);
-            }
-        }
-        catch (Exception ex)
-        {
-            Log.ZLogWarning(ex, $"Failed to copy path {path}");
-        }
+        if (await DiskTreeExplorerHelper.CopyTextPathAsync(path))
+            SetStatus("DiskTreePathCopied", path!);
     }
 
     [RelayCommand]
@@ -877,13 +871,38 @@ public partial class MainViewModel
             AskAiForDiskTreeRowRequested?.Invoke(row);
     }
 
-    private async Task ShowRelocateOrRestoreDialogAsync(string path, DiskPathAction action)
+    private Task ShowRelocateOrRestoreDialogAsync(string path, DiskPathAction action)
     {
         RefreshDiskTreeTargetDrives();
-        var availableDrives = DiskTreeTargetDrives.ToList();
+        return ShowRelocateOrRestoreDialogForTreeAsync(
+            path,
+            action,
+            DiskTreeIndex,
+            DiskSpaceItemManager.SystemDriveRoot,
+            DiskTreeTargetDrives.ToList(),
+            SelectedDiskTreeTargetDrive?.Root,
+            dialogOwner: null,
+            onJumpToDedicated: JumpToDedicatedMigratorAsync,
+            reportError: err => SetStatus("DiskTreeOperationFailedStatus", err)
+        );
+    }
+
+    internal async Task ShowRelocateOrRestoreDialogForTreeAsync(
+        string path,
+        DiskPathAction action,
+        DiskTreeIndexService treeIndex,
+        string sourceDriveRoot,
+        IReadOnlyList<DriveOption> availableDrives,
+        string? preferredTargetDriveRoot,
+        Window? dialogOwner,
+        Func<string, Task> onJumpToDedicated,
+        Action<string> reportError
+    )
+    {
+        var sourceRoot = RelocationPathMapper.NormalizeDriveRoot(Path.GetPathRoot(path)) ?? sourceDriveRoot;
         var initialDrive = action == DiskPathAction.Restore
-            ? DiskSpaceItemManager.SystemDriveRoot
-            : SelectedDiskTreeTargetDrive?.Root ?? availableDrives.FirstOrDefault()?.Root;
+            ? sourceRoot
+            : preferredTargetDriveRoot ?? availableDrives.FirstOrDefault()?.Root;
 
         DiskTreeOperationPlan plan;
         List<DriveOption> selectableDrives;
@@ -896,14 +915,14 @@ public partial class MainViewModel
                     initialDrive,
                     JunctionDeleteMode.Unspecified,
                     checkLocks: true,
-                    treeIndex: DiskTreeIndex.HasIndex ? DiskTreeIndex : null
+                    treeIndex: treeIndex.HasIndex ? treeIndex : null
                 )
             );
 
             // If retargeting a relocated junction, filter out the drive it currently resides on.
             selectableDrives = plan.IsSourceJunction && !string.IsNullOrWhiteSpace(plan.CurrentJunctionTarget)
                 ? availableDrives.Where(d => !d.IsSameDrive(plan.CurrentJunctionTarget)).ToList()
-                : availableDrives;
+                : availableDrives.ToList();
 
             if (action == DiskPathAction.Relocate && plan.IsSourceJunction && selectableDrives.Count > 0
                 && (string.IsNullOrWhiteSpace(initialDrive) || !selectableDrives.Any(d => string.Equals(d.Root, initialDrive, StringComparison.OrdinalIgnoreCase))))
@@ -916,7 +935,7 @@ public partial class MainViewModel
                         initialDrive,
                         JunctionDeleteMode.Unspecified,
                         checkLocks: true,
-                        treeIndex: DiskTreeIndex.HasIndex ? DiskTreeIndex : null
+                        treeIndex: treeIndex.HasIndex ? treeIndex : null
                     )
                 );
             }
@@ -931,16 +950,16 @@ public partial class MainViewModel
                 driveRoot,
                 JunctionDeleteMode.Unspecified,
                 checkLocks: false,
-                treeIndex: DiskTreeIndex.HasIndex ? DiskTreeIndex : null
+                treeIndex: treeIndex.HasIndex ? treeIndex : null
             )
         );
 
         var dialog = new DiskTreeRelocateConfirmWindow(dialogVm);
-        var result = await ShowTreeConfirmDialogAsync<DiskTreeRelocateDialogResult>(dialog);
+        var result = await ShowTreeConfirmDialogAsync<DiskTreeRelocateDialogResult>(dialog, dialogOwner);
         if (result == DiskTreeRelocateDialogResult.JumpToDedicated
             && !string.IsNullOrWhiteSpace(dialogVm.DedicatedItemNameKey))
         {
-            await JumpToDedicatedMigratorAsync(dialogVm.DedicatedItemNameKey);
+            await onJumpToDedicated(dialogVm.DedicatedItemNameKey);
             return;
         }
 
@@ -948,7 +967,7 @@ public partial class MainViewModel
             return;
 
         var chosenDrive = action == DiskPathAction.Restore
-            ? DiskSpaceItemManager.SystemDriveRoot
+            ? sourceRoot
             : dialogVm.SelectedDrive?.Root ?? initialDrive;
 
         var outcome = await ExecuteDiskTreeActionAsync(
@@ -956,14 +975,28 @@ public partial class MainViewModel
             action,
             targetDrive: chosenDrive,
             confirmHighRisk: true,
-            allowJunctionForDedicated: dialogVm.AllowJunctionFallbackChecked
+            allowJunctionForDedicated: dialogVm.AllowJunctionFallbackChecked,
+            targetTreeIndex: treeIndex
         );
 
         if (!outcome.Succeeded && !outcome.Cancelled && !string.IsNullOrWhiteSpace(outcome.Error))
-            SetStatus("DiskTreeOperationFailedStatus", outcome.Error);
+            reportError(outcome.Error);
     }
 
-    private async Task ShowDeleteDialogAsync(DiskTreeRow row)
+    private Task ShowDeleteDialogAsync(DiskTreeRow row) =>
+        ShowDeleteDialogForTreeAsync(
+            row,
+            DiskTreeIndex,
+            dialogOwner: null,
+            reportError: err => SetStatus("DiskTreeOperationFailedStatus", err)
+        );
+
+    internal async Task ShowDeleteDialogForTreeAsync(
+        DiskTreeRow row,
+        DiskTreeIndexService treeIndex,
+        Window? dialogOwner,
+        Action<string> reportError
+    )
     {
         DiskTreeOperationPlan plan;
         long targetBytes = row.RelocatedKnownBytes ?? 0;
@@ -977,7 +1010,7 @@ public partial class MainViewModel
                     targetDrive: null,
                     deleteMode: initialMode,
                     checkLocks: true,
-                    treeIndex: DiskTreeIndex.HasIndex ? DiskTreeIndex : null
+                    treeIndex: treeIndex.HasIndex ? treeIndex : null
                 )
             );
 
@@ -1006,7 +1039,7 @@ public partial class MainViewModel
         );
 
         var dialog = new DiskTreeDeleteConfirmWindow(dialogVm);
-        var confirmed = await ShowTreeConfirmDialogAsync<bool>(dialog);
+        var confirmed = await ShowTreeConfirmDialogAsync<bool>(dialog, dialogOwner);
         if (!confirmed)
             return;
 
@@ -1015,17 +1048,18 @@ public partial class MainViewModel
             row.FullPath,
             DiskPathAction.Delete,
             junctionDeleteMode: mode,
-            confirmHighRisk: true
+            confirmHighRisk: true,
+            targetTreeIndex: treeIndex
         );
 
         if (!outcome.Succeeded && !outcome.Cancelled && !string.IsNullOrWhiteSpace(outcome.Error))
-            SetStatus("DiskTreeOperationFailedStatus", outcome.Error);
+            reportError(outcome.Error);
     }
 
-    private static async Task<TResult> ShowTreeConfirmDialogAsync<TResult>(Window dialog)
+    private static async Task<TResult> ShowTreeConfirmDialogAsync<TResult>(Window dialog, Window? preferredOwner = null)
     {
-        var owner =
-            (Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)
+        var owner = preferredOwner
+            ?? (Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)
                 ?.MainWindow;
         if (owner is { IsVisible: true })
             return await dialog.ShowDialog<TResult>(owner);
@@ -1051,6 +1085,7 @@ public partial class MainViewModel
         EnsureDiskSpaceItems();
         if (IsSearchActive)
             SearchText = "";
+        SelectedTabIndex = DiskSpaceTabIndex;
         DiskSpaceSubView = DiskSpaceSubViewMode.Cleanup;
 
         var item = AllRegisteredDiskSpaceItems.FirstOrDefault(i =>
@@ -1109,19 +1144,39 @@ public partial class MainViewModel
         });
     }
 
-    private void OnDiskTreeMutationCompleted(DiskTreeActionOutcome? outcome)
+    private async Task OnDiskTreeMutationCompletedAsync(DiskTreeActionOutcome? outcome, DiskTreeIndexService mutatedIndex)
     {
         InvalidateTreeContextCaches();
         RefreshSystemDriveUsage();
+        RefreshAnalyzableDrivesCore();
         RefreshDiskTreeTargetDrives();
-        RefreshDiskTreeRelocatedEntries();
-        if (DiskTreeIndex.HasIndex)
+
+        var isMainTree = ReferenceEquals(mutatedIndex, DiskTreeIndex);
+        var touchesSystemDrive = outcome is { Succeeded: true }
+            && (DiskSpaceItemManager.IsOnSystemDrive(outcome.SourcePath)
+                || DiskSpaceItemManager.IsOnSystemDrive(outcome.TargetPath));
+
+        if (!isMainTree && touchesSystemDrive && DiskTreeIndex.HasIndex && outcome is { Succeeded: true })
         {
-            RefreshDiskTreeRows();
-            UpdateDiskTreeSummaryCaption();
+            if (DiskSpaceItemManager.IsOnSystemDrive(outcome.TargetPath) && !string.IsNullOrWhiteSpace(outcome.TargetPath))
+                await Task.Run(() => DiskTreeIndex.RefreshSubtree(outcome.TargetPath));
+            if (DiskSpaceItemManager.IsOnSystemDrive(outcome.SourcePath) && !string.IsNullOrWhiteSpace(outcome.SourcePath))
+                await Task.Run(() => DiskTreeIndex.RefreshSubtree(outcome.SourcePath));
         }
+
+        if (isMainTree || touchesSystemDrive)
+        {
+            RefreshDiskTreeRelocatedEntries();
+            if (DiskTreeIndex.HasIndex)
+            {
+                RefreshDiskTreeRows();
+                UpdateDiskTreeSummaryCaption();
+            }
+        }
+
         RefreshDiskSpaceGroupTargetDrives();
         UpdateDiskSpaceSummary();
+        DiskTreeMutationCompleted?.Invoke(outcome, mutatedIndex);
 
         // Refresh any matching relocation item in the Cleanup & Migration view asynchronously
         // so both sub-views stay consistent without rescanning the entire drive.
@@ -1149,6 +1204,7 @@ public partial class MainViewModel
     private void NotifyDiskTreeLanguageChanged()
     {
         OnPropertyChanged(nameof(DiskTreeScanButtonText));
+        RefreshAnalyzableDrivesCore();
         // Rebuild quick jumps & rows so localized labels refresh cleanly.
         if (_diskTreeQuickJumpsInitialized)
         {

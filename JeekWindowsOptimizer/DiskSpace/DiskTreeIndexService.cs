@@ -204,6 +204,23 @@ internal sealed partial class DiskTreeIndexService
         _recordStore = recordStore ?? AppSettingsRelocationRecordStore.Instance;
     }
 
+    public void Clear()
+    {
+        lock (_treeLock)
+        {
+            _syntheticRelocatedOverride = null;
+            _mftSnapshot = null;
+            Root = null;
+            RootPath = "";
+            Engine = DiskTreeScanEngine.None;
+            LastScanMilliseconds = 0;
+            VolumeTotalBytes = 0;
+            VolumeFreeBytes = 0;
+            _nodeIndex.Clear();
+            _discoveredJunctionPaths.Clear();
+        }
+    }
+
     public Task<DiskTreeScanResult> ScanAsync(
         string? rootPath = null,
         bool forceWin32Fallback = false,
@@ -608,13 +625,18 @@ internal sealed partial class DiskTreeIndexService
     ///     Returns a consolidated inventory of relocated directories: all records persisted in
     ///     <see cref="IRelocationRecordStore" /> plus any live cross-drive junctions discovered during scan.
     /// </summary>
-    public List<RelocatedDirectorySummary> GetRelocatedDirectories()
+    public List<RelocatedDirectorySummary> GetRelocatedDirectories(string? scopeRootOverride = null)
     {
+        string scopeRoot;
         lock (_treeLock)
         {
             if (_syntheticRelocatedOverride is { } synthetic)
                 return [.. synthetic];
+            scopeRoot = RootPath;
         }
+
+        if (string.IsNullOrEmpty(scopeRoot) && !string.IsNullOrWhiteSpace(scopeRootOverride))
+            scopeRoot = NormalizeTreePath(scopeRootOverride);
 
         var managedRecords = _recordStore.GetAll();
         var map = new Dictionary<string, RelocatedDirectorySummary>(StringComparer.OrdinalIgnoreCase);
@@ -624,6 +646,8 @@ internal sealed partial class DiskTreeIndexService
             if (string.IsNullOrWhiteSpace(rec.SourcePath))
                 continue;
             var src = DirectoryJunction.NormalizeDisplayPath(rec.SourcePath);
+            if (!string.IsNullOrEmpty(scopeRoot) && !IsInsideOrEqual(src, scopeRoot))
+                continue;
             var liveTarget = DirectoryJunction.TryGetTarget(src);
             var effectiveTarget = !string.IsNullOrWhiteSpace(liveTarget)
                 ? liveTarget
@@ -648,6 +672,8 @@ internal sealed partial class DiskTreeIndexService
         foreach (var juncPath in discovered)
         {
             if (map.ContainsKey(juncPath))
+                continue;
+            if (!string.IsNullOrEmpty(scopeRoot) && !IsInsideOrEqual(juncPath, scopeRoot))
                 continue;
 
             var target = DirectoryJunction.TryGetTarget(juncPath);

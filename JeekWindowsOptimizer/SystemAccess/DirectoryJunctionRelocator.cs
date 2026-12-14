@@ -160,6 +160,8 @@ internal static class DirectoryJunctionRelocator
                 else if (!isJunction && FileSystemCleaner.IsReparsePoint(normalizedSource))
                     errors.Add($"Source directory is a reparse point and cannot be relocated: {normalizedSource}");
 
+                ValidateSourceAnchorDriveForJunction(normalizedSource, errors);
+
                 if (route.Route == RelocationRouteKind.DedicatedWsl)
                     errors.Add($"WSL distribution '{route.DedicatedKind}' must use the dedicated WSL migrator (Junction fallback is disabled).");
 
@@ -441,7 +443,10 @@ internal static class DirectoryJunctionRelocator
         var preErrors = new List<string>();
         ValidateDriveAndContainment(actualSource, copyDest, preErrors, out var availableBytes);
         if (mode != MoveMode.Restore)
+        {
+            ValidateSourceAnchorDriveForJunction(sourceAnchor, preErrors);
             ValidateNotContained(sourceAnchor, finalTarget, preErrors);
+        }
         if (preErrors.Count > 0)
             return Fail(sourceAnchor, finalTarget, string.Join(" ", preErrors));
 
@@ -900,6 +905,28 @@ internal static class DirectoryJunctionRelocator
         catch
         {
             // Cosmetic metadata.
+        }
+    }
+
+    private static void ValidateSourceAnchorDriveForJunction(string sourceAnchor, List<string> errors)
+    {
+        var sourceRoot = Path.GetPathRoot(sourceAnchor);
+        if (string.IsNullOrEmpty(sourceRoot))
+            return;
+
+        try
+        {
+            var drive = new DriveInfo(sourceRoot);
+            if (!drive.IsReady)
+                errors.Add($"Source drive {drive.Name} is not ready.");
+            else if (drive.DriveType != DriveType.Fixed)
+                errors.Add($"Source drive {drive.Name} is not a fixed drive ({drive.DriveType}).");
+            else if (!string.Equals(drive.DriveFormat, "NTFS", StringComparison.OrdinalIgnoreCase))
+                errors.Add($"Source drive {drive.Name} must be NTFS (found {drive.DriveFormat}).");
+        }
+        catch (Exception ex)
+        {
+            errors.Add($"Cannot inspect source drive {sourceRoot}: {ex.Message}");
         }
     }
 

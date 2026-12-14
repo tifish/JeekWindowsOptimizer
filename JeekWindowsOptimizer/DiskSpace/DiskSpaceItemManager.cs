@@ -16,9 +16,41 @@ public static class DiskSpaceItemManager
     /// <summary>Bare system drive letter ("C") for user-facing text such as the tab title.</summary>
     public static string SystemDriveLetter => SystemDriveRoot.TrimEnd('\\', ':');
 
+    /// <summary>Extracts the bare uppercase drive letter (e.g. "D") from <paramref name="path" />, falling back to <see cref="SystemDriveLetter" />.</summary>
+    public static string GetDriveLetter(string? path)
+    {
+        if (!string.IsNullOrWhiteSpace(path))
+        {
+            var root = Path.GetPathRoot(path);
+            if (!string.IsNullOrWhiteSpace(root))
+            {
+                var letter = root.TrimEnd('\\', ':');
+                if (letter.Length == 1 && char.IsAsciiLetter(letter[0]))
+                    return char.ToUpperInvariant(letter[0]).ToString();
+            }
+        }
+        return SystemDriveLetter;
+    }
+
+    /// <summary>Formats a localized template that may contain a {0} placeholder for the specified drive letter.</summary>
+    public static string FormatWithDrive(string template, string driveLetter) =>
+        template.Contains("{0}") ? string.Format(template, driveLetter) : template;
+
+    /// <summary>Formats a localized template with {0} as the drive letter and {1} as an additional argument.</summary>
+    public static string FormatWithDrive(string template, string driveLetter, object? arg1) =>
+        template.Contains("{1}") ? string.Format(template, driveLetter, arg1)
+        : template.Contains("{0}") ? string.Format(template, arg1)
+        : template;
+
+    /// <summary>Formats a localized template with {0} as the drive letter and {1}/{2} as additional arguments.</summary>
+    public static string FormatWithDrive(string template, string driveLetter, object? arg1, object? arg2) =>
+        template.Contains("{2}") ? string.Format(template, driveLetter, arg1, arg2)
+        : template.Contains("{1}") ? string.Format(template, arg1, arg2)
+        : template;
+
     /// <summary>Formats a localized template that may contain a {0} placeholder for the system drive letter.</summary>
     public static string FormatWithSystemDrive(string template) =>
-        template.Contains("{0}") ? string.Format(template, SystemDriveLetter) : template;
+        FormatWithDrive(template, SystemDriveLetter);
 
     public static List<DiskSpaceItem> CreateItems()
     {
@@ -176,17 +208,123 @@ public static class DiskSpaceItemManager
         return drives.OrderByDescending(d => d.FreeBytes).ToList();
     }
 
+    public static List<DriveOption> GetTargetDrivesExcluding(string? excludedDriveRoot)
+    {
+        var excluded = RelocationPathMapper.NormalizeDriveRoot(excludedDriveRoot);
+        var all = GetTargetDrives();
+        if (string.IsNullOrEmpty(excluded))
+            return all;
+        return all
+            .Where(d => !string.Equals(d.Root, excluded, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+    }
+
+    /// <summary>
+    ///     Ready local drives eligible for Space Analysis (fixed, removable, and RAM disks),
+    ///     with the system drive first followed alphabetically by drive root.
+    /// </summary>
+    public static List<Views.AnalyzableDriveOption> GetAnalyzableDrives()
+    {
+        var drives = new List<Views.AnalyzableDriveOption>();
+        var sysRoot = SystemDriveRoot;
+        foreach (var drive in DriveInfo.GetDrives())
+        {
+            try
+            {
+                if (drive.DriveType is not (DriveType.Fixed or DriveType.Removable or DriveType.Ram))
+                    continue;
+                if (!drive.IsReady)
+                    continue;
+
+                var root = RelocationPathMapper.NormalizeDriveRoot(drive.Name);
+                if (string.IsNullOrEmpty(root))
+                    continue;
+
+                var isSystem = string.Equals(root, sysRoot, StringComparison.OrdinalIgnoreCase);
+                var format = "";
+                try { format = drive.DriveFormat ?? ""; } catch { }
+                var label = "";
+                try { label = drive.VolumeLabel ?? ""; } catch { }
+                bool? isSsd = drive.DriveType == DriveType.Fixed && drive.TryIsSSD(out var ssd) ? ssd : null;
+
+                drives.Add(new Views.AnalyzableDriveOption(
+                    root,
+                    label,
+                    drive.DriveType,
+                    format,
+                    drive.TotalSize,
+                    drive.AvailableFreeSpace,
+                    isSystem,
+                    isSsd
+                ));
+            }
+            catch
+            {
+                // Drive vanished or is not accessible.
+            }
+        }
+
+        return drives
+            .OrderByDescending(d => d.IsSystemDrive)
+            .ThenBy(d => d.Root, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+
+    public static Views.AnalyzableDriveOption? TryGetAnalyzableDrive(string? driveInput)
+    {
+        var root = RelocationPathMapper.NormalizeDriveRoot(driveInput);
+        if (string.IsNullOrEmpty(root))
+            return null;
+
+        try
+        {
+            var drive = new DriveInfo(root);
+            if (drive.DriveType is not (DriveType.Fixed or DriveType.Removable or DriveType.Ram))
+                return null;
+            if (!drive.IsReady)
+                return null;
+
+            var isSystem = string.Equals(root, SystemDriveRoot, StringComparison.OrdinalIgnoreCase);
+            var format = "";
+            try { format = drive.DriveFormat ?? ""; } catch { }
+            var label = "";
+            try { label = drive.VolumeLabel ?? ""; } catch { }
+            bool? isSsd = drive.DriveType == DriveType.Fixed && drive.TryIsSSD(out var ssd) ? ssd : null;
+
+            return new Views.AnalyzableDriveOption(
+                root,
+                label,
+                drive.DriveType,
+                format,
+                drive.TotalSize,
+                drive.AvailableFreeSpace,
+                isSystem,
+                isSsd
+            );
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
     public readonly record struct DriveUsage(string Letter, long TotalBytes, long FreeBytes)
     {
         public long UsedBytes => TotalBytes - FreeBytes;
         public double UsedPercent => TotalBytes > 0 ? UsedBytes * 100d / TotalBytes : 0;
     }
 
-    public static DriveUsage? GetSystemDriveUsage()
+    public static DriveUsage? TryGetDriveUsage(string? driveRoot)
     {
+        var root = RelocationPathMapper.NormalizeDriveRoot(driveRoot);
+        if (string.IsNullOrEmpty(root))
+            return null;
+
         try
         {
-            var drive = new DriveInfo(SystemDriveRoot);
+            var drive = new DriveInfo(root);
+            if (!drive.IsReady)
+                return null;
             return new DriveUsage(
                 drive.Name.TrimEnd('\\', ':'),
                 drive.TotalSize,
@@ -198,4 +336,6 @@ public static class DiskSpaceItemManager
             return null;
         }
     }
+
+    public static DriveUsage? GetSystemDriveUsage() => TryGetDriveUsage(SystemDriveRoot);
 }

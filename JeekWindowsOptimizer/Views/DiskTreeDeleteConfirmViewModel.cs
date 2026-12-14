@@ -113,6 +113,8 @@ internal sealed partial class DiskTreeDeleteConfirmViewModel : ObservableObject
         : IsDeleteLinkAndTarget ? JunctionDeleteMode.LinkAndTarget
         : JunctionDeleteMode.LinkOnly;
 
+    private string SourceDriveLetter => DiskSpaceItemManager.GetDriveLetter(_plan.SourcePath);
+
     public string TitleText =>
         IsSourceJunction ? Localizer.Get("DiskTreeDeleteJunctionConfirmTitle")
         : IsDirectory ? Localizer.Get("DiskTreeDeleteDirConfirmTitle")
@@ -120,7 +122,7 @@ internal sealed partial class DiskTreeDeleteConfirmViewModel : ObservableObject
 
     public string SubtitleText =>
         IsSourceJunction
-            ? Localizer.Get("DiskTreeDeleteJunctionConfirmSubtitle")
+            ? DiskSpaceItemManager.FormatWithDrive(Localizer.Get("DiskTreeDeleteJunctionConfirmSubtitle"), SourceDriveLetter)
             : Localizer.Get("DiskTreeDeletePermanentSubtitle");
 
     public string TargetPath => _plan.SourcePath;
@@ -147,14 +149,15 @@ internal sealed partial class DiskTreeDeleteConfirmViewModel : ObservableObject
             : Localizer.Get("DiskTreeDeleteCaptionPermanent");
 
     public string JunctionModeSectionHeader => Localizer.Get("DiskTreeDeleteJunctionModeHeader");
-    public string LinkOnlyOptionTitle => Localizer.Get("DiskTreeDeleteLinkOnlyTitle");
+    public string LinkOnlyOptionTitle =>
+        DiskSpaceItemManager.FormatWithDrive(Localizer.Get("DiskTreeDeleteLinkOnlyTitle"), SourceDriveLetter);
     public string LinkOnlyOptionSubtitle =>
-        string.Format(Localizer.Get("DiskTreeDeleteLinkOnlySubtitle"), JunctionTargetPath);
+        DiskSpaceItemManager.FormatWithDrive(Localizer.Get("DiskTreeDeleteLinkOnlySubtitle"), SourceDriveLetter, JunctionTargetPath);
     public string LinkAndTargetOptionTitle => Localizer.Get("DiskTreeDeleteLinkAndTargetTitle");
     public string LinkAndTargetOptionSubtitle =>
         _junctionTargetBytes > 0
-            ? string.Format(Localizer.Get("DiskTreeDeleteLinkAndTargetSubtitleWithSize"), JunctionTargetPath, ByteSize.Format(_junctionTargetBytes))
-            : string.Format(Localizer.Get("DiskTreeDeleteLinkAndTargetSubtitle"), JunctionTargetPath);
+            ? DiskSpaceItemManager.FormatWithDrive(Localizer.Get("DiskTreeDeleteLinkAndTargetSubtitleWithSize"), SourceDriveLetter, JunctionTargetPath, ByteSize.Format(_junctionTargetBytes))
+            : DiskSpaceItemManager.FormatWithDrive(Localizer.Get("DiskTreeDeleteLinkAndTargetSubtitle"), SourceDriveLetter, JunctionTargetPath);
 
     public string RiskBannerTitle => Localizer.Get("DiskTreeHighRiskBannerTitle");
     public string LocksSectionHeader => Localizer.Get("DiskTreeLocksSectionHeader");
@@ -174,7 +177,7 @@ internal sealed partial class DiskTreeDeleteConfirmViewModel : ObservableObject
         {
             if (IsSourceJunction && IsDeleteLinkAndTarget)
             {
-                var extra = Localizer.Get("DiskTreeGuardDeleteRelocatedTarget");
+                var extra = DiskSpaceItemManager.FormatWithDrive(Localizer.Get("DiskTreeGuardDeleteRelocatedTarget"), SourceDriveLetter);
                 return string.IsNullOrWhiteSpace(RiskSummaryText)
                     ? extra
                     : RiskSummaryText + "\n" + extra;

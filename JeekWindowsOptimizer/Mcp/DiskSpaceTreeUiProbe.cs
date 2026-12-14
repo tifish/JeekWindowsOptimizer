@@ -932,7 +932,10 @@ internal static class DiskSpaceTreeUiProbe
                 }
             }
 
-            // Part 3: Live MainWindow sub-view toggle check (and restore in finally)
+            // Part 3: Independent non-C DiskSpaceAnalysisWindow layout, drive-scoped menu & removable non-NTFS check
+            var nonDriveChecks = await VerifyNonSystemDriveWindowAsync(probeVm, app);
+
+            // Part 4: Live MainWindow sub-view toggle check (and restore in finally)
             liveVm.SelectedTabIndex = MainViewModel.DiskSpaceTabIndex;
             liveVm.DiskSpaceSubView = DiskSpaceSubViewMode.Tree;
             await Dispatcher.UIThread.InvokeAsync(liveWindow.UpdateLayout, DispatcherPriority.Background);
@@ -946,7 +949,7 @@ internal static class DiskSpaceTreeUiProbe
                 + $"expand/collapse + <Files> lazy bucket + QuickJump + Breadcrumbs + Hide<10MB + Search + KeyboardNav verified, "
                 + $"contextMenuChecks={contextMenuChecks} (all row kinds + sidebar relocated + shared '...' parity + zh/en + safe jump actions), "
                 + $"{layoutMatrixCount} responsive tree layouts (920/1220/1400 x zh/en x dark/light with relocated action-button geometry), "
-                + $"{dialogChecks} relocate/delete confirm dialog layouts verified, live sub-view switch verified.");
+                + $"{dialogChecks} relocate/delete confirm dialog layouts verified, {nonDriveChecks} non-C drive window checks passed, live sub-view switch verified.");
             return report.ToString();
         }
         finally
@@ -1150,6 +1153,292 @@ internal static class DiskSpaceTreeUiProbe
             if (langArg is "zh" or "en")
                 Localizer.Language = savedLanguage;
         }
+    }
+
+    private static async Task<int> VerifyNonSystemDriveWindowAsync(MainViewModel hostVm, Application? app)
+    {
+        var checks = 0;
+
+        // 1. Build synthetic D:\ NTFS drive tree (including a D: -> E: relocated folder)
+        var dRoot = new DiskTreeNode(@"D:\", @"D:\", isDirectory: true, parent: null)
+        {
+            ChildrenLoaded = true,
+            DirectFilesLoaded = true,
+        };
+        var games = new DiskTreeNode("Games", @"D:\Games", isDirectory: true, parent: dRoot)
+        {
+            SizeBytes = 120L * 1024 * 1024 * 1024,
+            SubtreeFileCount = 2400,
+            SubtreeDirCount = 80,
+            ChildrenLoaded = true,
+            DirectFilesLoaded = true,
+        };
+        var movedDir = new DiskTreeNode("MovedArchive", @"D:\MovedArchive", isDirectory: true, parent: dRoot)
+        {
+            SizeBytes = 0,
+            IsReparsePoint = true,
+            ReparseTag = DirectoryJunction.IoReparseTagMountPoint,
+            ReparseTarget = @"E:\MovedArchive",
+            ReparseTargetResolved = true,
+            IsRelocatedJunction = true,
+            IsManagedRelocation = true,
+            ChildrenLoaded = true,
+            DirectFilesLoaded = true,
+        };
+        dRoot.Children.Add(games);
+        dRoot.Children.Add(movedDir);
+        dRoot.SizeBytes = games.SizeBytes;
+        dRoot.SubtreeFileCount = games.SubtreeFileCount;
+        dRoot.SubtreeDirCount = games.SubtreeDirCount + 2;
+
+        var dRelocated = new List<RelocatedDirectorySummary>
+        {
+            new(@"D:\MovedArchive", @"E:\MovedArchive", IsManaged: true, LinkExists: true, TargetExists: true, LastKnownBytes: 42L * 1024 * 1024 * 1024, RelocatedAtUtc: DateTimeOffset.UtcNow),
+        };
+        var dTargetDrives = new List<DriveOption>
+        {
+            new(@"C:\", 180L * 1024 * 1024 * 1024, isSsd: true),
+            new(@"E:\", 900L * 1024 * 1024 * 1024, isSsd: false),
+        };
+        var dInfo = new AnalyzableDriveOption(@"D:\", "Data", DriveType.Fixed, "NTFS", 1000L * 1024 * 1024 * 1024, 420L * 1024 * 1024 * 1024, isSystemDrive: false, isSsd: true);
+
+        DiskSpaceAnalysisWindow? dWin = null;
+        using var dVm = new DiskSpaceAnalysisViewModel(hostVm, dInfo, () => dWin, probe: true);
+        dWin = new DiskSpaceAnalysisWindow(dVm)
+        {
+            WindowStartupLocation = WindowStartupLocation.Manual,
+            Position = new PixelPoint(-30000, -30000),
+            ShowInTaskbar = false,
+            ShowActivated = false,
+        };
+
+        try
+        {
+            dVm.DiskTreeIndex.LoadSyntheticForProbe(dRoot, dInfo.TotalBytes, dInfo.FreeBytes, dRelocated);
+            dVm.DiskTreeFlattener.ResetExpansion(dRoot.FullPath);
+            dVm.RefreshTargetDrives(dTargetDrives);
+            dVm.RebuildQuickJumps();
+            dVm.RefreshDiskTreeRelocatedEntries();
+            dVm.RefreshDiskTreeRows();
+            dVm.UpdateSummaryCaption();
+
+            dWin.Show();
+            await Dispatcher.UIThread.InvokeAsync(dWin.UpdateLayout, DispatcherPriority.Background);
+            await Dispatcher.UIThread.InvokeAsync(dWin.UpdateLayout, DispatcherPriority.Background);
+
+            Check(dWin.Title is not null && dWin.Title.Contains("D:", StringComparison.OrdinalIgnoreCase),
+                $"non-C window title must contain D:, got '{dWin.Title}'");
+            Check(dVm.DiskTreeRows.Count == 3 && dVm.DiskTreeQuickJumpItems.Count >= 2,
+                $"non-C D: rows={dVm.DiskTreeRows.Count} quickJumps={dVm.DiskTreeQuickJumpItems.Count}");
+            checks++;
+
+            // Verify drive-letter scoped Restore menu label ("D" not "C")
+            var relocatedRow = dVm.DiskTreeRows.First(r => r.IsRelocatedJunction);
+            var menu = DiskTreeContextMenuBuilder.BuildRowMenu(relocatedRow, dVm, dWin);
+            var restoreItem = menu.Items.OfType<MenuItem>().FirstOrDefault(m => string.Equals(m.Tag?.ToString(), DiskTreeMenuActionIds.Restore, StringComparison.Ordinal));
+            Check(restoreItem is not null && (restoreItem.Header?.ToString()?.Contains('D') ?? false),
+                $"non-C relocated row restore menu should mention D, got '{restoreItem?.Header}'");
+            checks++;
+
+            // Responsive layout checks at 920px & 1220px across zh/en x dark/light
+            var header = dWin.FindControl<Border>("DiskTreeTableHeader")!;
+            var searchBox = dWin.FindControl<TextBox>("DiskTreeSearchBox")!;
+            var scanBtn = dWin.FindControl<Button>("DiskTreeScanButton")!;
+            var hideToggle = dWin.FindControl<ToggleButton>("DiskTreeHideSmallToggle")!;
+
+            foreach (var width in new[] { 920, 1220 })
+            foreach (var lang in new[] { "zh", "en" })
+            foreach (var theme in new[] { ThemeVariant.Dark, ThemeVariant.Light })
+            {
+                dWin.Width = width;
+                Localizer.Language = lang;
+                if (app is not null)
+                    app.RequestedThemeVariant = theme;
+                dVm.RefreshDiskTreeRows();
+                await Dispatcher.UIThread.InvokeAsync(dWin.UpdateLayout, DispatcherPriority.Background);
+                await Dispatcher.UIThread.InvokeAsync(dWin.UpdateLayout, DispatcherPriority.Background);
+
+                var scenario = $"DriveWin/{width}/{lang}/{theme}";
+                var countCol = header.GetVisualDescendants().OfType<Border>().First(b => b.Classes.Contains("tree-col-count"));
+                var expectCount = width >= 1150;
+                Check(countCol.IsEffectivelyVisible == expectCount, $"{scenario}: countCol visible={countCol.IsEffectivelyVisible}");
+
+                var winRect = new Rect(dWin.ClientSize);
+                var scanRect = Bounds(scanBtn, dWin);
+                var hideRect = Bounds(hideToggle, dWin);
+                var searchRect = Bounds(searchBox, dWin);
+                var headerRect = Bounds(header, dWin);
+
+                Check(winRect.Inflate(1).Contains(scanRect) && winRect.Inflate(1).Contains(hideRect)
+                    && winRect.Inflate(1).Contains(searchRect) && winRect.Inflate(1).Contains(headerRect),
+                    $"{scenario}: controls outside window bounds");
+                Check(scanRect.Right + 4 <= hideRect.Left,
+                    $"{scenario}: toolbar overlap scan={scanRect} hide={hideRect}");
+                checks++;
+            }
+        }
+        finally
+        {
+            dWin.Close();
+        }
+
+        // 2. Verify non-NTFS removable drive disables Relocate cleanly while keeping Delete enabled
+        var usbInfo = new AnalyzableDriveOption(@"F:\", "USB", DriveType.Removable, "exFAT", 64L * 1024 * 1024 * 1024, 30L * 1024 * 1024 * 1024, isSystemDrive: false, isSsd: null);
+        using var usbVm = new DiskSpaceAnalysisViewModel(hostVm, usbInfo, () => null, probe: true);
+        var fRoot = new DiskTreeNode(@"F:\", @"F:\", isDirectory: true, parent: null) { ChildrenLoaded = true, DirectFilesLoaded = true };
+        var photos = new DiskTreeNode("Photos", @"F:\Photos", isDirectory: true, parent: fRoot) { SizeBytes = 5L * 1024 * 1024 * 1024, SubtreeFileCount = 200, ChildrenLoaded = true, DirectFilesLoaded = true };
+        fRoot.Children.Add(photos);
+        fRoot.SizeBytes = photos.SizeBytes;
+        fRoot.SubtreeFileCount = photos.SubtreeFileCount;
+        fRoot.SubtreeDirCount = 1;
+        usbVm.DiskTreeIndex.LoadSyntheticForProbe(fRoot, usbInfo.TotalBytes, usbInfo.FreeBytes);
+        usbVm.DiskTreeFlattener.ResetExpansion(fRoot.FullPath);
+        usbVm.RefreshDiskTreeRows();
+
+        var photosRow = usbVm.DiskTreeRows.First(r => r.DisplayName == "Photos");
+        Check(!usbVm.SupportsRelocation && !usbVm.HasDiskTreeTargetDrives && !photosRow.CanRelocate && photosRow.CanDelete,
+            "removable exFAT drive must disable Relocate while keeping Delete enabled");
+        checks++;
+
+        // 3. Verify unscanned DiskTreeIndexService isolates relocated entries by explicit scopeRootOverride
+        var fakeStore = new ProbeRelocationRecordStore(
+        [
+            new RelocatedDirectoryRecord { SourcePath = @"C:\Games\Alpha", TargetPath = @"D:\Games\Alpha", LastKnownBytes = 10L * 1024 * 1024 * 1024, RelocatedAtUtc = DateTimeOffset.UtcNow },
+            new RelocatedDirectoryRecord { SourcePath = @"D:\Games\Beta", TargetPath = @"E:\Games\Beta", LastKnownBytes = 20L * 1024 * 1024 * 1024, RelocatedAtUtc = DateTimeOffset.UtcNow },
+        ]);
+        var unscannedIndex = new DiskTreeIndexService(fakeStore);
+        Check(!unscannedIndex.HasIndex && string.IsNullOrEmpty(unscannedIndex.RootPath),
+            "unscanned DiskTreeIndexService starts with empty RootPath");
+        var dScoped = unscannedIndex.GetRelocatedDirectories(@"D:\");
+        Check(dScoped.Count == 1 && dScoped[0].SourcePath.Equals(@"D:\Games\Beta", StringComparison.OrdinalIgnoreCase),
+            $"unscanned D: scope leaked cross-drive records: [{string.Join(", ", dScoped.Select(x => x.SourcePath))}]");
+        var cScoped = unscannedIndex.GetRelocatedDirectories(@"C:\");
+        Check(cScoped.Count == 1 && cScoped[0].SourcePath.Equals(@"C:\Games\Alpha", StringComparison.OrdinalIgnoreCase),
+            $"unscanned C: scope leaked cross-drive records: [{string.Join(", ", cScoped.Select(x => x.SourcePath))}]");
+        var eScoped = unscannedIndex.GetRelocatedDirectories(@"E:\");
+        Check(eScoped.Count == 0,
+            $"unscanned E: scope should be empty, got {eScoped.Count}");
+        checks++;
+
+        // 4. Verify JumpToDedicatedMigratorAsync switches MainViewModel to DiskSpaceTabIndex + Cleanup sub-view
+        var savedHostTab = hostVm.SelectedTabIndex;
+        var savedHostSubView = hostVm.DiskSpaceSubView;
+        try
+        {
+            hostVm.SelectedTabIndex = 0;
+            hostVm.DiskSpaceSubView = DiskSpaceSubViewMode.Tree;
+            await hostVm.JumpToDedicatedMigratorAsync("DeveloperRelocationGradleName");
+            Check(hostVm.SelectedTabIndex == MainViewModel.DiskSpaceTabIndex
+                && hostVm.DiskSpaceSubView == DiskSpaceSubViewMode.Cleanup,
+                $"JumpToDedicatedMigratorAsync must switch to DiskSpace tab Cleanup view, got tab={hostVm.SelectedTabIndex} subView={hostVm.DiskSpaceSubView}");
+            checks++;
+        }
+        finally
+        {
+            hostVm.DiskSpaceSubView = savedHostSubView;
+            hostVm.SelectedTabIndex = savedHostTab;
+        }
+
+        // 5. Verify non-C drive confirm dialogs format actual source drive letter (D:) in both zh and en
+        var dGuard = new DiskPathGuardResult(@"D:\MovedArchive", DiskPathTier.Tier2Standard, "Standard", [], [], []);
+        var dRestorePlan = new DiskTreeOperationPlan(
+            @"D:\MovedArchive",
+            DiskPathAction.Restore,
+            CanProceed: true,
+            dGuard,
+            new RelocationRouteInfo(@"D:\MovedArchive", @"D:\MovedArchive", RelocationRouteKind.DirectoryJunction, null, null, true, false, true, @"E:\MovedArchive"),
+            @"D:\MovedArchive",
+            42L * 1024 * 1024 * 1024,
+            420L * 1024 * 1024 * 1024,
+            IsSourceJunction: true,
+            CurrentJunctionTarget: @"E:\MovedArchive",
+            ValidationErrors: []);
+        var dRetargetPlan = new DiskTreeOperationPlan(
+            @"D:\MovedArchive",
+            DiskPathAction.Relocate,
+            CanProceed: true,
+            dGuard,
+            new RelocationRouteInfo(@"D:\MovedArchive", @"F:\MovedArchive", RelocationRouteKind.DirectoryJunction, null, null, true, false, true, @"E:\MovedArchive"),
+            @"F:\MovedArchive",
+            42L * 1024 * 1024 * 1024,
+            900L * 1024 * 1024 * 1024,
+            IsSourceJunction: true,
+            CurrentJunctionTarget: @"E:\MovedArchive",
+            ValidationErrors: []);
+        var dDeletePlan = new DiskTreeOperationPlan(
+            @"D:\MovedArchive",
+            DiskPathAction.DeleteLinkOnly,
+            CanProceed: true,
+            dGuard,
+            new RelocationRouteInfo(@"D:\MovedArchive", null, RelocationRouteKind.DirectoryJunction, null, null, true, false, true, @"E:\MovedArchive"),
+            null,
+            0,
+            0,
+            IsSourceJunction: true,
+            CurrentJunctionTarget: @"E:\MovedArchive",
+            ValidationErrors: []);
+        var retargetDrives = new List<DriveOption> { new(@"F:\", 900L * 1024 * 1024 * 1024, isSsd: false) };
+
+        foreach (var lang in new[] { "zh", "en" })
+        {
+            Localizer.Language = lang;
+            var expectedDriveToken = lang == "zh" ? "D 盘" : "D:";
+            var forbiddenDriveToken = lang == "zh" ? "C 盘" : "C:";
+            var forbiddenSystemToken = lang == "zh" ? "系统盘" : "system drive";
+
+            var restoreVm = new DiskTreeRelocateConfirmViewModel(dRestorePlan, dTargetDrives);
+            Check(restoreVm.TitleText.Contains(expectedDriveToken, StringComparison.Ordinal)
+                && !restoreVm.TitleText.Contains(forbiddenDriveToken, StringComparison.Ordinal)
+                && !restoreVm.TitleText.Contains(forbiddenSystemToken, StringComparison.OrdinalIgnoreCase),
+                $"{lang}/non-C restore title mismatch: '{restoreVm.TitleText}'");
+            Check(restoreVm.SubtitleText.Contains(expectedDriveToken, StringComparison.Ordinal)
+                && !restoreVm.SubtitleText.Contains(forbiddenDriveToken, StringComparison.Ordinal)
+                && !restoreVm.SubtitleText.Contains(forbiddenSystemToken, StringComparison.OrdinalIgnoreCase),
+                $"{lang}/non-C restore subtitle mismatch: '{restoreVm.SubtitleText}'");
+
+            var retargetVm = new DiskTreeRelocateConfirmViewModel(dRetargetPlan, retargetDrives);
+            Check(retargetVm.SubtitleText.Contains(expectedDriveToken, StringComparison.Ordinal)
+                && !retargetVm.SubtitleText.Contains(forbiddenDriveToken, StringComparison.Ordinal),
+                $"{lang}/non-C retarget subtitle mismatch: '{retargetVm.SubtitleText}'");
+
+            var deleteVm = new DiskTreeDeleteConfirmViewModel(dDeletePlan, isDirectory: true, fileCount: 100, dirCount: 10, junctionTargetBytes: 42L * 1024 * 1024 * 1024);
+            Check(deleteVm.SubtitleText.Contains(expectedDriveToken, StringComparison.Ordinal)
+                && !deleteVm.SubtitleText.Contains(forbiddenDriveToken, StringComparison.Ordinal),
+                $"{lang}/non-C delete junction subtitle mismatch: '{deleteVm.SubtitleText}'");
+            Check(deleteVm.LinkOnlyOptionTitle.Contains(expectedDriveToken, StringComparison.Ordinal)
+                && !deleteVm.LinkOnlyOptionTitle.Contains(forbiddenDriveToken, StringComparison.Ordinal),
+                $"{lang}/non-C delete link-only title mismatch: '{deleteVm.LinkOnlyOptionTitle}'");
+            Check(deleteVm.LinkOnlyOptionSubtitle.Contains(expectedDriveToken, StringComparison.Ordinal)
+                && deleteVm.LinkOnlyOptionSubtitle.Contains(@"E:\MovedArchive", StringComparison.Ordinal)
+                && !deleteVm.LinkOnlyOptionSubtitle.Contains(forbiddenDriveToken, StringComparison.Ordinal),
+                $"{lang}/non-C delete link-only subtitle mismatch: '{deleteVm.LinkOnlyOptionSubtitle}'");
+            Check(deleteVm.LinkAndTargetOptionSubtitle.Contains(expectedDriveToken, StringComparison.Ordinal)
+                && deleteVm.LinkAndTargetOptionSubtitle.Contains(@"E:\MovedArchive", StringComparison.Ordinal)
+                && !deleteVm.LinkAndTargetOptionSubtitle.Contains(forbiddenDriveToken, StringComparison.Ordinal),
+                $"{lang}/non-C delete link+target (with size) subtitle mismatch: '{deleteVm.LinkAndTargetOptionSubtitle}'");
+            deleteVm.IsDeleteLinkAndTarget = true;
+            Check(deleteVm.EffectiveRiskText.Contains(expectedDriveToken, StringComparison.Ordinal)
+                && !deleteVm.EffectiveRiskText.Contains(forbiddenDriveToken, StringComparison.Ordinal),
+                $"{lang}/non-C delete guard risk text mismatch: '{deleteVm.EffectiveRiskText}'");
+
+            var deleteNoSizeVm = new DiskTreeDeleteConfirmViewModel(dDeletePlan, isDirectory: true, fileCount: 100, dirCount: 10, junctionTargetBytes: 0);
+            Check(deleteNoSizeVm.LinkAndTargetOptionSubtitle.Contains(expectedDriveToken, StringComparison.Ordinal)
+                && deleteNoSizeVm.LinkAndTargetOptionSubtitle.Contains(@"E:\MovedArchive", StringComparison.Ordinal)
+                && !deleteNoSizeVm.LinkAndTargetOptionSubtitle.Contains(forbiddenDriveToken, StringComparison.Ordinal),
+                $"{lang}/non-C delete link+target (no size) subtitle mismatch: '{deleteNoSizeVm.LinkAndTargetOptionSubtitle}'");
+            checks++;
+        }
+
+        return checks;
+    }
+
+    private sealed class ProbeRelocationRecordStore(IReadOnlyList<RelocatedDirectoryRecord> records) : IRelocationRecordStore
+    {
+        public IReadOnlyList<RelocatedDirectoryRecord> GetAll() => records;
+        public bool ContainsSource(string sourcePath) =>
+            records.Any(r => string.Equals(r.SourcePath, sourcePath, StringComparison.OrdinalIgnoreCase));
+        public void Upsert(string sourcePath, string targetPath, long lastKnownBytes) { }
+        public void Remove(string sourcePath) { }
     }
 
     private static async Task<int> VerifyContextMenusAsync(

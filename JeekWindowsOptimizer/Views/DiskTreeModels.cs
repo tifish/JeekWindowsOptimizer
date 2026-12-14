@@ -1,7 +1,13 @@
+using System.Diagnostics;
 using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Input.Platform;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Jeek.Avalonia.Localization;
 using JeekTools;
+using Microsoft.Extensions.Logging;
+using ZLogger;
 
 namespace JeekWindowsOptimizer.Views;
 
@@ -184,6 +190,18 @@ internal static class DiskTreeLocalizationHelper
         if (string.Equals(err, "Source directory cannot be inside the target directory.", StringComparison.OrdinalIgnoreCase))
             return OrFallback(FormatKey("DiskTreeValidationSourceInsideTarget"), err);
 
+        if (TryExtractSuffix(err, "Source drive ", out var srcDriveRest))
+        {
+            var spaceIdx = srcDriveRest.IndexOf(' ');
+            var driveName = spaceIdx > 0 ? srcDriveRest[..spaceIdx] : srcDriveRest;
+            if (srcDriveRest.Contains("is not ready", StringComparison.OrdinalIgnoreCase))
+                return OrFallback(FormatKey("DiskTreeValidationSourceDriveNotReady", driveName), err);
+            if (srcDriveRest.Contains("is not a fixed drive", StringComparison.OrdinalIgnoreCase))
+                return OrFallback(FormatKey("DiskTreeValidationSourceDriveNotFixed", driveName), err);
+            if (srcDriveRest.Contains("must be NTFS", StringComparison.OrdinalIgnoreCase))
+                return OrFallback(FormatKey("DiskTreeValidationSourceDriveNotNtfs", driveName), err);
+        }
+
         if (TryExtractSuffix(err, "Target drive ", out var driveRest))
         {
             var spaceIdx = driveRest.IndexOf(' ');
@@ -212,6 +230,230 @@ internal static class DiskTreeLocalizationHelper
         if (pct >= 99.95)
             return "100%";
         return $"{pct:0.0}%";
+    }
+}
+
+public sealed partial class AnalyzableDriveOption : ObservableObject
+{
+    public string Root { get; }
+    public string Letter { get; }
+    public string BareLetter { get; }
+    public string VolumeLabel { get; }
+    public DriveType DriveType { get; }
+    public string DriveFormat { get; }
+    public long TotalBytes { get; }
+    public long FreeBytes { get; }
+    public long UsedBytes => Math.Max(0, TotalBytes - FreeBytes);
+    public double UsedPercent => TotalBytes > 0 ? Math.Clamp(UsedBytes * 100.0 / TotalBytes, 0.0, 100.0) : 0.0;
+    public bool IsSystemDrive { get; }
+    public bool SupportsRelocation { get; }
+    public bool? IsSsd { get; }
+
+    public string IconGlyph => DriveType == DriveType.Removable ? "\uE88E" : "\uEDA2";
+    public bool IsUsageHigh => UsedPercent is >= 80 and < 90;
+    public bool IsUsageCritical => UsedPercent >= 90;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowExternalWindowGlyph))]
+    [NotifyPropertyChangedFor(nameof(TooltipText))]
+    public partial bool IsCurrentDrive { get; set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowExternalWindowGlyph))]
+    [NotifyPropertyChangedFor(nameof(TooltipText))]
+    public partial bool IsWindowOpen { get; set; }
+
+    public bool ShowExternalWindowGlyph => !IsSystemDrive && !IsCurrentDrive;
+
+    public string DriveKindLabel =>
+        IsSystemDrive ? Localizer.Get("DiskTreeDriveSystemTag")
+        : DriveType == DriveType.Removable ? Localizer.Get("DiskTreeDriveRemovableTag")
+        : DriveType == DriveType.Ram ? Localizer.Get("DiskTreeDriveRamTag")
+        : Localizer.Get("DiskTreeDriveFixedTag");
+
+    public string DisplayTitle
+    {
+        get
+        {
+            if (!string.IsNullOrWhiteSpace(VolumeLabel))
+                return $"{Letter} {VolumeLabel}";
+            return $"{Letter} {DriveKindLabel}";
+        }
+    }
+
+    public string CapacitySummary =>
+        TotalBytes > 0
+            ? $"{ByteSize.Format(UsedBytes)} / {ByteSize.Format(TotalBytes)}"
+            : Letter;
+
+    public string SubtitleText
+    {
+        get
+        {
+            var parts = new List<string>(3);
+            if (!string.IsNullOrWhiteSpace(VolumeLabel))
+                parts.Add(VolumeLabel);
+            parts.Add(DriveKindLabel);
+            if (!string.IsNullOrWhiteSpace(DriveFormat))
+                parts.Add(DriveFormat);
+            return string.Join(" · ", parts);
+        }
+    }
+
+    public string TooltipText
+    {
+        get
+        {
+            var summary = TotalBytes > 0
+                ? string.Format(
+                    Localizer.Get("DiskTreeDriveUsageSummary"),
+                    BareLetter,
+                    ByteSize.Format(UsedBytes),
+                    ByteSize.Format(TotalBytes),
+                    ByteSize.Format(FreeBytes))
+                : Root;
+
+            var actionHint = IsCurrentDrive
+                ? string.Format(Localizer.Get("DiskTreeCurrentDriveTooltip"), BareLetter)
+                : IsSystemDrive
+                    ? string.Format(Localizer.Get("DiskTreeFocusDriveWindowTooltip"), BareLetter)
+                    : IsWindowOpen
+                        ? string.Format(Localizer.Get("DiskTreeFocusDriveWindowTooltip"), BareLetter)
+                        : string.Format(Localizer.Get("DiskTreeOpenDriveWindowTooltip"), BareLetter);
+
+            return $"{summary}\n{SubtitleText}\n{actionHint}";
+        }
+    }
+
+    public AnalyzableDriveOption(
+        string root,
+        string volumeLabel,
+        DriveType driveType,
+        string driveFormat,
+        long totalBytes,
+        long freeBytes,
+        bool isSystemDrive,
+        bool? isSsd
+    )
+    {
+        Root = root.EndsWith('\\') ? root : root + "\\";
+        Letter = Root.TrimEnd('\\', '/');
+        BareLetter = Letter.TrimEnd(':');
+        VolumeLabel = volumeLabel.Trim();
+        DriveType = driveType;
+        DriveFormat = driveFormat.Trim();
+        TotalBytes = Math.Max(0, totalBytes);
+        FreeBytes = Math.Max(0, freeBytes);
+        IsSystemDrive = isSystemDrive;
+        SupportsRelocation = driveType == DriveType.Fixed
+            && string.Equals(DriveFormat, "NTFS", StringComparison.OrdinalIgnoreCase);
+        IsSsd = isSsd;
+    }
+
+    public AnalyzableDriveOption CloneForWindow(string currentDriveRoot, IReadOnlySet<string> openWindowRoots) =>
+        new(Root, VolumeLabel, DriveType, DriveFormat, TotalBytes, FreeBytes, IsSystemDrive, IsSsd)
+        {
+            IsCurrentDrive = string.Equals(Root, currentDriveRoot, StringComparison.OrdinalIgnoreCase),
+            IsWindowOpen = !IsSystemDrive && openWindowRoots.Contains(Root),
+        };
+}
+
+internal static class DiskTreeBreadcrumbsBuilder
+{
+    public static List<DiskTreeBreadcrumbItem> Build(string? fullPath, string fallbackRoot)
+    {
+        if (string.IsNullOrWhiteSpace(fullPath))
+            return [];
+
+        var root = Path.GetPathRoot(fullPath) ?? fallbackRoot;
+        var crumbs = new List<DiskTreeBreadcrumbItem>();
+        var trimmed = fullPath.TrimEnd('\\');
+        var rootTrimmed = root.TrimEnd('\\');
+
+        if (string.Equals(trimmed, rootTrimmed, StringComparison.OrdinalIgnoreCase))
+        {
+            crumbs.Add(new DiskTreeBreadcrumbItem(root, root, isLast: true));
+            return crumbs;
+        }
+
+        var relative = fullPath.Length > root.Length
+            ? fullPath[root.Length..].Trim('\\')
+            : "";
+        var parts = relative.Split('\\', StringSplitOptions.RemoveEmptyEntries);
+        crumbs.Add(new DiskTreeBreadcrumbItem(root, root, isLast: parts.Length == 0));
+
+        var acc = root;
+        for (var i = 0; i < parts.Length; i++)
+        {
+            acc = acc.EndsWith('\\') ? acc + parts[i] : acc + "\\" + parts[i];
+            crumbs.Add(new DiskTreeBreadcrumbItem(parts[i], acc, isLast: i == parts.Length - 1));
+        }
+
+        return crumbs;
+    }
+}
+
+internal static class DiskTreeExplorerHelper
+{
+    private static readonly ILogger Log = LogManager.CreateLogger("DiskTreeExplorer");
+
+    internal static string BuildExplorerArguments(string path, bool selectItem)
+    {
+        var normalized = path.Trim();
+        var root = Path.GetPathRoot(normalized);
+        var isRoot = !string.IsNullOrEmpty(root)
+            && string.Equals(normalized.TrimEnd('\\'), root.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
+
+        if (selectItem && !isRoot)
+            return $"/select,\"{normalized.TrimEnd('\\')}\"";
+
+        if (isRoot)
+            return root!;
+
+        return $"\"{normalized.TrimEnd('\\')}\"";
+    }
+
+    internal static void OpenPathInExplorer(string? path, bool selectItem)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+            return;
+
+        try
+        {
+            var psi = new ProcessStartInfo
+            {
+                FileName = "explorer.exe",
+                Arguments = BuildExplorerArguments(path, selectItem),
+                UseShellExecute = true,
+            };
+            Process.Start(psi);
+        }
+        catch (Exception ex)
+        {
+            Log.ZLogWarning(ex, $"Failed to open Explorer for {path}");
+        }
+    }
+
+    internal static async Task<bool> CopyTextPathAsync(string? path, Window? preferredOwner = null)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+            return false;
+
+        try
+        {
+            var owner = preferredOwner
+                ?? (Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.MainWindow;
+            if (owner?.Clipboard is { } clipboard)
+            {
+                await clipboard.SetTextAsync(path);
+                return true;
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.ZLogWarning(ex, $"Failed to copy path {path}");
+        }
+        return false;
     }
 }
 
@@ -450,7 +692,9 @@ public sealed partial class DiskTreeRow : ObservableObject
         bool hasAlternativeTargetDrive,
         bool isRunning,
         bool isQueued,
-        bool? canExpandOverride = null
+        bool? canExpandOverride = null,
+        bool supportsRelocation = true,
+        string? driveLetter = null
     )
     {
         RowKey = rowKey;
@@ -628,7 +872,10 @@ public sealed partial class DiskTreeRow : ObservableObject
                     _baseCanRetarget = hasAlternativeTargetDrive && !string.IsNullOrWhiteSpace(ReparseTarget);
                     _baseCanDelete = true;
                     RelocateTooltip = "";
-                    RestoreTooltip = Localizer.Get("DiskTreeActionRestoreTooltip");
+                    RestoreTooltip = !string.IsNullOrWhiteSpace(driveLetter)
+                        && !string.Equals(driveLetter, DiskSpaceItemManager.SystemDriveLetter, StringComparison.OrdinalIgnoreCase)
+                        ? string.Format(Localizer.Get("DiskTreeActionRestoreToDriveTooltip"), driveLetter)
+                        : Localizer.Get("DiskTreeActionRestoreTooltip");
                     RetargetTooltip = _baseCanRetarget
                         ? Localizer.Get("DiskTreeActionRetargetTooltip")
                         : Localizer.Get("DiskTreeActionNoOtherDriveTooltip");
@@ -647,15 +894,17 @@ public sealed partial class DiskTreeRow : ObservableObject
                 }
                 else
                 {
-                    _baseCanRelocate = hasTargetDrive || RouteKind == RelocationRouteKind.DedicatedWsl;
+                    _baseCanRelocate = (supportsRelocation && hasTargetDrive) || RouteKind == RelocationRouteKind.DedicatedWsl;
                     _baseCanRestore = false;
                     _baseCanRetarget = false;
                     _baseCanDelete = true;
                     RelocateTooltip = RouteKind == RelocationRouteKind.DedicatedWsl
                         ? Localizer.Get("DiskTreeActionWslGuideTooltip")
-                        : hasTargetDrive
-                            ? Localizer.Get("DiskTreeActionRelocateTooltip")
-                            : Localizer.Get("DiskTreeActionNoTargetDriveTooltip");
+                        : !supportsRelocation
+                            ? Localizer.Get("DiskTreeActionRelocateNonNtfsTooltip")
+                            : hasTargetDrive
+                                ? Localizer.Get("DiskTreeActionRelocateTooltip")
+                                : Localizer.Get("DiskTreeActionNoTargetDriveTooltip");
                     RestoreTooltip = "";
                     RetargetTooltip = "";
                     DeleteTooltip = Localizer.Get("DiskTreeActionDeletePermanentTooltip");
@@ -684,11 +933,19 @@ public sealed partial class DiskTreeRow : ObservableObject
         }
 
         SharePercentText = DiskTreeLocalizationHelper.FormatSharePercent(ShareOfParent);
-        ShareTooltipText = string.Format(
-            Localizer.Get("DiskTreeShareTooltip"),
-            DiskTreeLocalizationHelper.FormatSharePercent(ShareOfParent),
-            DiskTreeLocalizationHelper.FormatSharePercent(ShareOfVolume)
-        );
+        ShareTooltipText = !string.IsNullOrWhiteSpace(driveLetter)
+            && !string.Equals(driveLetter, DiskSpaceItemManager.SystemDriveLetter, StringComparison.OrdinalIgnoreCase)
+            ? string.Format(
+                Localizer.Get("DiskTreeShareTooltipDrive"),
+                DiskTreeLocalizationHelper.FormatSharePercent(ShareOfParent),
+                DiskTreeLocalizationHelper.FormatSharePercent(ShareOfVolume),
+                driveLetter
+            )
+            : string.Format(
+                Localizer.Get("DiskTreeShareTooltip"),
+                DiskTreeLocalizationHelper.FormatSharePercent(ShareOfParent),
+                DiskTreeLocalizationHelper.FormatSharePercent(ShareOfVolume)
+            );
     }
 
     public static string BucketKeyFor(string directoryPath) => directoryPath + "|<files>";
@@ -764,7 +1021,9 @@ internal sealed class DiskTreeFlattener
         string[]? searchTerms,
         string? selectedRowKey,
         IReadOnlyDictionary<string, long> relocatedBytesBySource,
-        IReadOnlyList<DriveOption> targetDrives
+        IReadOnlyList<DriveOption> targetDrives,
+        bool supportsRelocation = true,
+        string? driveLetter = null
     )
     {
         var root = index.Root;
@@ -815,6 +1074,8 @@ internal sealed class DiskTreeFlattener
                 relocatedBytesBySource,
                 targetDrives,
                 hasTargetDrive,
+                supportsRelocation,
+                driveLetter,
                 result
             );
             Rows.Replace(result);
@@ -838,6 +1099,8 @@ internal sealed class DiskTreeFlattener
             relocatedBytesBySource,
             targetDrives,
             hasTargetDrive,
+            supportsRelocation,
+            driveLetter,
             result
         );
 
@@ -878,6 +1141,8 @@ internal sealed class DiskTreeFlattener
         IReadOnlyDictionary<string, long> relocatedBytesBySource,
         IReadOnlyList<DriveOption> targetDrives,
         bool hasTargetDrive,
+        bool supportsRelocation,
+        string? driveLetter,
         List<DiskTreeRow> output
     )
     {
@@ -895,7 +1160,9 @@ internal sealed class DiskTreeFlattener
             selectedRowKey,
             relocatedBytesBySource,
             targetDrives,
-            hasTargetDrive
+            hasTargetDrive,
+            supportsRelocation,
+            driveLetter
         );
         output.Add(row);
 
@@ -925,6 +1192,7 @@ internal sealed class DiskTreeFlattener
                 guardCtx,
                 hideSmallItems,
                 selectedRowKey,
+                driveLetter,
                 output
             );
         }
@@ -960,6 +1228,8 @@ internal sealed class DiskTreeFlattener
                 relocatedBytesBySource,
                 targetDrives,
                 hasTargetDrive,
+                supportsRelocation,
+                driveLetter,
                 output
             );
         }
@@ -976,6 +1246,7 @@ internal sealed class DiskTreeFlattener
                 guardCtx,
                 hideSmallItems,
                 selectedRowKey,
+                driveLetter,
                 output
             );
         }
@@ -995,6 +1266,8 @@ internal sealed class DiskTreeFlattener
         IReadOnlyDictionary<string, long> relocatedBytesBySource,
         IReadOnlyList<DriveOption> targetDrives,
         bool hasTargetDrive,
+        bool supportsRelocation,
+        string? driveLetter,
         List<DiskTreeRow> output
     )
     {
@@ -1015,7 +1288,9 @@ internal sealed class DiskTreeFlattener
             selectedRowKey,
             relocatedBytesBySource,
             targetDrives,
-            hasTargetDrive
+            hasTargetDrive,
+            supportsRelocation,
+            driveLetter
         );
         output.Add(row);
 
@@ -1038,6 +1313,8 @@ internal sealed class DiskTreeFlattener
                 relocatedBytesBySource,
                 targetDrives,
                 hasTargetDrive,
+                supportsRelocation,
+                driveLetter,
                 output
             );
         }
@@ -1053,6 +1330,7 @@ internal sealed class DiskTreeFlattener
         DiskPathGuardContext guardCtx,
         bool hideSmallItems,
         string? selectedRowKey,
+        string? driveLetter,
         List<DiskTreeRow> output
     )
     {
@@ -1072,7 +1350,8 @@ internal sealed class DiskTreeFlattener
             hasTargetDrive: false,
             hasAlternativeTargetDrive: false,
             isRunning: false,
-            isQueued: false
+            isQueued: false,
+            driveLetter: driveLetter
         )
         {
             IsSelected = string.Equals(selectedRowKey, bucketKey, StringComparison.OrdinalIgnoreCase),
@@ -1111,7 +1390,8 @@ internal sealed class DiskTreeFlattener
                 hasTargetDrive: false,
                 hasAlternativeTargetDrive: false,
                 isRunning,
-                isQueued
+                isQueued,
+                driveLetter: driveLetter
             )
             {
                 IsSelected = string.Equals(selectedRowKey, file.FullPath, StringComparison.OrdinalIgnoreCase),
@@ -1133,7 +1413,9 @@ internal sealed class DiskTreeFlattener
         string? selectedRowKey,
         IReadOnlyDictionary<string, long> relocatedBytesBySource,
         IReadOnlyList<DriveOption> targetDrives,
-        bool hasTargetDrive
+        bool hasTargetDrive,
+        bool supportsRelocation,
+        string? driveLetter
     )
     {
         var guard = DiskPathGuard.Evaluate(node.FullPath, DiskPathAction.Relocate, includeRuntimeChecks: false, guardCtx);
@@ -1162,7 +1444,9 @@ internal sealed class DiskTreeFlattener
             hasAltDrive,
             isRunning,
             isQueued,
-            canExpandOverride: canExpand
+            canExpandOverride: canExpand,
+            supportsRelocation: supportsRelocation,
+            driveLetter: driveLetter
         )
         {
             IsSelected = string.Equals(selectedRowKey, node.FullPath, StringComparison.OrdinalIgnoreCase),

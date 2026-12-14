@@ -1353,13 +1353,15 @@ public partial class MainViewModel
         string? targetDrive = null,
         JunctionDeleteMode junctionDeleteMode = JunctionDeleteMode.Unspecified,
         bool confirmHighRisk = false,
-        bool allowJunctionForDedicated = false
+        bool allowJunctionForDedicated = false,
+        DiskTreeIndexService? targetTreeIndex = null
     )
     {
         EnsureDiskSpaceItems();
         if (IsDiskSpaceBusy && !OperationQueue.IsRunning)
             return new(false, false, action.ToString(), path, null, 0, 0, 0, "Disk space subsystem is currently busy.");
 
+        var activeIndex = targetTreeIndex ?? DiskTreeIndex;
         var plan = await Task.Run(() =>
             DirectoryJunctionRelocator.Plan(
                 path,
@@ -1367,7 +1369,7 @@ public partial class MainViewModel
                 targetDrive,
                 junctionDeleteMode,
                 checkLocks: true,
-                treeIndex: DiskTreeIndex.HasIndex ? DiskTreeIndex : null
+                treeIndex: activeIndex.HasIndex ? activeIndex : null
             )
         );
 
@@ -1431,11 +1433,11 @@ public partial class MainViewModel
                         $"User folder is already at its default location: {userItem.DefaultLocation}");
 
                 var restoredOk = await RestoreDiskSpaceItemDefaultAsync(userItem, confirm: false);
-                if (restoredOk && DiskTreeIndex.HasIndex)
-                    await Task.Run(() => DiskTreeIndex.RefreshAfterMutation(userItem.DefaultLocation, DiskTreeMutationKind.Restored));
+                if (restoredOk && activeIndex.HasIndex)
+                    await Task.Run(() => activeIndex.RefreshAfterMutation(userItem.DefaultLocation, DiskTreeMutationKind.Restored));
                 var restoredOutcome = new DiskTreeActionOutcome(restoredOk, false, "Restore", plan.SourcePath, userItem.DefaultLocation, 0, userItem.SizeBytes ?? 0, 0,
                     restoredOk ? null : (string.IsNullOrWhiteSpace(userItem.ErrorMessage) ? "User folder restore failed." : userItem.ErrorMessage));
-                OnDiskTreeMutationCompleted(restoredOutcome);
+                await OnDiskTreeMutationCompletedAsync(restoredOutcome, activeIndex);
                 return restoredOutcome;
             }
 
@@ -1448,11 +1450,11 @@ public partial class MainViewModel
                 userItem.SetTargetDrives(DiskSpaceItemManager.GetTargetDrives());
 
             var ok = await MoveDiskSpaceItemAsync(userItem, drive, confirm: false);
-            if (ok && DiskTreeIndex.HasIndex)
-                await Task.Run(() => DiskTreeIndex.RefreshAfterMutation(plan.SourcePath, DiskTreeMutationKind.Deleted));
+            if (ok && activeIndex.HasIndex)
+                await Task.Run(() => activeIndex.RefreshAfterMutation(plan.SourcePath, DiskTreeMutationKind.Deleted));
             var moveOutcome = new DiskTreeActionOutcome(ok, false, action.ToString(), plan.SourcePath, userItem.GetTargetPath(drive), 0, userItem.SizeBytes ?? 0, 0,
                 ok ? null : (string.IsNullOrWhiteSpace(userItem.ErrorMessage) ? "User folder move failed." : userItem.ErrorMessage));
-            OnDiskTreeMutationCompleted(moveOutcome);
+            await OnDiskTreeMutationCompletedAsync(moveOutcome, activeIndex);
             return moveOutcome;
         }
 
@@ -1493,10 +1495,10 @@ public partial class MainViewModel
                 var res = plan.IsSourceJunction
                     ? await DirectoryJunctionRelocator.RetargetAsync(plan.SourcePath, plan.ResolvedTargetPath!, progress, ct)
                     : await DirectoryJunctionRelocator.RelocateAsync(plan.SourcePath, plan.ResolvedTargetPath!, progress, ct);
-                if (res.Succeeded && DiskTreeIndex.HasIndex)
+                if (res.Succeeded && activeIndex.HasIndex)
                 {
                     var kind = plan.IsSourceJunction ? DiskTreeMutationKind.Retargeted : DiskTreeMutationKind.Relocated;
-                    await Task.Run(() => DiskTreeIndex.RefreshAfterMutation(plan.SourcePath, kind));
+                    await Task.Run(() => activeIndex.RefreshAfterMutation(plan.SourcePath, kind));
                 }
                 opItem.MarkFinished(res.Succeeded, res.Cancelled, res.Error);
                 outcome = new(res.Succeeded, res.Cancelled, plan.IsSourceJunction ? "Retarget" : "Relocate",
@@ -1509,8 +1511,8 @@ public partial class MainViewModel
                 var progress = new Progress<DirectoryRelocationProgress>(p =>
                     opItem.ReportProgress($"{p.Phase}: {ByteSize.Format(p.CopiedBytes)} / {ByteSize.Format(p.TotalBytes)}", p.Percent));
                 var res = await DirectoryJunctionRelocator.RestoreAsync(plan.SourcePath, progress, ct);
-                if (res.Succeeded && DiskTreeIndex.HasIndex)
-                    await Task.Run(() => DiskTreeIndex.RefreshAfterMutation(plan.SourcePath, DiskTreeMutationKind.Restored));
+                if (res.Succeeded && activeIndex.HasIndex)
+                    await Task.Run(() => activeIndex.RefreshAfterMutation(plan.SourcePath, DiskTreeMutationKind.Restored));
                 opItem.MarkFinished(res.Succeeded, res.Cancelled, res.Error);
                 outcome = new(res.Succeeded, res.Cancelled, "Restore",
                     res.SourceAnchor, res.TargetPath, 0, res.TransferredBytes, res.LeftoverCount, res.Error);
@@ -1518,8 +1520,8 @@ public partial class MainViewModel
             }
 
             var delRes = await DiskTreeDeleter.DeleteAsync(plan.SourcePath, junctionDeleteMode, ct);
-            if (delRes.Succeeded && DiskTreeIndex.HasIndex)
-                await Task.Run(() => DiskTreeIndex.RefreshAfterMutation(plan.SourcePath, DiskTreeMutationKind.Deleted));
+            if (delRes.Succeeded && activeIndex.HasIndex)
+                await Task.Run(() => activeIndex.RefreshAfterMutation(plan.SourcePath, DiskTreeMutationKind.Deleted));
             opItem.MarkFinished(delRes.Succeeded, delRes.Cancelled, delRes.Error);
             outcome = new(delRes.Succeeded, delRes.Cancelled, plan.Action.ToString(),
                 delRes.Path, plan.CurrentJunctionTarget, delRes.FreedBytes + delRes.TargetFreedBytes, 0, delRes.LeftoverCount, delRes.Error);
@@ -1533,7 +1535,7 @@ public partial class MainViewModel
         }
 
         await completion;
-        OnDiskTreeMutationCompleted(outcome);
+        await OnDiskTreeMutationCompletedAsync(outcome, activeIndex);
         return outcome ?? new(false, false, action.ToString(), plan.SourcePath, plan.ResolvedTargetPath, 0, 0, 0, "Operation ended without a result.");
     }
 

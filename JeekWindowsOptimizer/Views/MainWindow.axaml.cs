@@ -24,6 +24,7 @@ public partial class MainWindow : Window
     private bool _allowCloseWithoutPrompt;
     private bool _isCloseConfirmationOpen;
     private MenuFlyout? _activeDiskTreeMenu;
+    private readonly Dictionary<string, DiskSpaceAnalysisWindow> _diskAnalysisWindows = new(StringComparer.OrdinalIgnoreCase);
 
     internal MenuFlyout? ActiveDiskTreeMenuFlyout => _activeDiskTreeMenu;
 
@@ -84,6 +85,7 @@ public partial class MainWindow : Window
             _subscribedViewModel.ScrollToDiskTreeRowRequested -= OnScrollToDiskTreeRowRequested;
             _subscribedViewModel.ScrollToDiskSpaceItemRequested -= OnScrollToDiskSpaceItemRequested;
             _subscribedViewModel.AskAiForDiskTreeRowRequested -= OnAskAiForDiskTreeRowRequested;
+            _subscribedViewModel.OpenDiskSpaceAnalysisDriveRequested -= OnOpenDiskSpaceAnalysisDriveRequested;
             _subscribedViewModel = null;
         }
 
@@ -96,6 +98,7 @@ public partial class MainWindow : Window
             vm.ScrollToDiskTreeRowRequested += OnScrollToDiskTreeRowRequested;
             vm.ScrollToDiskSpaceItemRequested += OnScrollToDiskSpaceItemRequested;
             vm.AskAiForDiskTreeRowRequested += OnAskAiForDiskTreeRowRequested;
+            vm.OpenDiskSpaceAnalysisDriveRequested += OnOpenDiskSpaceAnalysisDriveRequested;
         }
     }
 
@@ -135,6 +138,7 @@ public partial class MainWindow : Window
         }
 
         CloseActiveDiskTreeMenu();
+        CloseAllDiskSpaceAnalysisWindows();
         _assistant?.Shutdown();
         SaveUncheckedOptimizationItemsIfChanged();
         Localizer.LanguageChanged -= OnLanguageChanged;
@@ -146,6 +150,7 @@ public partial class MainWindow : Window
             _subscribedViewModel.ScrollToDiskTreeRowRequested -= OnScrollToDiskTreeRowRequested;
             _subscribedViewModel.ScrollToDiskSpaceItemRequested -= OnScrollToDiskSpaceItemRequested;
             _subscribedViewModel.AskAiForDiskTreeRowRequested -= OnAskAiForDiskTreeRowRequested;
+            _subscribedViewModel.OpenDiskSpaceAnalysisDriveRequested -= OnOpenDiskSpaceAnalysisDriveRequested;
             _subscribedViewModel = null;
         }
         if (DataContext is IDisposable disposable)
@@ -779,6 +784,133 @@ public partial class MainWindow : Window
     private void OnAskAiForDiskTreeRowRequested(DiskTreeRow row)
     {
         AssistantClick = Assistant.OpenAsync(AiItemContext.FromDiskTreeRow(row));
+    }
+
+    private void OnOpenDiskSpaceAnalysisDriveRequested(string driveRoot) =>
+        _ = OpenDiskSpaceAnalysisForDrive(driveRoot, autoScan: true, activate: true);
+
+    private void OnJumpToDedicatedMigratorRequested(string itemKey)
+    {
+        if (WindowState == WindowState.Minimized)
+            WindowState = WindowState.Normal;
+        Activate();
+        if (DataContext is MainViewModel vm)
+            _ = vm.JumpToDedicatedMigratorAsync(itemKey);
+    }
+
+    internal (bool OpenedNewWindow, bool ReusedExistingWindow, DiskSpaceAnalysisWindow? Window, string? Error)
+        OpenDiskSpaceAnalysisForDrive(string driveInput, bool autoScan = true, bool activate = true)
+    {
+        if (DataContext is not MainViewModel vm)
+            return (false, false, null, "MainViewModel is not initialized.");
+
+        var normalized = RelocationPathMapper.NormalizeDriveRoot(driveInput);
+        if (string.IsNullOrEmpty(normalized))
+            return (false, false, null, $"Invalid drive: '{driveInput}'.");
+
+        if (string.Equals(normalized, DiskSpaceItemManager.SystemDriveRoot, StringComparison.OrdinalIgnoreCase))
+        {
+            vm.SelectedTabIndex = MainViewModel.DiskSpaceTabIndex;
+            vm.DiskSpaceSubView = DiskSpaceSubViewMode.Tree;
+            if (activate)
+            {
+                if (WindowState == WindowState.Minimized)
+                    WindowState = WindowState.Normal;
+                Activate();
+            }
+            if (autoScan && !vm.DiskTreeIndex.HasIndex && !vm.IsDiskTreeScanning)
+                _ = vm.ScanDiskTreeAsync();
+            return (false, false, null, null);
+        }
+
+        if (_diskAnalysisWindows.TryGetValue(normalized, out var existing))
+        {
+            if (activate)
+            {
+                if (existing.WindowState == WindowState.Minimized)
+                    existing.WindowState = WindowState.Normal;
+                existing.Activate();
+            }
+            return (false, true, existing, null);
+        }
+
+        var driveOption = DiskSpaceItemManager.TryGetAnalyzableDrive(normalized);
+        if (driveOption is null)
+            return (false, false, null, $"Drive '{normalized}' is not available or not ready.");
+
+        DiskSpaceAnalysisWindow? createdWindow = null;
+        var childVm = new DiskSpaceAnalysisViewModel(vm, driveOption, () => createdWindow);
+        createdWindow = new DiskSpaceAnalysisWindow(childVm);
+
+        if (_diskAnalysisWindows.Count > 0)
+        {
+            var cascade = 28 * (_diskAnalysisWindows.Count % 6);
+            createdWindow.WindowStartupLocation = WindowStartupLocation.Manual;
+            createdWindow.Position = new PixelPoint(Position.X + 44 + cascade, Position.Y + 44 + cascade);
+        }
+
+        childVm.AskAiForDiskTreeRowRequested += OnAskAiForDiskTreeRowRequested;
+        childVm.OpenDriveRequested += OnOpenDiskSpaceAnalysisDriveRequested;
+        childVm.JumpToDedicatedMigratorRequested += OnJumpToDedicatedMigratorRequested;
+
+        var key = driveOption.Root;
+        _diskAnalysisWindows[key] = createdWindow;
+        createdWindow.Closed += (_, _) =>
+        {
+            childVm.AskAiForDiskTreeRowRequested -= OnAskAiForDiskTreeRowRequested;
+            childVm.OpenDriveRequested -= OnOpenDiskSpaceAnalysisDriveRequested;
+            childVm.JumpToDedicatedMigratorRequested -= OnJumpToDedicatedMigratorRequested;
+            if (_diskAnalysisWindows.TryGetValue(key, out var tracked) && ReferenceEquals(tracked, createdWindow))
+            {
+                _diskAnalysisWindows.Remove(key);
+                vm.SetOpenAnalysisWindowDrives(_diskAnalysisWindows.Keys);
+            }
+        };
+
+        vm.RefreshAnalyzableDrivesCore();
+        vm.SetOpenAnalysisWindowDrives(_diskAnalysisWindows.Keys);
+        createdWindow.Show();
+        if (activate)
+            createdWindow.Activate();
+
+        if (autoScan)
+            _ = childVm.ScanDiskTreeAsync();
+
+        return (true, false, createdWindow, null);
+    }
+
+    internal IReadOnlyList<DiskSpaceAnalysisWindow> GetOpenDiskSpaceAnalysisWindows() =>
+        _diskAnalysisWindows.Values
+            .OrderBy(w => w.ViewModel.DriveRoot, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+    internal DiskSpaceAnalysisWindow? TryGetDiskSpaceAnalysisWindow(string driveInput)
+    {
+        var normalized = RelocationPathMapper.NormalizeDriveRoot(driveInput);
+        return !string.IsNullOrEmpty(normalized) && _diskAnalysisWindows.TryGetValue(normalized, out var win)
+            ? win
+            : null;
+    }
+
+    internal bool CloseDiskSpaceAnalysisWindow(string driveInput)
+    {
+        var normalized = RelocationPathMapper.NormalizeDriveRoot(driveInput);
+        if (string.IsNullOrEmpty(normalized) || !_diskAnalysisWindows.TryGetValue(normalized, out var win))
+            return false;
+
+        win.Close();
+        return true;
+    }
+
+    internal int CloseAllDiskSpaceAnalysisWindows()
+    {
+        var windows = _diskAnalysisWindows.Values.ToList();
+        foreach (var win in windows)
+        {
+            try { win.Close(); }
+            catch (Exception ex) { Log.ZLogWarning(ex, $"Failed to close disk analysis window"); }
+        }
+        return windows.Count;
     }
 
     // ReSharper disable once AsyncVoidMethod

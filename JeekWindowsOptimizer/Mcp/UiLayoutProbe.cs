@@ -324,6 +324,7 @@ internal static class UiLayoutProbe
         var savedFilter = vm.ShowOnlyNotOptimized;
         var savedWidth = window.Width;
         var savedTab = vm.SelectedTabIndex;
+        var savedSubView = vm.DiskSpaceSubView;
         var savedSearch = vm.SearchText;
         var savedTheme = Application.Current?.RequestedThemeVariant ?? ThemeVariant.Default;
         var results = new List<string>();
@@ -442,6 +443,11 @@ internal static class UiLayoutProbe
                     var isCompact = width < 1150;
                     if (tab == 3)
                     {
+                        if (vm.DiskSpaceSubView != DiskSpaceSubViewMode.Cleanup)
+                        {
+                            vm.DiskSpaceSubView = DiskSpaceSubViewMode.Cleanup;
+                            await Layout();
+                        }
                         // Realize each disk template, including cards beyond the first viewport.
                         var list = window.FindControl<ItemsControl>("DiskSpaceGroupsItemsControl")!;
                         foreach (var item in new DiskSpaceItem[] {
@@ -550,6 +556,7 @@ internal static class UiLayoutProbe
             Localizer.Language = savedLanguage;
             window.Width = savedWidth;
             vm.SearchText = savedSearch;
+            vm.DiskSpaceSubView = savedSubView;
             vm.SelectedTabIndex = savedTab;
             await restoreLists();
         }

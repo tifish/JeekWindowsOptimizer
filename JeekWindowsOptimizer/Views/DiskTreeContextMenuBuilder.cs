@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
+using CommunityToolkit.Mvvm.Input;
 using Jeek.Avalonia.Localization;
 
 namespace JeekWindowsOptimizer.Views;
@@ -26,6 +27,33 @@ internal static class DiskTreeMenuActionIds
     public const string AskAi = "ask_ai";
 }
 
+internal interface IDiskTreeCommandHost
+{
+    string DriveLetter { get; }
+    bool IsDiskTreeScanning { get; }
+    bool HasDiskTreeData { get; }
+
+    IAsyncRelayCommand<DiskTreeRow> ToggleDiskTreeRowCommand { get; }
+    IRelayCommand<DiskTreeRow> JumpToParentDiskTreeRowCommand { get; }
+    IAsyncRelayCommand<DiskTreeRow> JumpToDedicatedDiskTreeRowCommand { get; }
+    IAsyncRelayCommand<DiskTreeRow> RelocateDiskTreeRowCommand { get; }
+    IAsyncRelayCommand<DiskTreeRow> RestoreDiskTreeRowCommand { get; }
+    IAsyncRelayCommand<DiskTreeRow> RetargetDiskTreeRowCommand { get; }
+    IAsyncRelayCommand<DiskTreeRow> DeleteDiskTreeRowCommand { get; }
+    IRelayCommand<DiskTreeRow> OpenDiskTreePathInExplorerCommand { get; }
+    IRelayCommand<DiskTreeRow> OpenDiskTreeTargetInExplorerCommand { get; }
+    IAsyncRelayCommand<DiskTreeRow> CopyDiskTreePathCommand { get; }
+    IAsyncRelayCommand<DiskTreeRow> CopyDiskTreeTargetPathCommand { get; }
+    IAsyncRelayCommand<DiskTreeRow> RescanDiskTreeRowCommand { get; }
+    IRelayCommand<DiskTreeRow> AskAiForDiskTreeRowCommand { get; }
+
+    IRelayCommand<DiskTreeRelocatedEntry> LocateRelocatedEntryInTreeCommand { get; }
+    IAsyncRelayCommand<DiskTreeRelocatedEntry> RestoreRelocatedEntryCommand { get; }
+    IRelayCommand<DiskTreeRelocatedEntry> OpenRelocatedEntryTargetInExplorerCommand { get; }
+    IRelayCommand<DiskTreeRelocatedEntry> OpenRelocatedEntrySourceInExplorerCommand { get; }
+    IAsyncRelayCommand<DiskTreeRelocatedEntry> CopyRelocatedEntryTargetPathCommand { get; }
+}
+
 /// <summary>
 ///     Shared AOT-safe Fluent 2 menu builder for Space Analysis directory tree rows
 ///     (both right-click context menus and the inline '...' overflow button) and
@@ -35,20 +63,20 @@ internal static class DiskTreeContextMenuBuilder
 {
     public static MenuFlyout BuildRowMenu(
         DiskTreeRow row,
-        MainViewModel vm,
+        IDiskTreeCommandHost host,
         Control? resourceHost = null,
         PlacementMode placement = PlacementMode.Pointer
     )
     {
         var flyout = new MenuFlyout { Placement = placement };
-        PopulateRowMenu(flyout, row, vm, resourceHost);
+        PopulateRowMenu(flyout, row, host, resourceHost);
         return flyout;
     }
 
     public static void PopulateRowMenu(
         MenuFlyout flyout,
         DiskTreeRow row,
-        MainViewModel vm,
+        IDiskTreeCommandHost host,
         Control? resourceHost = null
     )
     {
@@ -62,7 +90,7 @@ internal static class DiskTreeContextMenuBuilder
                 DiskTreeMenuActionIds.ToggleExpand,
                 Localizer.Get(row.IsExpanded ? "DiskTreeMenuCollapse" : "DiskTreeMenuExpand"),
                 CreateGlyphIcon(row.IsExpanded ? "\uE70E" : "\uE70D"),
-                vm.ToggleDiskTreeRowCommand,
+                host.ToggleDiskTreeRowCommand,
                 row
             ));
         }
@@ -73,7 +101,7 @@ internal static class DiskTreeContextMenuBuilder
                 DiskTreeMenuActionIds.JumpParent,
                 Localizer.Get("DiskTreeMenuJumpToParent"),
                 CreateGlyphIcon("\uE74A"),
-                vm.JumpToParentDiskTreeRowCommand,
+                host.JumpToParentDiskTreeRowCommand,
                 row
             ));
         }
@@ -84,7 +112,7 @@ internal static class DiskTreeContextMenuBuilder
                 DiskTreeMenuActionIds.JumpDedicated,
                 Localizer.Get("DiskTreeMenuJumpToDedicatedMigrator"),
                 CreateGlyphIcon("\uE8A7"),
-                vm.JumpToDedicatedDiskTreeRowCommand,
+                host.JumpToDedicatedDiskTreeRowCommand,
                 row,
                 tooltip: row.StatusTooltip
             ));
@@ -98,7 +126,7 @@ internal static class DiskTreeContextMenuBuilder
                 DiskTreeMenuActionIds.Relocate,
                 Localizer.Get("DiskTreeMenuRelocate"),
                 CreateGlyphIcon("\uE8DE"),
-                vm.RelocateDiskTreeRowCommand,
+                host.RelocateDiskTreeRowCommand,
                 row,
                 isEnabled: row.CanRelocate,
                 tooltip: row.RelocateTooltip
@@ -109,9 +137,9 @@ internal static class DiskTreeContextMenuBuilder
         {
             opsGroup.Add(CreateItem(
                 DiskTreeMenuActionIds.Restore,
-                DiskSpaceItemManager.FormatWithSystemDrive(Localizer.Get("DiskTreeMenuRestore")),
+                DiskSpaceItemManager.FormatWithDrive(Localizer.Get("DiskTreeMenuRestore"), host.DriveLetter),
                 CreateGlyphIcon("\uE7A7"),
-                vm.RestoreDiskTreeRowCommand,
+                host.RestoreDiskTreeRowCommand,
                 row,
                 isEnabled: row.CanRestore,
                 tooltip: row.RestoreTooltip
@@ -124,7 +152,7 @@ internal static class DiskTreeContextMenuBuilder
                 DiskTreeMenuActionIds.Retarget,
                 Localizer.Get("DiskTreeMenuRetarget"),
                 CreateGlyphIcon("\uE8DE"),
-                vm.RetargetDiskTreeRowCommand,
+                host.RetargetDiskTreeRowCommand,
                 row,
                 isEnabled: row.CanRetarget,
                 tooltip: row.RetargetTooltip
@@ -137,7 +165,7 @@ internal static class DiskTreeContextMenuBuilder
                 DiskTreeMenuActionIds.Delete,
                 Localizer.Get("DiskTreeMenuDeletePermanent"),
                 CreateGlyphIcon("\uE74D"),
-                vm.DeleteDiskTreeRowCommand,
+                host.DeleteDiskTreeRowCommand,
                 row,
                 isEnabled: row.CanDelete,
                 tooltip: row.DeleteTooltip,
@@ -151,7 +179,7 @@ internal static class DiskTreeContextMenuBuilder
             DiskTreeMenuActionIds.OpenExplorer,
             Localizer.Get("DiskTreeMenuOpenInExplorer"),
             CreateGlyphIcon("\uE838"),
-            vm.OpenDiskTreePathInExplorerCommand,
+            host.OpenDiskTreePathInExplorerCommand,
             row,
             isEnabled: !string.IsNullOrWhiteSpace(row.FullPath)
         ));
@@ -162,7 +190,7 @@ internal static class DiskTreeContextMenuBuilder
                 DiskTreeMenuActionIds.OpenTarget,
                 Localizer.Get("DiskTreeMenuOpenTargetLocation"),
                 CreateGlyphIcon("\uE8A7"),
-                vm.OpenDiskTreeTargetInExplorerCommand,
+                host.OpenDiskTreeTargetInExplorerCommand,
                 row
             ));
         }
@@ -171,7 +199,7 @@ internal static class DiskTreeContextMenuBuilder
             DiskTreeMenuActionIds.CopyPath,
             Localizer.Get("DiskTreeMenuCopyPath"),
             CreateGlyphIcon("\uE8C8"),
-            vm.CopyDiskTreePathCommand,
+            host.CopyDiskTreePathCommand,
             row,
             isEnabled: !string.IsNullOrWhiteSpace(row.FullPath)
         ));
@@ -182,7 +210,7 @@ internal static class DiskTreeContextMenuBuilder
                 DiskTreeMenuActionIds.CopyTargetPath,
                 Localizer.Get("DiskTreeMenuCopyTargetPath"),
                 CreateGlyphIcon("\uE71B"),
-                vm.CopyDiskTreeTargetPathCommand,
+                host.CopyDiskTreeTargetPathCommand,
                 row
             ));
         }
@@ -195,9 +223,9 @@ internal static class DiskTreeContextMenuBuilder
                 DiskTreeMenuActionIds.Rescan,
                 Localizer.Get("DiskTreeMenuRescanFolder"),
                 CreateGlyphIcon("\uE72C"),
-                vm.RescanDiskTreeRowCommand,
+                host.RescanDiskTreeRowCommand,
                 row,
-                isEnabled: !vm.IsDiskTreeScanning
+                isEnabled: !host.IsDiskTreeScanning
             ));
         }
 
@@ -207,7 +235,7 @@ internal static class DiskTreeContextMenuBuilder
                 DiskTreeMenuActionIds.AskAi,
                 Localizer.Get("AiAsk"),
                 CreateAiIcon(resourceHost),
-                vm.AskAiForDiskTreeRowCommand,
+                host.AskAiForDiskTreeRowCommand,
                 row,
                 cssClass: "menu-ai"
             ));
@@ -221,19 +249,19 @@ internal static class DiskTreeContextMenuBuilder
 
     public static MenuFlyout BuildRelocatedEntryMenu(
         DiskTreeRelocatedEntry entry,
-        MainViewModel vm,
+        IDiskTreeCommandHost host,
         PlacementMode placement = PlacementMode.Pointer
     )
     {
         var flyout = new MenuFlyout { Placement = placement };
-        PopulateRelocatedEntryMenu(flyout, entry, vm);
+        PopulateRelocatedEntryMenu(flyout, entry, host);
         return flyout;
     }
 
     public static void PopulateRelocatedEntryMenu(
         MenuFlyout flyout,
         DiskTreeRelocatedEntry entry,
-        MainViewModel vm
+        IDiskTreeCommandHost host
     )
     {
         flyout.Items.Clear();
@@ -244,9 +272,9 @@ internal static class DiskTreeContextMenuBuilder
                 DiskTreeMenuActionIds.LocateInTree,
                 Localizer.Get("DiskTreeMenuLocateInTree"),
                 CreateGlyphIcon("\uE721"),
-                vm.LocateRelocatedEntryInTreeCommand,
+                host.LocateRelocatedEntryInTreeCommand,
                 entry,
-                isEnabled: vm.HasDiskTreeData
+                isEnabled: host.HasDiskTreeData
             ),
         };
 
@@ -254,9 +282,9 @@ internal static class DiskTreeContextMenuBuilder
         {
             CreateItem(
                 DiskTreeMenuActionIds.Restore,
-                DiskSpaceItemManager.FormatWithSystemDrive(Localizer.Get("DiskTreeMenuRestore")),
+                DiskSpaceItemManager.FormatWithDrive(Localizer.Get("DiskTreeMenuRestore"), host.DriveLetter),
                 CreateGlyphIcon("\uE7A7"),
-                vm.RestoreRelocatedEntryCommand,
+                host.RestoreRelocatedEntryCommand,
                 entry,
                 isEnabled: entry.CanRestore
             ),
@@ -268,15 +296,15 @@ internal static class DiskTreeContextMenuBuilder
                 DiskTreeMenuActionIds.OpenTarget,
                 Localizer.Get("DiskTreeMenuOpenTargetLocation"),
                 CreateGlyphIcon("\uE838"),
-                vm.OpenRelocatedEntryTargetInExplorerCommand,
+                host.OpenRelocatedEntryTargetInExplorerCommand,
                 entry,
                 isEnabled: !string.IsNullOrWhiteSpace(entry.TargetPath)
             ),
             CreateItem(
                 DiskTreeMenuActionIds.OpenSource,
-                DiskSpaceItemManager.FormatWithSystemDrive(Localizer.Get("DiskTreeMenuOpenSourceLocation")),
+                DiskSpaceItemManager.FormatWithDrive(Localizer.Get("DiskTreeMenuOpenSourceLocation"), host.DriveLetter),
                 CreateGlyphIcon("\uE8B7"),
-                vm.OpenRelocatedEntrySourceInExplorerCommand,
+                host.OpenRelocatedEntrySourceInExplorerCommand,
                 entry,
                 isEnabled: !string.IsNullOrWhiteSpace(entry.SourcePath)
             ),
@@ -284,7 +312,7 @@ internal static class DiskTreeContextMenuBuilder
                 DiskTreeMenuActionIds.CopyTargetPath,
                 Localizer.Get("DiskTreeMenuCopyTargetPath"),
                 CreateGlyphIcon("\uE8C8"),
-                vm.CopyRelocatedEntryTargetPathCommand,
+                host.CopyRelocatedEntryTargetPathCommand,
                 entry,
                 isEnabled: !string.IsNullOrWhiteSpace(entry.TargetPath)
             ),

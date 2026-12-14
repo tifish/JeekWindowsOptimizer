@@ -191,6 +191,47 @@ public static class DebugMcpContract
             {
                 ["mode"] = Prop("string", "cleanup | tree"),
             }, ["mode"]),
+        Tool("disk_space_tree_drives",
+            "Refresh and list all ready local drives available for Space Analysis (system drive, fixed drives, removable drives, RAM disks) with capacity, filesystem, relocation support, and open-window state.",
+            new()),
+        Tool("disk_space_tree_open_drive",
+            "Trigger Space Analysis for a drive. The system drive (C:) stays inside the main window; any non-system drive opens in its own independent Space Analysis window (or activates an existing window for that drive).",
+            new()
+            {
+                ["drive"] = Prop("string", "Drive letter or root, e.g. C, C:\\, D, or D:\\."),
+                ["auto_scan"] = Prop("boolean", "Start scanning automatically when opening a new window or unindexed system drive (default true)."),
+                ["wait_for_scan"] = Prop("boolean", "Wait until the scan completes before returning (default false)."),
+                ["timeout_seconds"] = Prop("integer", "Maximum seconds to wait when wait_for_scan=true (default 120)."),
+            }, ["drive"]),
+        Tool("disk_space_tree_windows",
+            "Inspect all currently open non-system Space Analysis windows (and main window system-drive tree summary), including scan state, totals, breadcrumbs, filters, selection, and optional flattened rows.",
+            new()
+            {
+                ["drive"] = Prop("string", "Optional drive filter, e.g. D or D:\\."),
+                ["include_rows"] = Prop("boolean", "Include visible flattened tree rows for each window (default false)."),
+                ["row_limit"] = Prop("integer", "Maximum rows to include per window when include_rows=true (1-200, default 30)."),
+            }),
+        Tool("disk_space_tree_window_interact",
+            "Interact with an open non-system Space Analysis window to verify scan, cancel, navigation, expand/collapse, search, hide-small filter, keyboard navigation, subtree rescan, context menu, path copy, or parent jump without affecting the main window.",
+            new()
+            {
+                ["drive"] = Prop("string", "Drive letter or root of the open non-system window, e.g. D or D:\\."),
+                ["action"] = Prop("string", "scan | cancel | wait_scan | navigate | toggle | collapse_all | search | hide_small | key | rescan_folder | inspect_menu | copy_path | jump_parent"),
+                ["path"] = Prop("string", "Target path for navigate, toggle, rescan_folder, inspect_menu, copy_path, or jump_parent."),
+                ["row_key"] = Prop("string", "Optional rowKey (e.g. D:\\|<files>) for toggle or inspect_menu."),
+                ["query"] = Prop("string", "Search query for action=search (empty string clears search)."),
+                ["enabled"] = Prop("boolean", "Boolean flag for action=hide_small."),
+                ["expand"] = Prop("boolean", "Expand target folder for action=navigate (default true)."),
+                ["key"] = Prop("string", "Key name for action=key: Up | Down | Left | Right | Enter | Space."),
+                ["timeout_seconds"] = Prop("integer", "Timeout in seconds for wait_scan (default 120)."),
+            }, ["drive", "action"]),
+        Tool("disk_space_tree_close_window",
+            "Close an open non-system Space Analysis window (cancelling any active scan and releasing its index resources) or close all open non-system analysis windows.",
+            new()
+            {
+                ["drive"] = Prop("string", "Drive letter or root to close, e.g. D or D:\\."),
+                ["all"] = Prop("boolean", "Close all open non-system Space Analysis windows (default false)."),
+            }),
         Tool("disk_space_tree_ui_probe",
             "Run isolated UI verification for the Space Analysis tree view (VirtualizingStackPanel container bounding, expand/collapse, <Files> lazy bucket, Quick Jump, Breadcrumbs, Hide <10 MB, Search, keyboard nav, right-click & '...' shared context menus across all row kinds + sidebar relocated entries + safe jump actions, 920/1220/1400px responsive layout) and relocate/delete confirmation dialogs across zh/en and dark/light themes. Restores original state.",
             new()),

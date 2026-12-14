@@ -1,0 +1,726 @@
+<Styles
+    xmlns="https://github.com/avaloniaui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <!-- Reusable Fluent Glyph -->
+    <Style Selector="TextBlock.glyph">
+        <Setter Property="FontFamily" Value="Segoe Fluent Icons,Segoe MDL2 Assets" />
+        <Setter Property="HorizontalAlignment" Value="Center" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+
+    <!-- Inline Search Box & Clear Button -->
+    <Style Selector="TextBox.header-search">
+        <Setter Property="Height" Value="32" />
+        <Setter Property="MinHeight" Value="32" />
+        <Setter Property="Padding" Value="6,5" />
+        <Setter Property="FontSize" Value="12.5" />
+        <Setter Property="CornerRadius" Value="6" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
+        <Setter Property="Background" Value="{DynamicResource SubtleSurfaceBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource CardBorderBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+    </Style>
+    <Style Selector="TextBox.drive-tree-search">
+        <Setter Property="Width" Value="210" />
+        <Setter Property="Height" Value="30" />
+        <Setter Property="MinHeight" Value="30" />
+    </Style>
+    <Style Selector="Window.compact TextBox.drive-tree-search">
+        <Setter Property="Width" Value="160" />
+    </Style>
+    <Style Selector="Button.search-clear-inline">
+        <Setter Property="Width" Value="24" />
+        <Setter Property="Height" Value="24" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="Margin" Value="0,0,4,0" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="CornerRadius" Value="4" />
+        <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Button.search-clear-inline:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource SubtleHoverBrush}" />
+    </Style>
+
+    <!-- Hero Card, Pills & Icon Tile -->
+    <Style Selector="Border.hero-card">
+        <Setter Property="Padding" Value="18,14" />
+        <Setter Property="CornerRadius" Value="10" />
+        <Setter Property="Background" Value="{DynamicResource CardBackgroundBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource CardBorderBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+    </Style>
+    <Style Selector="Border.status-pill">
+        <Setter Property="Padding" Value="8,2.5" />
+        <Setter Property="CornerRadius" Value="10" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Border.status-neutral">
+        <Setter Property="Background" Value="{DynamicResource NeutralBadgeBackgroundBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource NeutralBadgeBorderBrush}" />
+    </Style>
+    <Style Selector="Border.status-success">
+        <Setter Property="Background" Value="{DynamicResource SuccessTintBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource SuccessBorderBrush}" />
+    </Style>
+    <Style Selector="Border.status-warning">
+        <Setter Property="Background" Value="{DynamicResource WarningTintBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource WarningBorderBrush}" />
+    </Style>
+    <Style Selector="Border.status-danger">
+        <Setter Property="Background" Value="{DynamicResource DangerTintBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource DangerBorderBrush}" />
+    </Style>
+    <Style Selector="Border.status-accent">
+        <Setter Property="Background" Value="{DynamicResource AccentTintBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource AccentTintBorderBrush}" />
+    </Style>
+    <Style Selector="Border.count-pill">
+        <Setter Property="Padding" Value="7,1.5" />
+        <Setter Property="CornerRadius" Value="9" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="Background" Value="{DynamicResource NeutralBadgeBackgroundBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource NeutralBadgeBorderBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+    </Style>
+    <Style Selector="Border.icon-tile">
+        <Setter Property="Width" Value="38" />
+        <Setter Property="Height" Value="38" />
+        <Setter Property="CornerRadius" Value="9" />
+        <Setter Property="Background" Value="{DynamicResource AccentTintBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource AccentTintBorderBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+
+    <!-- Toolbar Buttons & Filter Pill -->
+    <Style Selector="Button.cta-compact">
+        <Setter Property="Padding" Value="12,6" />
+        <Setter Property="CornerRadius" Value="6" />
+        <Setter Property="FontSize" Value="12.5" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource AccentForegroundBrush}" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Button.cta-compact:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource AccentHoverBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource AccentForegroundBrush}" />
+    </Style>
+    <Style Selector="Button.cta-compact:pressed /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource AccentPressedBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource AccentForegroundBrush}" />
+    </Style>
+    <Style Selector="Button.cta-compact:disabled /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource AccentButtonBackgroundDisabled}" />
+        <Setter Property="Foreground" Value="{DynamicResource AccentButtonForegroundDisabled}" />
+    </Style>
+    <Style Selector="Button.toolbar-tinted">
+        <Setter Property="Padding" Value="12,6" />
+        <Setter Property="CornerRadius" Value="6" />
+        <Setter Property="FontSize" Value="12.5" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Background" Value="{DynamicResource AccentTintBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource AccentTintBorderBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+        <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Button.toolbar-tinted:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource AccentTintHoverBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+    </Style>
+    <Style Selector="Button.group-toolbar">
+        <Setter Property="Padding" Value="11,6" />
+        <Setter Property="CornerRadius" Value="6" />
+        <Setter Property="Background" Value="{DynamicResource CardBackgroundBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource CardBorderBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
+        <Setter Property="FontSize" Value="12.5" />
+        <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Button.group-toolbar:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource CardHoverBackgroundBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource CardBorderHoverBrush}" />
+    </Style>
+    <Style Selector="Button.group-toolbar:pressed /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource CardPressedBackgroundBrush}" />
+    </Style>
+    <Style Selector="ToggleButton.filter-pill">
+        <Setter Property="Padding" Value="11,6" />
+        <Setter Property="CornerRadius" Value="6" />
+        <Setter Property="FontSize" Value="12.5" />
+        <Setter Property="Background" Value="{DynamicResource CardBackgroundBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource CardBorderBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}" />
+        <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="ToggleButton.filter-pill:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource CardHoverBackgroundBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource CardBorderHoverBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
+    </Style>
+    <Style Selector="ToggleButton.filter-pill:checked /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource AccentTintBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource AccentTintBorderBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+    </Style>
+    <Style Selector="ToggleButton.filter-pill:checked">
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+    </Style>
+
+    <!-- Progress Bars -->
+    <Style Selector="ProgressBar.thin-bar">
+        <Setter Property="MinHeight" Value="5" />
+        <Setter Property="Height" Value="5" />
+        <Setter Property="CornerRadius" Value="3" />
+        <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+    </Style>
+    <Style Selector="ProgressBar.thin-bar.complete">
+        <Setter Property="Foreground" Value="{DynamicResource SuccessDotBrush}" />
+    </Style>
+    <Style Selector="ProgressBar.disk-bar">
+        <Setter Property="MinHeight" Value="7" />
+        <Setter Property="Height" Value="7" />
+        <Setter Property="CornerRadius" Value="4" />
+        <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+    </Style>
+    <Style Selector="ProgressBar.disk-bar.usage-high">
+        <Setter Property="Foreground" Value="{DynamicResource WarningBarBrush}" />
+    </Style>
+    <Style Selector="ProgressBar.disk-bar.usage-critical">
+        <Setter Property="Foreground" Value="{DynamicResource DangerBarBrush}" />
+    </Style>
+
+    <!-- Sidebar Drive Switcher -->
+    <Style Selector="Button.drive-refresh-btn">
+        <Setter Property="Width" Value="22" />
+        <Setter Property="Height" Value="22" />
+        <Setter Property="MinWidth" Value="22" />
+        <Setter Property="MinHeight" Value="22" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="CornerRadius" Value="4" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Foreground" Value="{DynamicResource TertiaryTextBrush}" />
+        <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Button.drive-refresh-btn:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource SubtleHoverBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
+    </Style>
+    <Style Selector="Button.drive-nav-item">
+        <Setter Property="HorizontalAlignment" Value="Stretch" />
+        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        <Setter Property="Padding" Value="9,6" />
+        <Setter Property="Margin" Value="0,0,0,2" />
+        <Setter Property="CornerRadius" Value="6" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderBrush" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
+        <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Button.drive-nav-item:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource SubtleHoverBrush}" />
+    </Style>
+    <Style Selector="Button.drive-nav-item:pressed /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource SubtlePressedBrush}" />
+    </Style>
+    <Style Selector="Button.drive-nav-item.current /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource NavSelectedBackgroundBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource AccentTintBorderBrush}" />
+    </Style>
+    <Style Selector="Button.drive-nav-item.current TextBlock.drive-nav-title">
+        <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="Button.drive-nav-item TextBlock.drive-nav-ext">
+        <Setter Property="Foreground" Value="{DynamicResource TertiaryTextBrush}" />
+    </Style>
+    <Style Selector="Button.drive-nav-item.window-open TextBlock.drive-nav-ext">
+        <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+    </Style>
+
+    <!-- Disk Tree Sidebar Quick Jump & Relocated Inventory -->
+    <Style Selector="Button.quick-jump-item">
+        <Setter Property="HorizontalAlignment" Value="Stretch" />
+        <Setter Property="HorizontalContentAlignment" Value="Left" />
+        <Setter Property="Padding" Value="10,7" />
+        <Setter Property="Margin" Value="0,0,0,2" />
+        <Setter Property="CornerRadius" Value="6" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
+        <Setter Property="FontSize" Value="12.5" />
+        <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Button.quick-jump-item:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource SubtleHoverBrush}" />
+    </Style>
+    <Style Selector="Button.quick-jump-item:pressed /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource SubtlePressedBrush}" />
+    </Style>
+
+    <Style Selector="Border.relocated-entry">
+        <Setter Property="Padding" Value="9,8" />
+        <Setter Property="Margin" Value="0,0,0,6" />
+        <Setter Property="CornerRadius" Value="7" />
+        <Setter Property="Background" Value="{DynamicResource RelocatedCardBackgroundBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource DividerBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Border.relocated-entry:pointerover, Border.relocated-entry:focus-within, Border.relocated-entry.preview-hover">
+        <Setter Property="Background" Value="{DynamicResource CardHoverBackgroundBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource CardBorderHoverBrush}" />
+    </Style>
+    <Style Selector="TextBlock.relocated-entry-icon">
+        <Setter Property="Foreground" Value="{DynamicResource RelocatedBadgeForegroundBrush}" />
+    </Style>
+    <Style Selector="Border.relocated-entry:pointerover TextBlock.relocated-entry-icon, Border.relocated-entry:focus-within TextBlock.relocated-entry-icon, Border.relocated-entry.preview-hover TextBlock.relocated-entry-icon">
+        <Setter Property="Foreground" Value="{DynamicResource SuccessForegroundBrush}" />
+    </Style>
+    <Style Selector="TextBlock.relocated-entry-name">
+        <Setter Property="FontWeight" Value="Medium" />
+        <Setter Property="Foreground" Value="{DynamicResource RelocatedTitleForegroundBrush}" />
+    </Style>
+    <Style Selector="Border.relocated-entry:pointerover TextBlock.relocated-entry-name, Border.relocated-entry:focus-within TextBlock.relocated-entry-name, Border.relocated-entry.preview-hover TextBlock.relocated-entry-name">
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
+    </Style>
+    <Style Selector="TextBlock.relocated-entry-target">
+        <Setter Property="Foreground" Value="{DynamicResource RelocatedSecondaryForegroundBrush}" />
+    </Style>
+    <Style Selector="Border.relocated-entry:pointerover TextBlock.relocated-entry-target, Border.relocated-entry:focus-within TextBlock.relocated-entry-target, Border.relocated-entry.preview-hover TextBlock.relocated-entry-target">
+        <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}" />
+    </Style>
+
+    <!-- Disk Tree Breadcrumbs -->
+    <Style Selector="Button.breadcrumb-item">
+        <Setter Property="Padding" Value="5,2" />
+        <Setter Property="MinHeight" Value="22" />
+        <Setter Property="CornerRadius" Value="4" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}" />
+        <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Button.breadcrumb-item:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource SubtleHoverBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
+    </Style>
+    <Style Selector="Button.breadcrumb-item.last">
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
+    </Style>
+
+    <!-- Disk Tree Virtualized Table -->
+    <Style Selector="Border.tree-header">
+        <Setter Property="Height" Value="32" />
+        <Setter Property="Padding" Value="10,0,22,0" />
+        <Setter Property="Background" Value="{DynamicResource SubtleSurfaceBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource DividerBrush}" />
+        <Setter Property="BorderThickness" Value="0,0,0,1" />
+    </Style>
+    <Style Selector="TextBlock.tree-header-text">
+        <Setter Property="FontSize" Value="11.5" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Border.tree-row">
+        <Setter Property="Height" Value="36" />
+        <Setter Property="MinHeight" Value="36" />
+        <Setter Property="Padding" Value="10,0,22,0" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderBrush" Value="{DynamicResource DividerBrush}" />
+        <Setter Property="BorderThickness" Value="0,0,0,1" />
+    </Style>
+    <Style Selector="Border.tree-row:pointerover">
+        <Setter Property="Background" Value="{DynamicResource SubtleHoverBrush}" />
+    </Style>
+    <Style Selector="Border.tree-row.selected">
+        <Setter Property="Background" Value="{DynamicResource NavSelectedBackgroundBrush}" />
+    </Style>
+
+    <!-- Responsive Disk Tree Column Widths (shared by Header & Rows) -->
+    <Style Selector="Border.tree-col-share">
+        <Setter Property="Width" Value="216" />
+        <Setter Property="Padding" Value="8,0" />
+    </Style>
+    <Style Selector="Border.tree-col-size">
+        <Setter Property="Width" Value="88" />
+        <Setter Property="Padding" Value="5,0" />
+    </Style>
+    <Style Selector="Border.tree-col-count">
+        <Setter Property="Width" Value="64" />
+        <Setter Property="Padding" Value="5,0" />
+    </Style>
+    <Style Selector="Border.tree-col-status">
+        <Setter Property="Width" Value="80" />
+        <Setter Property="Padding" Value="4,0" />
+    </Style>
+    <Style Selector="Border.tree-col-actions">
+        <Setter Property="Width" Value="214" />
+        <Setter Property="Padding" Value="4,0,2,0" />
+    </Style>
+    <Style Selector="Window.compact Border.tree-col-share">
+        <Setter Property="Width" Value="136" />
+        <Setter Property="Padding" Value="4,0" />
+    </Style>
+    <Style Selector="Window.compact Border.tree-col-size">
+        <Setter Property="Width" Value="78" />
+        <Setter Property="Padding" Value="4,0" />
+    </Style>
+    <Style Selector="Window.compact Border.tree-col-count">
+        <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector="Window.compact Border.tree-col-status">
+        <Setter Property="Width" Value="68" />
+        <Setter Property="Padding" Value="2,0" />
+    </Style>
+    <Style Selector="Window.compact Border.tree-col-actions">
+        <Setter Property="Width" Value="202" />
+        <Setter Property="Padding" Value="2,0,2,0" />
+    </Style>
+
+    <!-- WinDirStat Share Bar & Monospace Size -->
+    <Style Selector="ProgressBar.tree-share-bar">
+        <Setter Property="Height" Value="16" />
+        <Setter Property="MinHeight" Value="16" />
+        <Setter Property="MinWidth" Value="48" />
+        <Setter Property="CornerRadius" Value="4" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="Foreground" Value="{DynamicResource DiskTreeShareBarNormalBrush}" />
+        <Setter Property="Background" Value="{DynamicResource DiskTreeShareTrackBackgroundBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource DiskTreeShareTrackBorderBrush}" />
+        <Setter Property="Template">
+            <ControlTemplate>
+                <Border
+                    x:Name="PART_Root"
+                    Background="{TemplateBinding Background}"
+                    BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="{TemplateBinding BorderThickness}"
+                    CornerRadius="{TemplateBinding CornerRadius}"
+                    ClipToBounds="True">
+                    <Panel>
+                        <Border
+                            x:Name="PART_Indicator"
+                            HorizontalAlignment="Left"
+                            VerticalAlignment="Stretch"
+                            MinWidth="4"
+                            Background="{TemplateBinding Foreground}"
+                            CornerRadius="3" />
+                    </Panel>
+                </Border>
+            </ControlTemplate>
+        </Setter>
+    </Style>
+    <Style Selector="ProgressBar.tree-share-bar.zero /template/ Border#PART_Indicator">
+        <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector="ProgressBar.tree-share-bar.large">
+        <Setter Property="Foreground" Value="{DynamicResource DiskTreeShareBarLargeBrush}" />
+    </Style>
+    <Style Selector="ProgressBar.tree-share-bar.critical">
+        <Setter Property="Foreground" Value="{DynamicResource DiskTreeShareBarCriticalBrush}" />
+    </Style>
+    <Style Selector="TextBlock.tree-share-pct">
+        <Setter Property="Width" Value="48" />
+        <Setter Property="Margin" Value="8,0,0,0" />
+        <Setter Property="HorizontalAlignment" Value="Right" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="TextAlignment" Value="Right" />
+        <Setter Property="FontFamily" Value="Consolas, Cascadia Mono, Segoe UI" />
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
+    </Style>
+    <Style Selector="Window.compact TextBlock.tree-share-pct">
+        <Setter Property="Width" Value="42" />
+        <Setter Property="Margin" Value="6,0,0,0" />
+        <Setter Property="FontSize" Value="11.5" />
+    </Style>
+    <Style Selector="TextBlock.tree-share-pct.zero">
+        <Setter Property="FontWeight" Value="Normal" />
+        <Setter Property="Foreground" Value="{DynamicResource TertiaryTextBrush}" />
+    </Style>
+    <Style Selector="TextBlock.tree-share-pct.large">
+        <Setter Property="FontWeight" Value="Bold" />
+        <Setter Property="Foreground" Value="{DynamicResource LargeDiskSizeForegroundBrush}" />
+    </Style>
+    <Style Selector="TextBlock.tree-share-pct.critical">
+        <Setter Property="FontWeight" Value="Bold" />
+        <Setter Property="Foreground" Value="{DynamicResource DiskTreeShareCriticalTextBrush}" />
+    </Style>
+    <Style Selector="TextBlock.tree-size">
+        <Setter Property="FontFamily" Value="Consolas, Cascadia Mono, Segoe UI" />
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="FontWeight" Value="Medium" />
+        <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
+        <Setter Property="HorizontalAlignment" Value="Right" />
+    </Style>
+    <Style Selector="TextBlock.tree-size.zero">
+        <Setter Property="Foreground" Value="{DynamicResource TertiaryTextBrush}" />
+    </Style>
+    <Style Selector="TextBlock.tree-size.large">
+        <Setter Property="Foreground" Value="{DynamicResource LargeDiskSizeForegroundBrush}" />
+        <Setter Property="FontWeight" Value="Bold" />
+    </Style>
+    <Style Selector="TextBlock.tree-icon">
+        <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+    </Style>
+    <Style Selector="TextBlock.tree-icon.relocated">
+        <Setter Property="Foreground" Value="{DynamicResource RelocatedBadgeForegroundBrush}" />
+    </Style>
+    <Style Selector="TextBlock.tree-icon.protected">
+        <Setter Property="Foreground" Value="{DynamicResource TertiaryTextBrush}" />
+    </Style>
+    <Style Selector="TextBlock.tree-icon.bucket, TextBlock.tree-icon.file">
+        <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}" />
+    </Style>
+    <Style Selector="TextBlock.tree-name">
+        <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
+    </Style>
+    <Style Selector="TextBlock.tree-count">
+        <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}" />
+    </Style>
+    <Style Selector="TextBlock.tree-relocated-sub">
+        <Setter Property="Foreground" Value="{DynamicResource RelocatedBadgeForegroundBrush}" />
+        <Setter Property="Opacity" Value="0.85" />
+    </Style>
+
+    <!-- Compact Tree Row Controls -->
+    <Style Selector="Button.tree-chevron">
+        <Setter Property="Width" Value="20" />
+        <Setter Property="Height" Value="20" />
+        <Setter Property="MinWidth" Value="20" />
+        <Setter Property="MinHeight" Value="20" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="CornerRadius" Value="4" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}" />
+        <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Button.tree-chevron:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource SubtleHoverBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
+    </Style>
+    <Style Selector="Button.tree-action">
+        <Setter Property="Height" Value="24" />
+        <Setter Property="MinHeight" Value="24" />
+        <Setter Property="MinWidth" Value="0" />
+        <Setter Property="Padding" Value="7,0" />
+        <Setter Property="CornerRadius" Value="5" />
+        <Setter Property="FontSize" Value="11.5" />
+        <Setter Property="FontWeight" Value="Medium" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
+        <Setter Property="Background" Value="{DynamicResource SubtleSurfaceBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource CardBorderBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
+        <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Window.compact Button.tree-action">
+        <Setter Property="Padding" Value="5,0" />
+        <Setter Property="FontSize" Value="11" />
+    </Style>
+    <Style Selector="Button.tree-action:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource AccentTintBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource AccentTintBorderBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+    </Style>
+    <Style Selector="Button.tree-action:disabled">
+        <Setter Property="Opacity" Value="0.45" />
+    </Style>
+    <Style Selector="Button.tree-action-danger">
+        <Setter Property="Height" Value="24" />
+        <Setter Property="MinHeight" Value="24" />
+        <Setter Property="MinWidth" Value="0" />
+        <Setter Property="Padding" Value="7,0" />
+        <Setter Property="CornerRadius" Value="5" />
+        <Setter Property="FontSize" Value="11.5" />
+        <Setter Property="FontWeight" Value="Medium" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderBrush" Value="{DynamicResource CardBorderBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="Foreground" Value="{DynamicResource DangerForegroundBrush}" />
+        <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Window.compact Button.tree-action-danger">
+        <Setter Property="Padding" Value="5,0" />
+        <Setter Property="FontSize" Value="11" />
+    </Style>
+    <Style Selector="Button.tree-action-danger:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource DangerTintBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource DangerBorderBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource DangerForegroundBrush}" />
+    </Style>
+    <Style Selector="Button.tree-action-danger:disabled">
+        <Setter Property="Opacity" Value="0.4" />
+    </Style>
+    <Style Selector="Button.tree-action-more">
+        <Setter Property="Width" Value="24" />
+        <Setter Property="Height" Value="24" />
+        <Setter Property="MinWidth" Value="24" />
+        <Setter Property="MinHeight" Value="24" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="CornerRadius" Value="5" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}" />
+        <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Button.tree-action-more:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource SubtleHoverBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
+    </Style>
+    <Style Selector="Border.tree-status-pill">
+        <Setter Property="Padding" Value="6,1.5" />
+        <Setter Property="CornerRadius" Value="9" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="HorizontalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Border.tree-status-pill.status-success TextBlock">
+        <Setter Property="Foreground" Value="{DynamicResource SuccessForegroundBrush}" />
+    </Style>
+    <Style Selector="Border.tree-status-pill.status-warning TextBlock">
+        <Setter Property="Foreground" Value="{DynamicResource WarningForegroundBrush}" />
+    </Style>
+    <Style Selector="Border.tree-status-pill.status-accent TextBlock">
+        <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+    </Style>
+    <Style Selector="Border.tree-status-pill.status-neutral TextBlock">
+        <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}" />
+    </Style>
+
+    <!-- Relocated Disk Tree Rows (Muted Secondary Layer, Crisp on Hover/Select/Focus) -->
+    <Style Selector="Border.tree-row.relocated TextBlock.tree-name">
+        <Setter Property="Foreground" Value="{DynamicResource RelocatedTitleForegroundBrush}" />
+    </Style>
+    <Style Selector="Border.tree-row.relocated:pointerover TextBlock.tree-name, Border.tree-row.relocated.selected TextBlock.tree-name, Border.tree-row.relocated:focus-within TextBlock.tree-name, Border.tree-row.relocated.preview-hover TextBlock.tree-name">
+        <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
+    </Style>
+    <Style Selector="Border.tree-row.relocated:pointerover TextBlock.tree-icon.relocated, Border.tree-row.relocated.selected TextBlock.tree-icon.relocated, Border.tree-row.relocated:focus-within TextBlock.tree-icon.relocated, Border.tree-row.relocated.preview-hover TextBlock.tree-icon.relocated">
+        <Setter Property="Foreground" Value="{DynamicResource SuccessForegroundBrush}" />
+    </Style>
+    <Style Selector="Border.tree-row.relocated ProgressBar.tree-share-bar">
+        <Setter Property="Background" Value="{DynamicResource RelocatedShareTrackBackgroundBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource RelocatedShareTrackBorderBrush}" />
+        <Setter Property="Opacity" Value="0.55" />
+    </Style>
+    <Style Selector="Border.tree-row.relocated:pointerover ProgressBar.tree-share-bar, Border.tree-row.relocated.selected ProgressBar.tree-share-bar, Border.tree-row.relocated:focus-within ProgressBar.tree-share-bar, Border.tree-row.relocated.preview-hover ProgressBar.tree-share-bar">
+        <Setter Property="Opacity" Value="0.9" />
+    </Style>
+    <Style Selector="Border.tree-row.relocated TextBlock.tree-share-pct">
+        <Setter Property="Opacity" Value="0.72" />
+    </Style>
+    <Style Selector="Border.tree-row.relocated:pointerover TextBlock.tree-share-pct, Border.tree-row.relocated.selected TextBlock.tree-share-pct, Border.tree-row.relocated:focus-within TextBlock.tree-share-pct, Border.tree-row.relocated.preview-hover TextBlock.tree-share-pct">
+        <Setter Property="Opacity" Value="1" />
+    </Style>
+    <Style Selector="Border.tree-row.relocated TextBlock.tree-size">
+        <Setter Property="Opacity" Value="0.78" />
+    </Style>
+    <Style Selector="Border.tree-row.relocated:pointerover TextBlock.tree-size, Border.tree-row.relocated.selected TextBlock.tree-size, Border.tree-row.relocated:focus-within TextBlock.tree-size, Border.tree-row.relocated.preview-hover TextBlock.tree-size">
+        <Setter Property="Opacity" Value="1" />
+    </Style>
+    <Style Selector="Border.tree-row.relocated:pointerover TextBlock.tree-relocated-sub, Border.tree-row.relocated.selected TextBlock.tree-relocated-sub, Border.tree-row.relocated:focus-within TextBlock.tree-relocated-sub, Border.tree-row.relocated.preview-hover TextBlock.tree-relocated-sub">
+        <Setter Property="Foreground" Value="{DynamicResource SuccessForegroundBrush}" />
+        <Setter Property="Opacity" Value="1" />
+    </Style>
+    <Style Selector="Border.tree-row.relocated TextBlock.tree-count">
+        <Setter Property="Foreground" Value="{DynamicResource TertiaryTextBrush}" />
+        <Setter Property="Opacity" Value="0.75" />
+    </Style>
+    <Style Selector="Border.tree-row.relocated:pointerover TextBlock.tree-count, Border.tree-row.relocated.selected TextBlock.tree-count, Border.tree-row.relocated:focus-within TextBlock.tree-count, Border.tree-row.relocated.preview-hover TextBlock.tree-count">
+        <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}" />
+        <Setter Property="Opacity" Value="1" />
+    </Style>
+    <Style Selector="Border.tree-row.relocated Border.tree-status-pill.status-success">
+        <Setter Property="Background" Value="{DynamicResource RelocatedBadgeBackgroundBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource RelocatedBadgeBorderBrush}" />
+    </Style>
+    <Style Selector="Border.tree-row.relocated Border.tree-status-pill.status-success TextBlock">
+        <Setter Property="Foreground" Value="{DynamicResource RelocatedBadgeForegroundBrush}" />
+    </Style>
+    <Style Selector="Border.tree-row.relocated:pointerover Border.tree-status-pill.status-success, Border.tree-row.relocated.selected Border.tree-status-pill.status-success, Border.tree-row.relocated:focus-within Border.tree-status-pill.status-success, Border.tree-row.relocated.preview-hover Border.tree-status-pill.status-success">
+        <Setter Property="BorderBrush" Value="{DynamicResource SuccessBorderBrush}" />
+    </Style>
+    <Style Selector="Border.tree-row.relocated:pointerover Border.tree-status-pill.status-success TextBlock, Border.tree-row.relocated.selected Border.tree-status-pill.status-success TextBlock, Border.tree-row.relocated:focus-within Border.tree-status-pill.status-success TextBlock, Border.tree-row.relocated.preview-hover Border.tree-status-pill.status-success TextBlock">
+        <Setter Property="Foreground" Value="{DynamicResource SuccessForegroundBrush}" />
+    </Style>
+    <Style Selector="Border.tree-row.relocated Button.tree-action">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderBrush" Value="{DynamicResource RelocatedCardBorderBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource RelocatedSecondaryForegroundBrush}" />
+        <Setter Property="Opacity" Value="0.72" />
+    </Style>
+    <Style Selector="Border.tree-row.relocated Button.tree-action-danger">
+        <Setter Property="BorderBrush" Value="{DynamicResource RelocatedCardBorderBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource RelocatedSecondaryForegroundBrush}" />
+        <Setter Property="Opacity" Value="0.72" />
+    </Style>
+    <Style Selector="Border.tree-row.relocated Button.tree-action-more">
+        <Setter Property="Foreground" Value="{DynamicResource TertiaryTextBrush}" />
+        <Setter Property="Opacity" Value="0.72" />
+    </Style>
+    <Style Selector="Border.tree-row.relocated:pointerover Button.tree-action, Border.tree-row.relocated.selected Button.tree-action, Border.tree-row.relocated:focus-within Button.tree-action, Border.tree-row.relocated.preview-hover Button.tree-action">
+        <Setter Property="Background" Value="{DynamicResource SubtleSurfaceBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource CardBorderBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
+        <Setter Property="Opacity" Value="1" />
+    </Style>
+    <Style Selector="Border.tree-row.relocated:pointerover Button.tree-action-danger, Border.tree-row.relocated.selected Button.tree-action-danger, Border.tree-row.relocated:focus-within Button.tree-action-danger, Border.tree-row.relocated.preview-hover Button.tree-action-danger">
+        <Setter Property="BorderBrush" Value="{DynamicResource CardBorderBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource DangerForegroundBrush}" />
+        <Setter Property="Opacity" Value="1" />
+    </Style>
+    <Style Selector="Border.tree-row.relocated:pointerover Button.tree-action-more, Border.tree-row.relocated.selected Button.tree-action-more, Border.tree-row.relocated:focus-within Button.tree-action-more, Border.tree-row.relocated.preview-hover Button.tree-action-more">
+        <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}" />
+        <Setter Property="Opacity" Value="1" />
+    </Style>
+    <Style Selector="Border.tree-row.relocated Button.tree-action:disabled">
+        <Setter Property="Opacity" Value="0.45" />
+    </Style>
+    <Style Selector="Border.tree-row.relocated Button.tree-action-danger:disabled">
+        <Setter Property="Opacity" Value="0.4" />
+    </Style>
+    <!-- Sidebar Relocated Entry Button (placed after base Button.tree-action) -->
+    <Style Selector="Border.relocated-entry Button.tree-action">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderBrush" Value="{DynamicResource RelocatedCardBorderBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource RelocatedSecondaryForegroundBrush}" />
+        <Setter Property="Opacity" Value="0.78" />
+    </Style>
+    <Style Selector="Border.relocated-entry:pointerover Button.tree-action, Border.relocated-entry:focus-within Button.tree-action, Border.relocated-entry.preview-hover Button.tree-action">
+        <Setter Property="Background" Value="{DynamicResource SubtleSurfaceBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource CardBorderBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
+        <Setter Property="Opacity" Value="1" />
+    </Style>
+    <Style Selector="Border.relocated-entry Button.tree-action:disabled">
+        <Setter Property="Opacity" Value="0.45" />
+    </Style>
+
+    <!-- Context Menu Semantic Accents -->
+    <Style Selector="MenuItem.menu-danger">
+        <Setter Property="Foreground" Value="{DynamicResource DangerForegroundBrush}" />
+    </Style>
+    <Style Selector="MenuItem.menu-danger:disabled">
+        <Setter Property="Foreground" Value="{DynamicResource TertiaryTextBrush}" />
+    </Style>
+    <Style Selector="MenuItem.menu-ai PathIcon">
+        <Setter Property="Foreground" Value="{DynamicResource AiAskForegroundBrush}" />
+    </Style>
+</Styles>

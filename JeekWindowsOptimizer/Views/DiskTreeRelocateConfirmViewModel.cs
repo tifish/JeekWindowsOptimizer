@@ -132,14 +132,16 @@ internal sealed partial class DiskTreeRelocateConfirmViewModel : ObservableObjec
     [ObservableProperty]
     private string _validationErrorText = "";
 
+    private string SourceDriveLetter => DiskSpaceItemManager.GetDriveLetter(_currentPlan.SourcePath);
+
     public string TitleText =>
-        IsRestoreMode ? Localizer.Get("DiskTreeRestoreConfirmTitle")
+        IsRestoreMode ? DiskSpaceItemManager.FormatWithDrive(Localizer.Get("DiskTreeRestoreConfirmTitle"), SourceDriveLetter)
         : IsRetargetMode ? Localizer.Get("DiskTreeRetargetConfirmTitle")
         : Localizer.Get("DiskTreeRelocateConfirmTitle");
 
     public string SubtitleText =>
-        IsRestoreMode ? Localizer.Get("DiskTreeRestoreConfirmSubtitle")
-        : IsRetargetMode ? Localizer.Get("DiskTreeRetargetConfirmSubtitle")
+        IsRestoreMode ? DiskSpaceItemManager.FormatWithDrive(Localizer.Get("DiskTreeRestoreConfirmSubtitle"), SourceDriveLetter)
+        : IsRetargetMode ? DiskSpaceItemManager.FormatWithDrive(Localizer.Get("DiskTreeRetargetConfirmSubtitle"), SourceDriveLetter)
         : Localizer.Get("DiskTreeRelocateConfirmSubtitle");
 
     public string HeaderIconGlyph =>

@@ -173,6 +173,11 @@ internal static class DebugMcpServer
         });
         host.AddTool("disk_space_tree_action", DiskSpaceTreeActionAsync);
         host.AddTool("disk_space_select_subview", DiskSpaceSelectSubViewAsync);
+        host.AddTool("disk_space_tree_drives", _ => DiskSpaceTreeDrivesAsync());
+        host.AddTool("disk_space_tree_open_drive", DiskSpaceTreeOpenDriveAsync);
+        host.AddTool("disk_space_tree_windows", DiskSpaceTreeWindowsAsync);
+        host.AddTool("disk_space_tree_window_interact", DiskSpaceTreeWindowInteractAsync);
+        host.AddTool("disk_space_tree_close_window", DiskSpaceTreeCloseWindowAsync);
         host.AddTool("disk_space_tree_ui_probe", async _ =>
         {
             var text = await await OnUiAsync(() => DiskSpaceTreeUiProbe.RunAsync(RequireMainWindow(), RequireMainVm()));
@@ -1275,9 +1280,26 @@ internal static class DebugMcpServer
         var includeFiles = args["include_files"]?.GetValue<bool>() ?? true;
         var limit = Math.Clamp(args["limit"]?.GetValue<int>() ?? 100, 1, 1000);
 
-        var tree = await OnUiAsync(() => RequireMainVm().DiskTreeIndex);
+        var tree = await OnUiAsync(() =>
+        {
+            if (!string.IsNullOrWhiteSpace(pathArg))
+            {
+                var pathRoot = RelocationPathMapper.NormalizeDriveRoot(Path.GetPathRoot(pathArg));
+                if (!string.IsNullOrEmpty(pathRoot)
+                    && RequireMainWindow().TryGetDiskSpaceAnalysisWindow(pathRoot) is { } driveWin)
+                {
+                    return driveWin.ViewModel.DiskTreeIndex;
+                }
+            }
+            return RequireMainVm().DiskTreeIndex;
+        });
         if (!tree.HasIndex)
-            await tree.ScanAsync(DiskSpaceItemManager.SystemDriveRoot);
+        {
+            var defaultRoot = !string.IsNullOrWhiteSpace(pathArg)
+                ? RelocationPathMapper.NormalizeDriveRoot(Path.GetPathRoot(pathArg)) ?? DiskSpaceItemManager.SystemDriveRoot
+                : DiskSpaceItemManager.SystemDriveRoot;
+            await tree.ScanAsync(defaultRoot);
+        }
 
         var targetPath = string.IsNullOrWhiteSpace(pathArg) ? tree.RootPath : DirectoryJunction.NormalizeDisplayPath(pathArg);
         var node = tree.FindNode(targetPath);
@@ -1405,14 +1427,23 @@ internal static class DebugMcpServer
         var allowJunctionForDedicated = args["allow_junction_for_dedicated"]?.GetValue<bool>() ?? false;
         var timeout = TimeSpan.FromSeconds(Math.Clamp(args["timeout_seconds"]?.GetValue<int>() ?? 1800, 1, 7200));
 
-        var work = OnUiAsync(() => RequireMainVm().ExecuteDiskTreeActionAsync(
-            path,
-            action,
-            targetDrive,
-            deleteMode,
-            confirmHighRisk,
-            allowJunctionForDedicated
-        )).Unwrap();
+        var work = OnUiAsync(() =>
+        {
+            var pathRoot = RelocationPathMapper.NormalizeDriveRoot(Path.GetPathRoot(path));
+            var targetIndex = !string.IsNullOrEmpty(pathRoot)
+                && RequireMainWindow().TryGetDiskSpaceAnalysisWindow(pathRoot) is { } driveWin
+                    ? driveWin.ViewModel.DiskTreeIndex
+                    : null;
+            return RequireMainVm().ExecuteDiskTreeActionAsync(
+                path,
+                action,
+                targetDrive,
+                deleteMode,
+                confirmHighRisk,
+                allowJunctionForDedicated,
+                targetIndex
+            );
+        }).Unwrap();
 
         var timedOut = await WaitWithTimeoutAsync(work, timeout);
         if (timedOut)
@@ -1458,6 +1489,478 @@ internal static class DebugMcpServer
             + $"treeRows={vm.DiskTreeRows.Count}\n"
             + $"relocatedCount={vm.DiskTreeRelocatedCount}");
     });
+
+    private static Task<JsonObject> DiskSpaceTreeDrivesAsync() => OnUiAsync(() =>
+    {
+        var vm = RequireMainVm();
+        var mainWin = RequireMainWindow();
+        vm.RefreshAnalyzableDrivesCore();
+
+        var drivesJson = new JsonArray();
+        foreach (var d in vm.AnalyzableDrives)
+        {
+            drivesJson.Add(new JsonObject
+            {
+                ["root"] = d.Root,
+                ["letter"] = d.Letter,
+                ["bareLetter"] = d.BareLetter,
+                ["volumeLabel"] = d.VolumeLabel,
+                ["driveType"] = d.DriveType.ToString(),
+                ["driveFormat"] = d.DriveFormat,
+                ["totalBytes"] = d.TotalBytes,
+                ["freeBytes"] = d.FreeBytes,
+                ["usedBytes"] = d.UsedBytes,
+                ["usedPercent"] = Math.Round(d.UsedPercent, 2),
+                ["isSystemDrive"] = d.IsSystemDrive,
+                ["supportsRelocation"] = d.SupportsRelocation,
+                ["isSsd"] = d.IsSsd,
+                ["isWindowOpen"] = d.IsWindowOpen,
+            });
+        }
+
+        var result = new JsonObject
+        {
+            ["systemDriveRoot"] = DiskSpaceItemManager.SystemDriveRoot,
+            ["openWindowCount"] = mainWin.GetOpenDiskSpaceAnalysisWindows().Count,
+            ["drives"] = drivesJson,
+        };
+        return ToolText(result.ToJsonString());
+    });
+
+    private static async Task<JsonObject> DiskSpaceTreeOpenDriveAsync(JsonObject args)
+    {
+        var driveArg = McpHost.RequiredString(args, "drive");
+        var autoScan = args["auto_scan"]?.GetValue<bool>() ?? true;
+        var waitForScan = args["wait_for_scan"]?.GetValue<bool>() ?? false;
+        var timeout = TimeSpan.FromSeconds(Math.Clamp(args["timeout_seconds"]?.GetValue<int>() ?? 120, 1, 1800));
+
+        var openInfo = await OnUiAsync(() =>
+        {
+            var mainWin = RequireMainWindow();
+            var vm = RequireMainVm();
+            var (openedNew, reused, win, error) = mainWin.OpenDiskSpaceAnalysisForDrive(driveArg, autoScan: autoScan, activate: true);
+            return (openedNew, reused, win, error, vm, mainWin);
+        });
+
+        if (!string.IsNullOrWhiteSpace(openInfo.error))
+            return ToolText(openInfo.error, isError: true);
+
+        var timedOut = false;
+        if (waitForScan)
+        {
+            if (openInfo.win is { } driveWin)
+            {
+                timedOut = !await driveWin.ViewModel.WaitForScanAsync(timeout);
+            }
+            else
+            {
+                var deadline = DateTime.UtcNow + timeout;
+                while (await OnUiAsync(() => openInfo.vm.IsDiskTreeScanning))
+                {
+                    if (DateTime.UtcNow >= deadline)
+                    {
+                        timedOut = true;
+                        break;
+                    }
+                    await Task.Delay(100);
+                }
+            }
+        }
+
+        var payload = await OnUiAsync(() =>
+        {
+            var mainWin = openInfo.mainWin;
+            var vm = openInfo.vm;
+            if (openInfo.win is { } driveWin)
+            {
+                return new JsonObject
+                {
+                    ["target"] = "drive_window",
+                    ["openedInNewWindow"] = openInfo.openedNew,
+                    ["reusedExistingWindow"] = openInfo.reused,
+                    ["timedOut"] = timedOut,
+                    ["openWindowCount"] = mainWin.GetOpenDiskSpaceAnalysisWindows().Count,
+                    ["window"] = BuildDriveWindowSnapshot(driveWin, includeRows: false, rowLimit: 0),
+                };
+            }
+
+            return new JsonObject
+            {
+                ["target"] = "main_window",
+                ["openedInNewWindow"] = false,
+                ["reusedExistingWindow"] = false,
+                ["timedOut"] = timedOut,
+                ["openWindowCount"] = mainWin.GetOpenDiskSpaceAnalysisWindows().Count,
+                ["mainWindow"] = BuildMainWindowDiskTreeSnapshot(vm),
+            };
+        });
+
+        return ToolText(payload.ToJsonString(), isError: timedOut);
+    }
+
+    private static Task<JsonObject> DiskSpaceTreeWindowsAsync(JsonObject args) => OnUiAsync(() =>
+    {
+        var driveFilter = args["drive"]?.GetValue<string>();
+        var normalizedFilter = string.IsNullOrWhiteSpace(driveFilter)
+            ? null
+            : RelocationPathMapper.NormalizeDriveRoot(driveFilter);
+        var includeRows = args["include_rows"]?.GetValue<bool>() ?? false;
+        var rowLimit = Math.Clamp(args["row_limit"]?.GetValue<int>() ?? 30, 1, 200);
+
+        var mainWin = RequireMainWindow();
+        var vm = RequireMainVm();
+        var windows = mainWin.GetOpenDiskSpaceAnalysisWindows();
+        if (!string.IsNullOrEmpty(normalizedFilter))
+        {
+            windows = windows
+                .Where(w => string.Equals(w.ViewModel.DriveRoot, normalizedFilter, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+        }
+
+        var windowsJson = new JsonArray();
+        foreach (var win in windows)
+            windowsJson.Add(BuildDriveWindowSnapshot(win, includeRows, rowLimit));
+
+        var result = new JsonObject
+        {
+            ["openWindowCount"] = mainWin.GetOpenDiskSpaceAnalysisWindows().Count,
+            ["matchedWindowCount"] = windows.Count,
+            ["mainWindow"] = BuildMainWindowDiskTreeSnapshot(vm),
+            ["windows"] = windowsJson,
+        };
+        return ToolText(result.ToJsonString());
+    });
+
+    private static async Task<JsonObject> DiskSpaceTreeWindowInteractAsync(JsonObject args)
+    {
+        var driveArg = McpHost.RequiredString(args, "drive");
+        var action = McpHost.RequiredString(args, "action").Trim().ToLowerInvariant();
+        var pathArg = args["path"]?.GetValue<string>();
+        var rowKeyArg = args["row_key"]?.GetValue<string>();
+        var queryArg = args["query"]?.GetValue<string>() ?? "";
+        var enabledArg = args["enabled"]?.GetValue<bool>() ?? false;
+        var expandArg = args["expand"]?.GetValue<bool>() ?? true;
+        var keyArg = args["key"]?.GetValue<string>() ?? "";
+        var timeout = TimeSpan.FromSeconds(Math.Clamp(args["timeout_seconds"]?.GetValue<int>() ?? 120, 1, 1800));
+
+        var win = await OnUiAsync(() => RequireMainWindow().TryGetDiskSpaceAnalysisWindow(driveArg));
+        if (win is null)
+            return ToolText($"No open Space Analysis window for drive '{driveArg}'.", isError: true);
+
+        var vm = win.ViewModel;
+        var extra = new JsonObject();
+        var actionOk = true;
+        string? error = null;
+
+        switch (action)
+        {
+            case "scan":
+                await OnUiAsync(() =>
+                {
+                    _ = vm.ScanDiskTreeAsync();
+                    return true;
+                });
+                break;
+
+            case "cancel":
+                await OnUiAsync(() =>
+                {
+                    extra["wasScanning"] = vm.IsDiskTreeScanning;
+                    vm.CancelScan();
+                    return true;
+                });
+                break;
+
+            case "wait_scan":
+            {
+                var finished = await vm.WaitForScanAsync(timeout);
+                extra["finished"] = finished;
+                actionOk = finished;
+                if (!finished)
+                    error = "Timed out waiting for drive scan.";
+                break;
+            }
+
+            case "navigate":
+                if (string.IsNullOrWhiteSpace(pathArg))
+                    return ToolText("'path' is required for action=navigate.", isError: true);
+                actionOk = await OnUiAsync(() => vm.NavigateToDiskTreePathCore(pathArg, expandTarget: expandArg));
+                if (!actionOk)
+                    error = $"Path not found in drive {vm.DriveRoot} tree: {pathArg}";
+                break;
+
+            case "toggle":
+            {
+                var targetKey = !string.IsNullOrWhiteSpace(rowKeyArg) ? rowKeyArg : pathArg;
+                if (string.IsNullOrWhiteSpace(targetKey))
+                    return ToolText("'row_key' or 'path' is required for action=toggle.", isError: true);
+                var toggleTask = await OnUiAsync(() =>
+                {
+                    var row = vm.DiskTreeRows.FirstOrDefault(r =>
+                        string.Equals(r.RowKey, targetKey, StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(r.FullPath, targetKey, StringComparison.OrdinalIgnoreCase));
+                    if (row is null)
+                        return (Task?)null;
+                    return vm.ToggleDiskTreeRowAsync(row);
+                });
+                if (toggleTask is null)
+                {
+                    actionOk = false;
+                    error = $"Visible row not found for '{targetKey}'.";
+                }
+                else
+                {
+                    await toggleTask;
+                }
+                break;
+            }
+
+            case "collapse_all":
+                await OnUiAsync(() =>
+                {
+                    vm.CollapseAllDiskTreeCommand.Execute(null);
+                    return true;
+                });
+                break;
+
+            case "search":
+                await OnUiAsync(() => vm.SearchText = queryArg);
+                break;
+
+            case "hide_small":
+                await OnUiAsync(() => vm.HideSmallDiskTreeItems = enabledArg);
+                break;
+
+            case "key":
+                if (string.IsNullOrWhiteSpace(keyArg))
+                    return ToolText("'key' is required for action=key.", isError: true);
+                actionOk = await await OnUiAsync(() => vm.HandleDiskTreeKeyNavigationAsync(keyArg));
+                break;
+
+            case "rescan_folder":
+            {
+                if (string.IsNullOrWhiteSpace(pathArg))
+                    return ToolText("'path' is required for action=rescan_folder.", isError: true);
+                var rescanTask = await OnUiAsync(() =>
+                {
+                    var row = vm.DiskTreeRows.FirstOrDefault(r =>
+                        string.Equals(r.FullPath, pathArg, StringComparison.OrdinalIgnoreCase)
+                        && r.IsDirectoryRow);
+                    return row is null ? null : vm.RescanDiskTreeRowCommand.ExecuteAsync(row);
+                });
+                if (rescanTask is null)
+                {
+                    actionOk = false;
+                    error = $"Visible directory row not found for '{pathArg}'.";
+                }
+                else
+                {
+                    await rescanTask;
+                }
+                break;
+            }
+
+            case "inspect_menu":
+            {
+                var targetKey = !string.IsNullOrWhiteSpace(rowKeyArg) ? rowKeyArg : pathArg;
+                await OnUiAsync(() =>
+                {
+                    var row = string.IsNullOrWhiteSpace(targetKey)
+                        ? vm.SelectedDiskTreeRow
+                        : vm.DiskTreeRows.FirstOrDefault(r =>
+                            string.Equals(r.RowKey, targetKey, StringComparison.OrdinalIgnoreCase)
+                            || string.Equals(r.FullPath, targetKey, StringComparison.OrdinalIgnoreCase));
+                    if (row is null)
+                    {
+                        actionOk = false;
+                        error = "Target row not found for inspect_menu.";
+                        return false;
+                    }
+
+                    var flyout = Views.DiskTreeContextMenuBuilder.BuildRowMenu(row, vm, win);
+                    var items = new JsonArray();
+                    foreach (var item in flyout.Items)
+                    {
+                        if (item is MenuItem mi)
+                        {
+                            items.Add(new JsonObject
+                            {
+                                ["id"] = mi.Tag?.ToString() ?? "",
+                                ["header"] = mi.Header?.ToString() ?? "",
+                                ["isEnabled"] = mi.IsEnabled,
+                            });
+                        }
+                    }
+                    extra["rowKey"] = row.RowKey;
+                    extra["menuItems"] = items;
+                    return true;
+                });
+                break;
+            }
+
+            case "copy_path":
+            {
+                var target = !string.IsNullOrWhiteSpace(pathArg) ? pathArg : await OnUiAsync(() => vm.SelectedDiskTreeRow?.FullPath);
+                if (string.IsNullOrWhiteSpace(target))
+                    return ToolText("No path to copy.", isError: true);
+                actionOk = await await OnUiAsync(() => vm.CopyTextPathAsync(target));
+                extra["copiedPath"] = target;
+                break;
+            }
+
+            case "jump_parent":
+                actionOk = await OnUiAsync(() =>
+                {
+                    var row = !string.IsNullOrWhiteSpace(pathArg)
+                        ? vm.DiskTreeRows.FirstOrDefault(r => string.Equals(r.FullPath, pathArg, StringComparison.OrdinalIgnoreCase))
+                        : vm.SelectedDiskTreeRow;
+                    return row is not null && vm.JumpToParentDiskTreeRowCore(row);
+                });
+                break;
+
+            default:
+                return ToolText($"Unknown action '{action}'.", isError: true);
+        }
+
+        var snapshot = await OnUiAsync(() => new JsonObject
+        {
+            ["action"] = action,
+            ["ok"] = actionOk,
+            ["error"] = error,
+            ["details"] = extra,
+            ["window"] = BuildDriveWindowSnapshot(win, includeRows: true, rowLimit: 40),
+        });
+        return ToolText(snapshot.ToJsonString(), isError: !actionOk);
+    }
+
+    private static Task<JsonObject> DiskSpaceTreeCloseWindowAsync(JsonObject args) => OnUiAsync(() =>
+    {
+        var driveArg = args["drive"]?.GetValue<string>();
+        var closeAll = args["all"]?.GetValue<bool>() ?? false;
+        var mainWin = RequireMainWindow();
+
+        if (!closeAll && string.IsNullOrWhiteSpace(driveArg))
+            return ToolText("Specify 'drive' or set all=true.", isError: true);
+
+        var closed = new JsonArray();
+        var scanningBefore = new JsonObject();
+
+        if (closeAll)
+        {
+            foreach (var win in mainWin.GetOpenDiskSpaceAnalysisWindows())
+            {
+                var root = win.ViewModel.DriveRoot;
+                scanningBefore[root] = win.ViewModel.IsDiskTreeScanning;
+                closed.Add(root);
+            }
+            mainWin.CloseAllDiskSpaceAnalysisWindows();
+        }
+        else
+        {
+            var win = mainWin.TryGetDiskSpaceAnalysisWindow(driveArg!);
+            if (win is null)
+                return ToolText($"No open Space Analysis window for drive '{driveArg}'.", isError: true);
+            var root = win.ViewModel.DriveRoot;
+            scanningBefore[root] = win.ViewModel.IsDiskTreeScanning;
+            mainWin.CloseDiskSpaceAnalysisWindow(root);
+            closed.Add(root);
+        }
+
+        var result = new JsonObject
+        {
+            ["closedDrives"] = closed,
+            ["wasScanningBeforeClose"] = scanningBefore,
+            ["remainingWindowCount"] = mainWin.GetOpenDiskSpaceAnalysisWindows().Count,
+        };
+        return ToolText(result.ToJsonString());
+    });
+
+    private static JsonObject BuildMainWindowDiskTreeSnapshot(MainViewModel vm) => new()
+    {
+        ["selectedTabIndex"] = vm.SelectedTabIndex,
+        ["subView"] = vm.DiskSpaceSubView.ToString(),
+        ["rootPath"] = vm.DiskTreeIndex.RootPath,
+        ["isScanning"] = vm.IsDiskTreeScanning,
+        ["hasData"] = vm.HasDiskTreeData,
+        ["engine"] = vm.DiskTreeIndex.Engine.ToString(),
+        ["rowCount"] = vm.DiskTreeRows.Count,
+        ["relocatedCount"] = vm.DiskTreeRelocatedCount,
+        ["selectedRowPath"] = vm.SelectedDiskTreeRow?.FullPath ?? "",
+        ["searchText"] = vm.SearchText,
+        ["hideSmallItems"] = vm.HideSmallDiskTreeItems,
+        ["summaryCaption"] = vm.DiskTreeSummaryCaption,
+    };
+
+    private static JsonObject BuildDriveWindowSnapshot(
+        Views.DiskSpaceAnalysisWindow win,
+        bool includeRows,
+        int rowLimit
+    )
+    {
+        var vm = win.ViewModel;
+        var crumbs = new JsonArray();
+        foreach (var c in vm.DiskTreeBreadcrumbs)
+            crumbs.Add(c.FullPath);
+
+        var obj = new JsonObject
+        {
+            ["driveRoot"] = vm.DriveRoot,
+            ["driveLetter"] = vm.DriveLetter,
+            ["title"] = win.Title ?? "",
+            ["isVisible"] = win.IsVisible,
+            ["windowState"] = win.WindowState.ToString(),
+            ["width"] = Math.Round(win.ClientSize.Width, 1),
+            ["height"] = Math.Round(win.ClientSize.Height, 1),
+            ["isScanning"] = vm.IsDiskTreeScanning,
+            ["hasData"] = vm.HasDiskTreeData,
+            ["engine"] = vm.DiskTreeIndex.Engine.ToString(),
+            ["indexedBytes"] = vm.DiskTreeIndex.Root?.SizeBytes ?? 0,
+            ["totalDirectories"] = vm.DiskTreeIndex.Root?.SubtreeDirCount ?? 0,
+            ["totalFiles"] = vm.DiskTreeIndex.Root?.SubtreeFileCount ?? 0,
+            ["rowCount"] = vm.DiskTreeRows.Count,
+            ["relocatedCount"] = vm.DiskTreeRelocatedCount,
+            ["selectedRowPath"] = vm.SelectedDiskTreeRow?.FullPath ?? "",
+            ["selectedRowKey"] = vm.SelectedDiskTreeRow?.RowKey ?? "",
+            ["searchText"] = vm.SearchText,
+            ["hideSmallItems"] = vm.HideSmallDiskTreeItems,
+            ["supportsRelocation"] = vm.SupportsRelocation,
+            ["targetDriveCount"] = vm.DiskTreeTargetDrives.Count,
+            ["selectedTargetDrive"] = vm.SelectedDiskTreeTargetDrive?.Root ?? "",
+            ["driveUsageText"] = vm.DriveUsageText,
+            ["summaryCaption"] = vm.DiskTreeSummaryCaption,
+            ["statusText"] = vm.StatusText,
+            ["quickJumpCount"] = vm.DiskTreeQuickJumpItems.Count,
+            ["breadcrumbs"] = crumbs,
+        };
+
+        if (includeRows)
+        {
+            var rows = new JsonArray();
+            foreach (var r in vm.DiskTreeRows.Take(rowLimit))
+            {
+                rows.Add(new JsonObject
+                {
+                    ["rowKey"] = r.RowKey,
+                    ["kind"] = r.Kind.ToString(),
+                    ["displayName"] = r.DisplayName,
+                    ["fullPath"] = r.FullPath,
+                    ["depth"] = r.Depth,
+                    ["sizeBytes"] = r.SizeBytes,
+                    ["isExpanded"] = r.IsExpanded,
+                    ["isSelected"] = r.IsSelected,
+                    ["canExpand"] = r.CanExpand,
+                    ["canRelocate"] = r.CanRelocate,
+                    ["canRestore"] = r.CanRestore,
+                    ["canDelete"] = r.CanDelete,
+                    ["isRelocatedJunction"] = r.IsRelocatedJunction,
+                    ["statusText"] = r.StatusText,
+                });
+            }
+            obj["rows"] = rows;
+        }
+
+        return obj;
+    }
 
     private static async Task<JsonObject> DiskSpaceTreePreviewAsync(JsonObject args)
     {
