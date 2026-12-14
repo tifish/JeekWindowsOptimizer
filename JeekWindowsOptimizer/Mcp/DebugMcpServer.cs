@@ -172,6 +172,13 @@ internal static class DebugMcpServer
             return ToolText(text, isError: !text.StartsWith("ALL PASSED", StringComparison.Ordinal));
         });
         host.AddTool("disk_space_tree_action", DiskSpaceTreeActionAsync);
+        host.AddTool("disk_space_select_subview", DiskSpaceSelectSubViewAsync);
+        host.AddTool("disk_space_tree_ui_probe", async _ =>
+        {
+            var text = await await OnUiAsync(() => DiskSpaceTreeUiProbe.RunAsync(RequireMainWindow(), RequireMainVm()));
+            return ToolText(text, isError: !text.StartsWith("PASS", StringComparison.Ordinal));
+        });
+        host.AddTool("disk_space_tree_preview", DiskSpaceTreePreviewAsync);
         static async Task<string> QueueProbeAsync(string scenario) =>
             scenario switch
             {
@@ -1431,6 +1438,63 @@ internal static class DebugMcpServer
         "link_and_target" or "linkandtarget" => JunctionDeleteMode.LinkAndTarget,
         _ => throw new ArgumentException("junction_delete_mode must be link_only | link_and_target."),
     };
+
+    private static Task<JsonObject> DiskSpaceSelectSubViewAsync(JsonObject args) => OnUiAsync(() =>
+    {
+        var mode = McpHost.RequiredString(args, "mode").Trim().ToLowerInvariant();
+        var subView = mode switch
+        {
+            "cleanup" => Views.DiskSpaceSubViewMode.Cleanup,
+            "tree" => Views.DiskSpaceSubViewMode.Tree,
+            _ => throw new ArgumentException("mode must be cleanup | tree."),
+        };
+        var vm = RequireMainVm();
+        vm.SelectedTabIndex = MainViewModel.DiskSpaceTabIndex;
+        vm.DiskSpaceSubView = subView;
+        return ToolText(
+            $"subView={vm.DiskSpaceSubView}\n"
+            + $"hasTreeIndex={vm.DiskTreeIndex.HasIndex}\n"
+            + $"treeScanning={vm.IsDiskTreeScanning}\n"
+            + $"treeRows={vm.DiskTreeRows.Count}\n"
+            + $"relocatedCount={vm.DiskTreeRelocatedCount}");
+    });
+
+    private static async Task<JsonObject> DiskSpaceTreePreviewAsync(JsonObject args)
+    {
+        var target = (args["target"]?.GetValue<string>() ?? "tree_view").Trim().ToLowerInvariant();
+        var themeArg = args["theme"]?.GetValue<string>()?.Trim().ToLowerInvariant();
+        var langArg = args["language"]?.GetValue<string>()?.Trim().ToLowerInvariant();
+        var widthArg = args["width"]?.GetValue<double>();
+        var expandFiles = args["expand_files"]?.GetValue<bool>() ?? false;
+        var useSynthetic = args["use_synthetic"]?.GetValue<bool>() ?? false;
+
+        var (bytes, _, summary) = await await OnUiAsync(() =>
+            DiskSpaceTreeUiProbe.RenderPreviewAsync(
+                RequireMainWindow(),
+                RequireMainVm(),
+                target,
+                themeArg,
+                langArg,
+                widthArg,
+                expandFiles,
+                useSynthetic));
+
+        return new JsonObject
+        {
+            ["content"] = new JsonArray(
+                new JsonObject
+                {
+                    ["type"] = "text",
+                    ["text"] = summary,
+                },
+                new JsonObject
+                {
+                    ["type"] = "image",
+                    ["data"] = Convert.ToBase64String(bytes),
+                    ["mimeType"] = "image/png",
+                }),
+        };
+    }
 
     #endregion
 

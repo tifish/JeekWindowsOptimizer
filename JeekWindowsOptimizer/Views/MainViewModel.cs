@@ -513,7 +513,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 && Groups.Count == 0
                 && (IsSearchActive || ShowOnlyNotOptimized)
             || IsToolsTabSelected && ToolGroups.Count == 0 && IsSearchActive
-            || IsDiskSpaceTabSelected && DiskSpaceGroups.Count == 0 && IsSearchActive
+            || IsDiskSpaceTabSelected && IsDiskSpaceCleanupMode && DiskSpaceGroups.Count == 0 && IsSearchActive
+            || IsDiskSpaceTabSelected && IsDiskSpaceTreeMode && HasDiskTreeData && DiskTreeRows.Count == 0 && IsSearchActive
             || IsStartupTabSelected && StartupGroups.Count == 0 && IsSearchActive
         );
 
@@ -531,6 +532,62 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     internal void SetStatus(string key, params object[] arguments) =>
         SetStatus(() => string.Format(Localizer.Get(key), arguments));
+
+    internal IDisposable BeginTemporaryStatus(string key, params object[] arguments)
+    {
+        Func<string> temp = () => string.Format(Localizer.Get(key), arguments);
+        var scope = _probeScope.Value;
+        Func<string>? previous = null;
+        if (scope == null)
+        {
+            previous = _businessStatus;
+            _businessStatus = temp;
+            if (_statusOverrides.Count == 0)
+                OnPropertyChanged(nameof(StatusMessage));
+        }
+        else if (!scope.Disposed)
+        {
+            previous = scope.Message;
+            _statusOverrides.Remove(scope);
+            scope.Message = temp;
+            _statusOverrides.Add(scope);
+            OnPropertyChanged(nameof(StatusMessage));
+        }
+
+        return new TemporaryStatusRestore(this, scope, temp, previous);
+    }
+
+    private sealed class TemporaryStatusRestore(
+        MainViewModel vm,
+        ProbeStatusScope? scope,
+        Func<string> expected,
+        Func<string>? previous
+    ) : IDisposable
+    {
+        private bool _disposed;
+
+        public void Dispose()
+        {
+            if (_disposed) return;
+            _disposed = true;
+            if (previous is null) return;
+
+            if (scope == null)
+            {
+                if (ReferenceEquals(vm._businessStatus, expected))
+                {
+                    vm._businessStatus = previous;
+                    if (vm._statusOverrides.Count == 0)
+                        vm.OnPropertyChanged(nameof(StatusMessage));
+                }
+            }
+            else if (!scope.Disposed && ReferenceEquals(scope.Message, expected))
+            {
+                scope.Message = previous;
+                vm.OnPropertyChanged(nameof(StatusMessage));
+            }
+        }
+    }
 
     internal IDisposable BeginProbe() => _probeScope.Value = new ProbeStatusScope(this, _probeScope.Value);
 
@@ -982,7 +1039,11 @@ public partial class MainViewModel : ObservableObject, IDisposable
         if (SelectedTabIndex == ToolsTabIndex)
             RefreshDisplayedToolGroups();
         else if (SelectedTabIndex == DiskSpaceTabIndex)
+        {
             RefreshDisplayedDiskSpaceGroups();
+            if (IsDiskSpaceTreeMode && DiskTreeIndex.HasIndex)
+                RefreshDiskTreeRows();
+        }
         else if (SelectedTabIndex == StartupTabIndex)
             RefreshDisplayedStartupGroups();
         else
@@ -1869,6 +1930,9 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     public void Dispose()
     {
+        _diskTreeScanCts?.Cancel();
+        _diskTreeScanCts?.Dispose();
+        _diskTreeScanCts = null;
         DetachStartupHandlers();
         DetachDiskSpaceHandlers();
         OperationQueue.Dispose();

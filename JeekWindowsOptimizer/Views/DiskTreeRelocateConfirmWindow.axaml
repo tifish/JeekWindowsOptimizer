@@ -1,0 +1,507 @@
+<Window
+    x:Class="JeekWindowsOptimizer.Views.DiskTreeRelocateConfirmWindow"
+    xmlns="https://github.com/avaloniaui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:JeekWindowsOptimizer"
+    xmlns:v="using:JeekWindowsOptimizer.Views"
+    x:DataType="v:DiskTreeRelocateConfirmViewModel"
+    Title="{Binding TitleText}"
+    Icon="/Assets/App.ico"
+    Width="560"
+    MinWidth="480"
+    MaxWidth="640"
+    MaxHeight="680"
+    SizeToContent="Height"
+    CanResize="False"
+    ShowInTaskbar="False"
+    WindowStartupLocation="CenterOwner"
+    Background="{DynamicResource AppCanvasBackgroundBrush}">
+
+    <Window.Styles>
+        <Style Selector="TextBlock.glyph">
+            <Setter Property="FontFamily" Value="Segoe Fluent Icons,Segoe MDL2 Assets" />
+            <Setter Property="HorizontalAlignment" Value="Center" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+
+        <Style Selector="Border.confirm-icon">
+            <Setter Property="Width" Value="36" />
+            <Setter Property="Height" Value="36" />
+            <Setter Property="CornerRadius" Value="9" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Background" Value="{DynamicResource AccentTintBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource AccentTintBorderBrush}" />
+        </Style>
+        <Style Selector="Border.confirm-icon.caution">
+            <Setter Property="Background" Value="{DynamicResource WarningTintBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource WarningBorderBrush}" />
+        </Style>
+        <Style Selector="TextBlock.confirm-icon-glyph">
+            <Setter Property="FontSize" Value="16" />
+            <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+        </Style>
+        <Style Selector="TextBlock.confirm-icon-glyph.caution">
+            <Setter Property="Foreground" Value="{DynamicResource WarningForegroundBrush}" />
+        </Style>
+
+        <Style Selector="Border.kv-row">
+            <Setter Property="Padding" Value="14,10" />
+            <Setter Property="BorderBrush" Value="{DynamicResource DividerBrush}" />
+            <Setter Property="BorderThickness" Value="0,0,0,1" />
+        </Style>
+        <Style Selector="Border.kv-row.last">
+            <Setter Property="BorderThickness" Value="0" />
+        </Style>
+
+        <Style Selector="Button.dialog-primary">
+            <Setter Property="MinWidth" Value="96" />
+            <Setter Property="Height" Value="32" />
+            <Setter Property="Padding" Value="16,0" />
+            <Setter Property="CornerRadius" Value="6" />
+            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="HorizontalContentAlignment" Value="Center" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource AccentForegroundBrush}" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Cursor" Value="Hand" />
+        </Style>
+        <Style Selector="Button.dialog-primary:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource AccentHoverBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource AccentForegroundBrush}" />
+        </Style>
+        <Style Selector="Button.dialog-primary:pressed /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource AccentPressedBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource AccentForegroundBrush}" />
+        </Style>
+        <Style Selector="Button.dialog-primary:disabled /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource AccentButtonBackgroundDisabled}" />
+            <Setter Property="Foreground" Value="{DynamicResource AccentButtonForegroundDisabled}" />
+        </Style>
+
+        <Style Selector="Button.dialog-secondary">
+            <Setter Property="MinWidth" Value="84" />
+            <Setter Property="Height" Value="32" />
+            <Setter Property="Padding" Value="15,0" />
+            <Setter Property="CornerRadius" Value="6" />
+            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="HorizontalContentAlignment" Value="Center" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="Background" Value="{DynamicResource CardBackgroundBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource CardBorderBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
+            <Setter Property="Cursor" Value="Hand" />
+        </Style>
+        <Style Selector="Button.dialog-secondary:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource CardHoverBackgroundBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource CardBorderHoverBrush}" />
+        </Style>
+        <Style Selector="Button.dialog-secondary:pressed /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource CardPressedBackgroundBrush}" />
+        </Style>
+
+        <Style Selector="Button.dialog-tinted">
+            <Setter Property="Height" Value="32" />
+            <Setter Property="Padding" Value="12,0" />
+            <Setter Property="CornerRadius" Value="6" />
+            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="HorizontalContentAlignment" Value="Center" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="Background" Value="{DynamicResource AccentTintBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource AccentTintBorderBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+            <Setter Property="Cursor" Value="Hand" />
+        </Style>
+        <Style Selector="Button.dialog-tinted:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource AccentTintHoverBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+        </Style>
+    </Window.Styles>
+
+    <Grid RowDefinitions="Auto,*,Auto">
+        <!-- Header & Key Size Metric -->
+        <Grid
+            x:Name="DialogHeader"
+            Grid.Row="0"
+            Margin="22,20,22,14"
+            ColumnDefinitions="Auto,*,Auto">
+            <Border
+                Grid.Column="0"
+                Margin="0,2,0,0"
+                VerticalAlignment="Top"
+                Classes="confirm-icon"
+                Classes.caution="{Binding IsHeaderCaution}">
+                <TextBlock
+                    Classes="glyph confirm-icon-glyph"
+                    Classes.caution="{Binding IsHeaderCaution}"
+                    Text="{Binding HeaderIconGlyph}" />
+            </Border>
+
+            <StackPanel
+                Grid.Column="1"
+                Margin="12,0,16,0"
+                VerticalAlignment="Top"
+                Spacing="2">
+                <TextBlock
+                    x:Name="DialogTitleText"
+                    FontSize="16"
+                    FontWeight="SemiBold"
+                    Foreground="{DynamicResource PrimaryTextBrush}"
+                    Text="{Binding TitleText}" />
+                <TextBlock
+                    x:Name="DialogSubtitleText"
+                    FontSize="12.5"
+                    LineHeight="18"
+                    Foreground="{DynamicResource SecondaryTextBrush}"
+                    Text="{Binding SubtitleText}"
+                    TextWrapping="Wrap" />
+            </StackPanel>
+
+            <StackPanel
+                x:Name="SummaryMetricsPanel"
+                Grid.Column="2"
+                VerticalAlignment="Top"
+                HorizontalAlignment="Right"
+                Spacing="2">
+                <TextBlock
+                    x:Name="RequiredSizeText"
+                    HorizontalAlignment="Right"
+                    FontSize="17"
+                    FontWeight="Bold"
+                    Foreground="{DynamicResource AccentBrush}"
+                    Text="{Binding RequiredSizeText}" />
+                <TextBlock
+                    HorizontalAlignment="Right"
+                    FontSize="11.5"
+                    Foreground="{DynamicResource SecondaryTextBrush}"
+                    Text="{Binding SizeCaptionText}" />
+            </StackPanel>
+        </Grid>
+
+        <!-- Body -->
+        <ScrollViewer
+            x:Name="BodyScrollViewer"
+            Grid.Row="1"
+            MaxHeight="470"
+            VerticalScrollBarVisibility="Auto"
+            HorizontalScrollBarVisibility="Disabled">
+            <StackPanel Margin="22,0,22,0" Spacing="12">
+                <!-- Route / Dedicated Migrator Callout -->
+                <Border
+                    x:Name="RouteCalloutBanner"
+                    Padding="13,10"
+                    CornerRadius="8"
+                    Background="{DynamicResource AccentTintBrush}"
+                    BorderBrush="{DynamicResource AccentTintBorderBrush}"
+                    BorderThickness="1"
+                    IsVisible="{Binding ShowRouteCallout}">
+                    <StackPanel Spacing="8">
+                        <Grid ColumnDefinitions="Auto,*">
+                            <TextBlock
+                                Grid.Column="0"
+                                Margin="0,2,9,0"
+                                VerticalAlignment="Top"
+                                Classes="glyph"
+                                FontSize="14"
+                                Foreground="{DynamicResource AccentBrush}"
+                                Text="&#xE946;" />
+                            <StackPanel Grid.Column="1" Spacing="3">
+                                <TextBlock
+                                    FontSize="12.5"
+                                    FontWeight="SemiBold"
+                                    Foreground="{DynamicResource PrimaryTextBrush}"
+                                    Text="{Binding RouteCalloutTitle}"
+                                    TextWrapping="Wrap" />
+                                <TextBlock
+                                    FontSize="12"
+                                    LineHeight="17"
+                                    Foreground="{DynamicResource SecondaryTextBrush}"
+                                    Text="{Binding RouteCalloutBody}"
+                                    TextWrapping="Wrap" />
+                            </StackPanel>
+                        </Grid>
+
+                        <CheckBox
+                            x:Name="AllowJunctionFallbackCheckBox"
+                            Margin="22,0,0,0"
+                            FontSize="12"
+                            Foreground="{DynamicResource PrimaryTextBrush}"
+                            Content="{Binding AllowJunctionFallbackText}"
+                            IsChecked="{Binding AllowJunctionFallbackChecked}"
+                            IsVisible="{Binding IsDedicatedWithFallback}" />
+                    </StackPanel>
+                </Border>
+
+                <!-- Path & Drive Mapping Card -->
+                <Border
+                    x:Name="MappingCard"
+                    CornerRadius="8"
+                    Background="{DynamicResource CardBackgroundBrush}"
+                    BorderBrush="{DynamicResource CardBorderBrush}"
+                    BorderThickness="1"
+                    ClipToBounds="True">
+                    <StackPanel>
+                        <!-- Source Path -->
+                        <Border Classes="kv-row">
+                            <Grid ColumnDefinitions="88,*">
+                                <TextBlock
+                                    Grid.Column="0"
+                                    VerticalAlignment="Top"
+                                    Margin="0,1,8,0"
+                                    FontSize="12"
+                                    Foreground="{DynamicResource SecondaryTextBrush}"
+                                    Text="{Binding SourceLabelText}" />
+                                <TextBlock
+                                    x:Name="SourcePathText"
+                                    Grid.Column="1"
+                                    FontSize="12"
+                                    FontFamily="Consolas, Cascadia Mono, Segoe UI"
+                                    Foreground="{DynamicResource PrimaryTextBrush}"
+                                    Text="{Binding SourcePath}"
+                                    TextWrapping="Wrap" />
+                            </Grid>
+                        </Border>
+
+                        <!-- Current Junction Target (for Restore / Retarget) -->
+                        <Border Classes="kv-row" IsVisible="{Binding HasCurrentJunctionTarget}">
+                            <Grid ColumnDefinitions="88,*">
+                                <TextBlock
+                                    Grid.Column="0"
+                                    VerticalAlignment="Top"
+                                    Margin="0,1,8,0"
+                                    FontSize="12"
+                                    Foreground="{DynamicResource SecondaryTextBrush}"
+                                    Text="{Binding CurrentDataLabelText}" />
+                                <TextBlock
+                                    Grid.Column="1"
+                                    FontSize="12.5"
+                                    FontFamily="Consolas, Cascadia Mono, Segoe UI"
+                                    Foreground="{DynamicResource SecondaryTextBrush}"
+                                    Text="{Binding CurrentJunctionTarget}"
+                                    TextWrapping="Wrap" />
+                            </Grid>
+                        </Border>
+
+                        <!-- Target Drive Picker -->
+                        <Border Classes="kv-row" IsVisible="{Binding ShowDriveSelector}">
+                            <Grid ColumnDefinitions="88,*">
+                                <TextBlock
+                                    Grid.Column="0"
+                                    VerticalAlignment="Center"
+                                    Margin="0,0,8,0"
+                                    FontSize="12"
+                                    Foreground="{DynamicResource SecondaryTextBrush}"
+                                    Text="{Binding TargetDriveLabelText}" />
+                                <ComboBox
+                                    x:Name="TargetDriveComboBox"
+                                    Grid.Column="1"
+                                    HorizontalAlignment="Stretch"
+                                    FontSize="12.5"
+                                    ItemsSource="{Binding SelectableDrives}"
+                                    SelectedItem="{Binding SelectedDrive}">
+                                    <ComboBox.ItemTemplate>
+                                        <DataTemplate x:DataType="local:DriveOption">
+                                            <TextBlock Text="{Binding Label}" />
+                                        </DataTemplate>
+                                    </ComboBox.ItemTemplate>
+                                </ComboBox>
+                            </Grid>
+                        </Border>
+
+                        <!-- Mapped Target Path -->
+                        <Border Classes="kv-row" IsVisible="{Binding !IsWslBlocked}">
+                            <Grid ColumnDefinitions="88,*">
+                                <TextBlock
+                                    Grid.Column="0"
+                                    VerticalAlignment="Top"
+                                    Margin="0,1,8,0"
+                                    FontSize="12"
+                                    Foreground="{DynamicResource SecondaryTextBrush}"
+                                    Text="{Binding TargetPathLabelText}" />
+                                <TextBlock
+                                    x:Name="MappedTargetPathText"
+                                    Grid.Column="1"
+                                    FontSize="12"
+                                    FontFamily="Consolas, Cascadia Mono, Segoe UI"
+                                    FontWeight="Medium"
+                                    Foreground="{DynamicResource AccentBrush}"
+                                    Text="{Binding MappedTargetPath}"
+                                    TextWrapping="Wrap" />
+                            </Grid>
+                        </Border>
+
+                        <!-- Space Summary -->
+                        <Border Classes="kv-row last" IsVisible="{Binding !IsWslBlocked}">
+                            <Grid ColumnDefinitions="88,*">
+                                <TextBlock
+                                    Grid.Column="0"
+                                    VerticalAlignment="Center"
+                                    Margin="0,0,8,0"
+                                    FontSize="12"
+                                    Foreground="{DynamicResource SecondaryTextBrush}"
+                                    Text="{Binding AvailableSpaceLabelText}" />
+                                <StackPanel Grid.Column="1" Spacing="2">
+                                    <TextBlock
+                                        x:Name="AvailableSpaceText"
+                                        FontSize="12.5"
+                                        FontWeight="SemiBold"
+                                        Foreground="{DynamicResource PrimaryTextBrush}"
+                                        Text="{Binding AvailableSpaceText}" />
+                                    <TextBlock
+                                        FontSize="11.5"
+                                        Foreground="{DynamicResource DangerForegroundBrush}"
+                                        Text="{Binding SpaceWarningText}"
+                                        TextWrapping="Wrap"
+                                        IsVisible="{Binding HasSpaceWarning}" />
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+                    </StackPanel>
+                </Border>
+
+                <!-- High Risk & Active Locks / Services Banner -->
+                <Border
+                    x:Name="RiskBanner"
+                    Padding="13,10"
+                    CornerRadius="8"
+                    Background="{DynamicResource WarningTintBrush}"
+                    BorderBrush="{DynamicResource WarningBorderBrush}"
+                    BorderThickness="1"
+                    IsVisible="{Binding IsHighRisk}">
+                    <StackPanel Spacing="8">
+                        <Grid ColumnDefinitions="Auto,*">
+                            <TextBlock
+                                Grid.Column="0"
+                                Margin="0,2,9,0"
+                                VerticalAlignment="Top"
+                                Classes="glyph"
+                                FontSize="14"
+                                Foreground="{DynamicResource WarningForegroundBrush}"
+                                Text="&#xE7BA;" />
+                            <StackPanel Grid.Column="1" Spacing="3">
+                                <TextBlock
+                                    FontSize="12.5"
+                                    FontWeight="SemiBold"
+                                    Foreground="{DynamicResource WarningForegroundBrush}"
+                                    Text="{Binding RiskBannerTitle}" />
+                                <TextBlock
+                                    FontSize="12"
+                                    LineHeight="17"
+                                    Foreground="{DynamicResource PrimaryTextBrush}"
+                                    Text="{Binding RiskSummaryText}"
+                                    TextWrapping="Wrap" />
+                            </StackPanel>
+                        </Grid>
+
+                        <StackPanel Spacing="5" Margin="22,2,0,0" IsVisible="{Binding HasLockEntries}">
+                            <TextBlock
+                                FontSize="11.5"
+                                FontWeight="SemiBold"
+                                Foreground="{DynamicResource SecondaryTextBrush}"
+                                Text="{Binding LocksSectionHeader}" />
+                            <Border
+                                CornerRadius="6"
+                                Background="{DynamicResource CardBackgroundBrush}"
+                                BorderBrush="{DynamicResource CardBorderBrush}"
+                                BorderThickness="1"
+                                MaxHeight="156"
+                                ClipToBounds="True">
+                                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                    <ItemsControl ItemsSource="{Binding LockEntries}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate x:DataType="v:DiskTreeLockEntry">
+                                                <Border
+                                                    Padding="9,6"
+                                                    BorderBrush="{DynamicResource DividerBrush}"
+                                                    BorderThickness="0,0,0,1">
+                                                    <StackPanel Spacing="1">
+                                                        <TextBlock
+                                                            FontSize="12"
+                                                            FontWeight="Medium"
+                                                            Foreground="{DynamicResource PrimaryTextBrush}"
+                                                            Text="{Binding PrimaryText}"
+                                                            TextTrimming="CharacterEllipsis" />
+                                                        <TextBlock
+                                                            FontSize="11"
+                                                            Foreground="{DynamicResource SecondaryTextBrush}"
+                                                            Text="{Binding SecondaryText}"
+                                                            TextTrimming="CharacterEllipsis"
+                                                            IsVisible="{Binding SecondaryText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                                                    </StackPanel>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </ScrollViewer>
+                            </Border>
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
+                <!-- Validation Error Banner -->
+                <Border
+                    x:Name="ValidationErrorBanner"
+                    Padding="12,9"
+                    CornerRadius="8"
+                    Background="{DynamicResource DangerTintBrush}"
+                    BorderBrush="{DynamicResource DangerBorderBrush}"
+                    BorderThickness="1"
+                    IsVisible="{Binding HasValidationError}">
+                    <TextBlock
+                        FontSize="12"
+                        LineHeight="17"
+                        Foreground="{DynamicResource DangerForegroundBrush}"
+                        Text="{Binding ValidationErrorText}"
+                        TextWrapping="Wrap" />
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
+
+        <!-- Footer -->
+        <Border
+            x:Name="DialogFooter"
+            Grid.Row="2"
+            Margin="0,16,0,0"
+            Padding="22,13,22,15"
+            Background="{DynamicResource SubtleSurfaceBrush}"
+            BorderBrush="{DynamicResource DividerBrush}"
+            BorderThickness="0,1,0,0">
+            <Grid ColumnDefinitions="*,Auto">
+                <Button
+                    x:Name="JumpToDedicatedButton"
+                    Grid.Column="0"
+                    HorizontalAlignment="Left"
+                    Classes="dialog-tinted"
+                    Content="{Binding JumpToDedicatedButtonText}"
+                    IsVisible="{Binding ShowJumpToDedicatedButton}"
+                    Click="JumpToDedicatedButton_OnClick" />
+
+                <StackPanel
+                    Grid.Column="1"
+                    Orientation="Horizontal"
+                    Spacing="8"
+                    HorizontalAlignment="Right">
+                    <Button
+                        x:Name="CancelButton"
+                        Classes="dialog-secondary"
+                        Content="{Binding CancelButtonText}"
+                        IsCancel="True"
+                        Click="CancelButton_OnClick" />
+                    <Button
+                        x:Name="ConfirmButton"
+                        Classes="dialog-primary"
+                        Content="{Binding ConfirmButtonText}"
+                        IsEnabled="{Binding CanConfirm}"
+                        IsDefault="{Binding IsConfirmDefault}"
+                        Click="ConfirmButton_OnClick" />
+                </StackPanel>
+            </Grid>
+        </Border>
+    </Grid>
+</Window>

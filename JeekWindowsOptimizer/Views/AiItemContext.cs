@@ -8,8 +8,11 @@ using JeekWindowsOptimizer.Startup;
 
 namespace JeekWindowsOptimizer.Views;
 
-internal sealed record AiItemContext(string Kind, string Id, int Tab, DisplayGroup Group, object Item)
+internal sealed record AiItemContext(string Kind, string Id, int Tab, DisplayGroup? Group, object Item)
 {
+    public static AiItemContext FromDiskTreeRow(DiskTreeRow row) =>
+        new("disktree", row.FullPath, MainViewModel.DiskSpaceTabIndex, null, row);
+
     public static IEnumerable<AiItemContext> Items(MainViewModel vm)
     {
         foreach (var (groups, kind, tab) in new[] { (vm.OptimizingGroups, "optimization", 0),
@@ -31,7 +34,8 @@ internal sealed record AiItemContext(string Kind, string Id, int Tab, DisplayGro
 
     public JsonObject Snapshot()
     {
-        var result = new JsonObject { ["hasContext"] = true, ["kind"] = Kind, ["id"] = Id, ["group"] = Group.Name };
+        var groupName = Group?.Name ?? Localizer.Get("DiskSpaceTreeMode");
+        var result = new JsonObject { ["hasContext"] = true, ["kind"] = Kind, ["id"] = Id, ["group"] = groupName };
         void Common(string title, string? description, string state)
         {
             result["title"] = title;
@@ -103,6 +107,19 @@ internal sealed record AiItemContext(string Kind, string Id, int Tab, DisplayGro
                         break;
                 }
                 break;
+            case DiskTreeRow r:
+                Common(r.DisplayName, r.FullPath, $"{r.SizeText} ({r.SharePercentText})");
+                result["path"] = r.FullPath;
+                result["sizeBytes"] = r.SizeBytes;
+                result["isDirectory"] = r.IsDirectoryRow;
+                result["isRelocated"] = r.IsRelocatedJunction;
+                result["reparseTarget"] = r.ReparseTarget;
+                result["guardTier"] = r.GuardTier.ToString();
+                result["guardReason"] = r.GuardReasonCode;
+                result["route"] = r.RouteKind.ToString();
+                result["fileCount"] = r.FileCount;
+                result["dirCount"] = r.DirCount;
+                break;
         }
         return result;
     }
@@ -126,6 +143,17 @@ public partial class MainWindow
     {
         var vm = (MainViewModel)DataContext!;
         vm.SelectedTabIndex = target.Tab;
+        if (target.Kind == "disktree")
+        {
+            vm.DiskSpaceSubView = DiskSpaceSubViewMode.Tree;
+            if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+            Show();
+            Activate();
+            await Dispatcher.UIThread.InvokeAsync(UpdateLayout, DispatcherPriority.Loaded);
+            return vm.NavigateToDiskTreePathCore(target.Id, expandTarget: false);
+        }
+        if (target.Tab == MainViewModel.DiskSpaceTabIndex)
+            vm.DiskSpaceSubView = DiskSpaceSubViewMode.Cleanup;
         vm.SearchText = "";
         if (target.Item is OptimizationItem { IsOptimized: true }) vm.ShowOnlyNotOptimized = false;
         if (target.Item is StartupItem s)
@@ -144,7 +172,7 @@ public partial class MainWindow
         };
         var list = GroupsItemsControlFor(scroll)!;
         await Dispatcher.UIThread.InvokeAsync(UpdateLayout, DispatcherPriority.Loaded);
-        var group = list.Items.OfType<DisplayGroup>().FirstOrDefault(g => g.NameKey == target.Group.NameKey);
+        var group = target.Group is null ? null : list.Items.OfType<DisplayGroup>().FirstOrDefault(g => g.NameKey == target.Group.NameKey);
         if (group == null) return false;
         group.IsExpanded = true;
         var version = ++_scrollRequestVersion;

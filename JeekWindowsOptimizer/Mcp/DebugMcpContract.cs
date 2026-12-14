@@ -185,6 +185,26 @@ public static class DebugMcpContract
                 ["allow_junction_for_dedicated"] = Prop("boolean", "Allow Junction fallback for Docker or developer cache paths instead of their dedicated migrator (default false; WSL never allows Junction)."),
                 ["timeout_seconds"] = Prop("integer", "Max seconds to wait (default 1800)."),
             }, ["path", "action", "confirm"]),
+        Tool("disk_space_select_subview",
+            "Switch the Disk Space tab between 'cleanup' (Smart Cleanup & Migration) and 'tree' (Space Analysis), returning current sub-view state and visible row count.",
+            new()
+            {
+                ["mode"] = Prop("string", "cleanup | tree"),
+            }, ["mode"]),
+        Tool("disk_space_tree_ui_probe",
+            "Run isolated UI verification for the Space Analysis tree view (VirtualizingStackPanel container bounding, expand/collapse, <Files> lazy bucket, Quick Jump, Breadcrumbs, Hide <10 MB, Search, keyboard nav, 920/1220px responsive layout) and relocate/delete confirmation dialogs across zh/en and dark/light themes. Restores original state.",
+            new()),
+        Tool("disk_space_tree_preview",
+            "Render side-effect-free PNG previews of the Space Analysis tree view or the relocate/permanent-delete confirmation dialogs under temporary theme, language, and width overrides, then restore original state.",
+            new()
+            {
+                ["target"] = Prop("string", "tree_view | relocate_standard | relocate_high_risk | relocate_user_folder | relocate_wsl | relocate_dedicated | relocate_restore | relocate_retarget | delete_dir | delete_high_risk | delete_junction | delete_junction_target (default tree_view)."),
+                ["theme"] = Prop("string", "Optional temporary theme override: dark | light."),
+                ["language"] = Prop("string", "Optional temporary language override: zh | en."),
+                ["width"] = Prop("integer", "Optional temporary window width for tree_view (920-2400)."),
+                ["expand_files"] = Prop("boolean", "For tree_view: expand root <Files> bucket in the preview (default false)."),
+                ["use_synthetic"] = Prop("boolean", "For tree_view: render an isolated synthetic tree with relocated/protected/large folders instead of the live window (default false)."),
+            }),
         Tool("disk_space_cleanup_probe",
             "Run isolated cleanup regression checks in the app. Does not clean user data.",
             new() { ["scenario"] = Prop("string", "Scenario: accuracy | fast_file_ops | browser | nuget | user_dumps | queue | pause | progress | exit_guard | shadows | hibernation | drivers | graphics | installer_baseline | lcu | developer | ai_tools | app_caches | pnpm | selection | services | disk_cleanup | previous_installation | mft | large_size | confirm_dialog.") }),

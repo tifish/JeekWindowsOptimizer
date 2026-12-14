@@ -6,6 +6,7 @@
     xmlns:l="using:Jeek.Avalonia.Localization"
     xmlns:local="using:JeekWindowsOptimizer"
     xmlns:startup="using:JeekWindowsOptimizer.Startup"
+    xmlns:v="using:JeekWindowsOptimizer.Views"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     Title="{Binding WindowTitle}"
     Width="1220"
@@ -813,6 +814,314 @@
             <Setter Property="FontSize" Value="17" />
             <Setter Property="FontWeight" Value="Bold" />
         </Style>
+
+        <!-- Disk Space Sub-View Segmented Switcher -->
+        <Style Selector="Border.subview-switch">
+            <Setter Property="Padding" Value="3" />
+            <Setter Property="CornerRadius" Value="8" />
+            <Setter Property="Background" Value="{DynamicResource SubtleSurfaceBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource CardBorderBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+        </Style>
+        <Style Selector="Button.subview-tab">
+            <Setter Property="Height" Value="28" />
+            <Setter Property="MinHeight" Value="28" />
+            <Setter Property="Padding" Value="12,0" />
+            <Setter Property="CornerRadius" Value="6" />
+            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="FontWeight" Value="Medium" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}" />
+            <Setter Property="Cursor" Value="Hand" />
+        </Style>
+        <Style Selector="Button.subview-tab:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource SubtleHoverBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
+        </Style>
+        <Style Selector="Button.subview-tab.active /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource CardBackgroundBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource CardBorderBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
+        </Style>
+        <Style Selector="Button.subview-tab.active">
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
+        </Style>
+        <Style Selector="Button.subview-tab.active TextBlock.subview-icon">
+            <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+        </Style>
+
+        <!-- Disk Tree Sidebar Quick Jump & Relocated Inventory -->
+        <Style Selector="Button.quick-jump-item">
+            <Setter Property="HorizontalAlignment" Value="Stretch" />
+            <Setter Property="HorizontalContentAlignment" Value="Left" />
+            <Setter Property="Padding" Value="10,7" />
+            <Setter Property="Margin" Value="0,0,0,2" />
+            <Setter Property="CornerRadius" Value="6" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
+            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="Cursor" Value="Hand" />
+        </Style>
+        <Style Selector="Button.quick-jump-item:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource SubtleHoverBrush}" />
+        </Style>
+        <Style Selector="Button.quick-jump-item:pressed /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource SubtlePressedBrush}" />
+        </Style>
+
+        <Style Selector="Border.relocated-entry">
+            <Setter Property="Padding" Value="9,8" />
+            <Setter Property="Margin" Value="0,0,0,6" />
+            <Setter Property="CornerRadius" Value="7" />
+            <Setter Property="Background" Value="{DynamicResource CardBackgroundBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource CardBorderBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Cursor" Value="Hand" />
+        </Style>
+        <Style Selector="Border.relocated-entry:pointerover">
+            <Setter Property="Background" Value="{DynamicResource CardHoverBackgroundBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource CardBorderHoverBrush}" />
+        </Style>
+
+        <!-- Disk Tree Breadcrumbs -->
+        <Style Selector="Button.breadcrumb-item">
+            <Setter Property="Padding" Value="5,2" />
+            <Setter Property="MinHeight" Value="22" />
+            <Setter Property="CornerRadius" Value="4" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}" />
+            <Setter Property="Cursor" Value="Hand" />
+        </Style>
+        <Style Selector="Button.breadcrumb-item:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource SubtleHoverBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
+        </Style>
+        <Style Selector="Button.breadcrumb-item.last">
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
+        </Style>
+
+        <!-- Disk Tree Virtualized Table -->
+        <Style Selector="Border.tree-header">
+            <Setter Property="Height" Value="32" />
+            <Setter Property="Padding" Value="10,0,22,0" />
+            <Setter Property="Background" Value="{DynamicResource SubtleSurfaceBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource DividerBrush}" />
+            <Setter Property="BorderThickness" Value="0,0,0,1" />
+        </Style>
+        <Style Selector="TextBlock.tree-header-text">
+            <Setter Property="FontSize" Value="11.5" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+        <Style Selector="Border.tree-row">
+            <Setter Property="Height" Value="34" />
+            <Setter Property="MinHeight" Value="34" />
+            <Setter Property="Padding" Value="10,0,22,0" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderBrush" Value="{DynamicResource DividerBrush}" />
+            <Setter Property="BorderThickness" Value="0,0,0,1" />
+        </Style>
+        <Style Selector="Border.tree-row:pointerover">
+            <Setter Property="Background" Value="{DynamicResource SubtleHoverBrush}" />
+        </Style>
+        <Style Selector="Border.tree-row.selected">
+            <Setter Property="Background" Value="{DynamicResource NavSelectedBackgroundBrush}" />
+        </Style>
+
+        <!-- Responsive Disk Tree Column Widths (shared by Header & Rows) -->
+        <Style Selector="Border.tree-col-share">
+            <Setter Property="Width" Value="116" />
+            <Setter Property="Padding" Value="6,0" />
+        </Style>
+        <Style Selector="Border.tree-col-size">
+            <Setter Property="Width" Value="92" />
+            <Setter Property="Padding" Value="6,0" />
+        </Style>
+        <Style Selector="Border.tree-col-count">
+            <Setter Property="Width" Value="70" />
+            <Setter Property="Padding" Value="6,0" />
+        </Style>
+        <Style Selector="Border.tree-col-status">
+            <Setter Property="Width" Value="80" />
+            <Setter Property="Padding" Value="4,0" />
+        </Style>
+        <Style Selector="Border.tree-col-actions">
+            <Setter Property="Width" Value="214" />
+            <Setter Property="Padding" Value="4,0,2,0" />
+        </Style>
+        <Style Selector="Window.compact Border.tree-col-share">
+            <Setter Property="Width" Value="92" />
+            <Setter Property="Padding" Value="4,0" />
+        </Style>
+        <Style Selector="Window.compact Border.tree-col-size">
+            <Setter Property="Width" Value="82" />
+            <Setter Property="Padding" Value="4,0" />
+        </Style>
+        <Style Selector="Window.compact Border.tree-col-count">
+            <Setter Property="IsVisible" Value="False" />
+        </Style>
+        <Style Selector="Window.compact Border.tree-col-status">
+            <Setter Property="Width" Value="68" />
+            <Setter Property="Padding" Value="2,0" />
+        </Style>
+        <Style Selector="Window.compact Border.tree-col-actions">
+            <Setter Property="Width" Value="202" />
+            <Setter Property="Padding" Value="2,0,2,0" />
+        </Style>
+
+        <!-- WinDirStat Share Bar & Monospace Size -->
+        <Style Selector="ProgressBar.tree-share-bar">
+            <Setter Property="Height" Value="6" />
+            <Setter Property="MinHeight" Value="6" />
+            <Setter Property="MinWidth" Value="20" />
+            <Setter Property="CornerRadius" Value="3" />
+            <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+            <Setter Property="Background" Value="{DynamicResource DividerBrush}" />
+        </Style>
+        <Style Selector="ProgressBar.tree-share-bar.large">
+            <Setter Property="Foreground" Value="{DynamicResource LargeDiskSizeBorderBrush}" />
+        </Style>
+        <Style Selector="TextBlock.tree-size">
+            <Setter Property="FontFamily" Value="Consolas, Cascadia Mono, Segoe UI" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="FontWeight" Value="Medium" />
+            <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
+            <Setter Property="HorizontalAlignment" Value="Right" />
+        </Style>
+        <Style Selector="TextBlock.tree-size.zero">
+            <Setter Property="Foreground" Value="{DynamicResource TertiaryTextBrush}" />
+        </Style>
+        <Style Selector="TextBlock.tree-size.large">
+            <Setter Property="Foreground" Value="{DynamicResource LargeDiskSizeForegroundBrush}" />
+            <Setter Property="FontWeight" Value="Bold" />
+        </Style>
+        <Style Selector="TextBlock.tree-icon">
+            <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+        </Style>
+        <Style Selector="TextBlock.tree-icon.relocated">
+            <Setter Property="Foreground" Value="{DynamicResource SuccessForegroundBrush}" />
+        </Style>
+        <Style Selector="TextBlock.tree-icon.protected">
+            <Setter Property="Foreground" Value="{DynamicResource TertiaryTextBrush}" />
+        </Style>
+        <Style Selector="TextBlock.tree-icon.bucket, TextBlock.tree-icon.file">
+            <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}" />
+        </Style>
+
+        <!-- Compact Tree Row Controls -->
+        <Style Selector="Button.tree-chevron">
+            <Setter Property="Width" Value="20" />
+            <Setter Property="Height" Value="20" />
+            <Setter Property="MinWidth" Value="20" />
+            <Setter Property="MinHeight" Value="20" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="CornerRadius" Value="4" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}" />
+            <Setter Property="Cursor" Value="Hand" />
+        </Style>
+        <Style Selector="Button.tree-chevron:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource SubtleHoverBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
+        </Style>
+        <Style Selector="Button.tree-action">
+            <Setter Property="Height" Value="24" />
+            <Setter Property="MinHeight" Value="24" />
+            <Setter Property="MinWidth" Value="0" />
+            <Setter Property="Padding" Value="7,0" />
+            <Setter Property="CornerRadius" Value="5" />
+            <Setter Property="FontSize" Value="11.5" />
+            <Setter Property="FontWeight" Value="Medium" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="Background" Value="{DynamicResource SubtleSurfaceBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource CardBorderBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
+            <Setter Property="Cursor" Value="Hand" />
+        </Style>
+        <Style Selector="Window.compact Button.tree-action">
+            <Setter Property="Padding" Value="5,0" />
+            <Setter Property="FontSize" Value="11" />
+        </Style>
+        <Style Selector="Button.tree-action:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource AccentTintBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource AccentTintBorderBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+        </Style>
+        <Style Selector="Button.tree-action:disabled">
+            <Setter Property="Opacity" Value="0.45" />
+        </Style>
+        <Style Selector="Button.tree-action-danger">
+            <Setter Property="Height" Value="24" />
+            <Setter Property="MinHeight" Value="24" />
+            <Setter Property="MinWidth" Value="0" />
+            <Setter Property="Padding" Value="7,0" />
+            <Setter Property="CornerRadius" Value="5" />
+            <Setter Property="FontSize" Value="11.5" />
+            <Setter Property="FontWeight" Value="Medium" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderBrush" Value="{DynamicResource CardBorderBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Foreground" Value="{DynamicResource DangerForegroundBrush}" />
+            <Setter Property="Cursor" Value="Hand" />
+        </Style>
+        <Style Selector="Window.compact Button.tree-action-danger">
+            <Setter Property="Padding" Value="5,0" />
+            <Setter Property="FontSize" Value="11" />
+        </Style>
+        <Style Selector="Button.tree-action-danger:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource DangerTintBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource DangerBorderBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource DangerForegroundBrush}" />
+        </Style>
+        <Style Selector="Button.tree-action-danger:disabled">
+            <Setter Property="Opacity" Value="0.4" />
+        </Style>
+        <Style Selector="Button.tree-action-more">
+            <Setter Property="Width" Value="24" />
+            <Setter Property="Height" Value="24" />
+            <Setter Property="MinWidth" Value="24" />
+            <Setter Property="MinHeight" Value="24" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="CornerRadius" Value="5" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}" />
+            <Setter Property="Cursor" Value="Hand" />
+        </Style>
+        <Style Selector="Button.tree-action-more:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource SubtleHoverBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
+        </Style>
+        <Style Selector="Border.tree-status-pill">
+            <Setter Property="Padding" Value="6,1.5" />
+            <Setter Property="CornerRadius" Value="9" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="HorizontalAlignment" Value="Center" />
+        </Style>
+        <Style Selector="Border.tree-status-pill.status-success TextBlock">
+            <Setter Property="Foreground" Value="{DynamicResource SuccessForegroundBrush}" />
+        </Style>
+        <Style Selector="Border.tree-status-pill.status-warning TextBlock">
+            <Setter Property="Foreground" Value="{DynamicResource WarningForegroundBrush}" />
+        </Style>
+        <Style Selector="Border.tree-status-pill.status-accent TextBlock">
+            <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+        </Style>
+        <Style Selector="Border.tree-status-pill.status-neutral TextBlock">
+            <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}" />
+        </Style>
     </Window.Styles>
 
     <Design.DataContext>
@@ -1417,53 +1726,184 @@
                     Background="{DynamicResource SurfaceSidebarBrush}"
                     BorderBrush="{DynamicResource DividerBrush}"
                     BorderThickness="0,0,1,0">
-                    <DockPanel>
-                        <TextBlock
-                            DockPanel.Dock="Top"
-                            Margin="10,0,0,10"
-                            FontSize="11.5"
-                            FontWeight="SemiBold"
-                            Foreground="{DynamicResource TertiaryTextBrush}"
-                            Text="{l:Localize GroupsNavTitle}" />
-                        <ListBox
-                            x:Name="DiskSpaceGroupNavigation"
-                            Classes="group-nav"
-                            ItemsSource="{Binding DiskSpaceGroupNavItems}"
-                            SelectedItem="{Binding SelectedDiskSpaceGroupNavItem}">
-                            <ListBox.ItemTemplate>
-                                <DataTemplate x:DataType="local:GroupNavItem">
-                                    <Grid ColumnDefinitions="Auto * Auto" Margin="0,1">
-                                        <Border
-                                            Grid.Column="0"
-                                            Classes="nav-indicator"
-                                            Width="3"
-                                            Height="16"
-                                            Margin="2,0,8,0"
-                                            VerticalAlignment="Center"
-                                            CornerRadius="2"
-                                            Background="{DynamicResource AccentBrush}" />
+                    <Grid>
+                        <!-- Left Rail: Cleanup & Migration Mode -->
+                        <DockPanel IsVisible="{Binding IsDiskSpaceCleanupMode}">
+                            <TextBlock
+                                DockPanel.Dock="Top"
+                                Margin="10,0,0,10"
+                                FontSize="11.5"
+                                FontWeight="SemiBold"
+                                Foreground="{DynamicResource TertiaryTextBrush}"
+                                Text="{l:Localize GroupsNavTitle}" />
+                            <ListBox
+                                x:Name="DiskSpaceGroupNavigation"
+                                Classes="group-nav"
+                                ItemsSource="{Binding DiskSpaceGroupNavItems}"
+                                SelectedItem="{Binding SelectedDiskSpaceGroupNavItem}">
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate x:DataType="local:GroupNavItem">
+                                        <Grid ColumnDefinitions="Auto * Auto" Margin="0,1">
+                                            <Border
+                                                Grid.Column="0"
+                                                Classes="nav-indicator"
+                                                Width="3"
+                                                Height="16"
+                                                Margin="2,0,8,0"
+                                                VerticalAlignment="Center"
+                                                CornerRadius="2"
+                                                Background="{DynamicResource AccentBrush}" />
+                                            <TextBlock
+                                                Grid.Column="1"
+                                                Padding="0,7"
+                                                VerticalAlignment="Center"
+                                                FontSize="13"
+                                                Text="{Binding DisplayName}"
+                                                TextTrimming="CharacterEllipsis"
+                                                TextWrapping="NoWrap" />
+                                            <Border Grid.Column="2" Classes="count-pill nav-count-pill" Margin="6,0,8,0">
+                                                <TextBlock FontSize="11" Foreground="{DynamicResource SecondaryTextBrush}" Text="{Binding DisplayCountText}" />
+                                            </Border>
+                                        </Grid>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+                        </DockPanel>
+
+                        <!-- Left Rail: Space Analysis Mode -->
+                        <Grid
+                            x:Name="DiskTreeSidebar"
+                            RowDefinitions="Auto,Auto,*"
+                            IsVisible="{Binding IsDiskSpaceTreeMode}">
+                            <!-- Quick Jump -->
+                            <StackPanel Grid.Row="0" Spacing="2">
+                                <TextBlock
+                                    Margin="10,0,0,8"
+                                    FontSize="11.5"
+                                    FontWeight="SemiBold"
+                                    Foreground="{DynamicResource TertiaryTextBrush}"
+                                    Text="{l:Localize DiskTreeQuickJumpTitle}" />
+                                <ItemsControl
+                                    x:Name="DiskTreeQuickJumpList"
+                                    ItemsSource="{Binding DiskTreeQuickJumpItems}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="v:DiskTreeQuickJumpItem">
+                                            <Button
+                                                Classes="quick-jump-item"
+                                                ToolTip.Tip="{Binding Path}"
+                                                Command="{Binding $parent[Window].((local:MainViewModel)DataContext).NavigateToDiskTreePathCommand}"
+                                                CommandParameter="{Binding Path}">
+                                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                                    <TextBlock
+                                                        Classes="glyph"
+                                                        FontSize="13"
+                                                        Foreground="{DynamicResource AccentBrush}"
+                                                        Text="{Binding IconGlyph}" />
+                                                    <TextBlock
+                                                        VerticalAlignment="Center"
+                                                        Text="{Binding DisplayName}"
+                                                        TextTrimming="CharacterEllipsis" />
+                                                </StackPanel>
+                                            </Button>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+
+                            <Border
+                                Grid.Row="1"
+                                Height="1"
+                                Margin="6,12,6,12"
+                                Background="{DynamicResource DividerBrush}" />
+
+                            <!-- Relocated Directory Inventory -->
+                            <DockPanel Grid.Row="2">
+                                <Grid DockPanel.Dock="Top" Margin="10,0,4,8" ColumnDefinitions="*,Auto">
+                                    <TextBlock
+                                        Grid.Column="0"
+                                        VerticalAlignment="Center"
+                                        FontSize="11.5"
+                                        FontWeight="SemiBold"
+                                        Foreground="{DynamicResource TertiaryTextBrush}"
+                                        Text="{l:Localize DiskTreeRelocatedTitle}" />
+                                    <Border
+                                        Grid.Column="1"
+                                        Classes="count-pill"
+                                        IsVisible="{Binding HasDiskTreeRelocatedEntries}">
                                         <TextBlock
-                                            Grid.Column="1"
-                                            Padding="0,7"
-                                            VerticalAlignment="Center"
-                                            FontSize="13"
-                                            Text="{Binding DisplayName}"
-                                            TextTrimming="CharacterEllipsis"
-                                            TextWrapping="NoWrap" />
-                                        <Border Grid.Column="2" Classes="count-pill nav-count-pill" Margin="6,0,8,0">
-                                            <TextBlock FontSize="11" Foreground="{DynamicResource SecondaryTextBrush}" Text="{Binding DisplayCountText}" />
-                                        </Border>
-                                    </Grid>
-                                </DataTemplate>
-                            </ListBox.ItemTemplate>
-                        </ListBox>
-                    </DockPanel>
+                                            FontSize="11"
+                                            Foreground="{DynamicResource SecondaryTextBrush}"
+                                            Text="{Binding DiskTreeRelocatedCount}" />
+                                    </Border>
+                                </Grid>
+
+                                <ScrollViewer
+                                    VerticalScrollBarVisibility="Auto"
+                                    HorizontalScrollBarVisibility="Disabled">
+                                    <StackPanel>
+                                        <TextBlock
+                                            Margin="10,4,8,0"
+                                            FontSize="12"
+                                            LineHeight="17"
+                                            Foreground="{DynamicResource TertiaryTextBrush}"
+                                            Text="{l:Localize DiskTreeNoRelocatedHint}"
+                                            TextWrapping="Wrap"
+                                            IsVisible="{Binding HasNoDiskTreeRelocatedEntries}" />
+
+                                        <ItemsControl
+                                            x:Name="DiskTreeRelocatedList"
+                                            ItemsSource="{Binding DiskTreeRelocatedEntries}">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate x:DataType="v:DiskTreeRelocatedEntry">
+                                                    <Border
+                                                        Classes="relocated-entry"
+                                                        ToolTip.Tip="{Binding RouteSummary}"
+                                                        PointerPressed="DiskTreeRelocatedEntry_OnPointerPressed">
+                                                        <StackPanel Spacing="5">
+                                                            <Grid ColumnDefinitions="Auto,*">
+                                                                <TextBlock
+                                                                    Grid.Column="0"
+                                                                    Margin="0,1,6,0"
+                                                                    Classes="glyph"
+                                                                    FontSize="12"
+                                                                    Foreground="{DynamicResource SuccessForegroundBrush}"
+                                                                    Text="&#xE71B;" />
+                                                                <TextBlock
+                                                                    Grid.Column="1"
+                                                                    FontSize="12.5"
+                                                                    FontWeight="SemiBold"
+                                                                    Foreground="{DynamicResource PrimaryTextBrush}"
+                                                                    Text="{Binding DisplayName}"
+                                                                    TextTrimming="CharacterEllipsis" />
+                                                            </Grid>
+                                                            <TextBlock
+                                                                FontSize="11"
+                                                                Foreground="{DynamicResource SecondaryTextBrush}"
+                                                                Text="{Binding CompactTargetText}"
+                                                                TextTrimming="CharacterEllipsis" />
+                                                            <Button
+                                                                HorizontalAlignment="Left"
+                                                                Classes="tree-action"
+                                                                Content="{l:Localize DiskTreeRestoreToSystemDrive}"
+                                                                IsEnabled="{Binding CanRestore}"
+                                                                Command="{Binding $parent[Window].((local:MainViewModel)DataContext).RestoreRelocatedEntryCommand}"
+                                                                CommandParameter="{Binding}" />
+                                                        </StackPanel>
+                                                    </Border>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </StackPanel>
+                                </ScrollViewer>
+                            </DockPanel>
+                        </Grid>
+                    </Grid>
                 </Border>
 
                 <!-- Right Content Pane -->
-                <Grid Grid.Column="1" Margin="22,16,14,0" RowDefinitions="Auto Auto Auto *">
-                    <!-- Storage Hero Card -->
-                    <Border Grid.Row="0" Margin="0,0,14,12" Classes="hero-card">
+                <Grid Grid.Column="1" Margin="22,16,14,0" RowDefinitions="Auto Auto Auto Auto *">
+                    <!-- Storage Hero Card (shared) -->
+                    <Border Grid.Row="0" Margin="0,0,14,10" Classes="hero-card">
                         <Grid ColumnDefinitions="Auto * Auto" RowDefinitions="Auto Auto">
                             <Border Grid.Column="0" Grid.Row="0" Margin="0,0,14,0" Classes="icon-tile">
                                 <TextBlock Classes="glyph" FontSize="18" Foreground="{DynamicResource AccentBrush}" Text="&#xEDA2;" />
@@ -1515,73 +1955,220 @@
                         </Grid>
                     </Border>
 
-                    <!-- Disk Action Toolbar -->
-                    <Grid Grid.Row="1" Margin="0,0,14,10" ColumnDefinitions="* Auto">
-                        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8">
-                            <Button
-                                x:Name="CleanCheckedDiskSpaceItemsButton"
-                                Classes="cta-compact"
-                                Command="{Binding CleanCheckedDiskSpaceItemsCommand}">
-                                <StackPanel Orientation="Horizontal" Spacing="6">
-                                    <TextBlock Classes="glyph" FontSize="12.5" Text="&#xE74D;" />
-                                    <TextBlock VerticalAlignment="Center" Text="{l:Localize CleanCheckedDiskSpaceItems}" />
-                                </StackPanel>
-                            </Button>
-                            <Button
-                                x:Name="PauseResumeDiskSpaceCleanupButton"
-                                Classes.group-toolbar="{Binding !IsDiskSpacePaused}"
-                                Classes.toolbar-tinted="{Binding IsDiskSpacePaused}"
-                                Command="{Binding TogglePauseDiskSpaceCleanupCommand}"
-                                IsVisible="{Binding CanPauseOrResumeDiskSpaceCleanup}">
-                                <StackPanel Orientation="Horizontal" Spacing="6">
-                                    <TextBlock Classes="glyph" FontSize="12.5" Text="{Binding PauseResumeDiskSpaceCleanupGlyph}" />
-                                    <TextBlock VerticalAlignment="Center" Text="{Binding PauseResumeDiskSpaceCleanupText}" />
-                                </StackPanel>
-                            </Button>
-                            <Button
-                                x:Name="CancelDiskSpaceCleanupButton"
-                                Classes="group-toolbar"
-                                Command="{Binding CancelDiskSpaceCleanupCommand}"
-                                IsVisible="{Binding CanCancelDiskSpaceCleanup}">
-                                <StackPanel Orientation="Horizontal" Spacing="6">
-                                    <TextBlock Classes="glyph" FontSize="12.5" Text="&#xE71A;" />
-                                    <TextBlock VerticalAlignment="Center" Text="{l:Localize DiskSpaceCancelCleanup}" />
-                                </StackPanel>
-                            </Button>
-                            <Button Classes="toolbar-tinted" Command="{Binding MoveCheckedDiskSpaceItemsCommand}">
-                                <StackPanel Orientation="Horizontal" Spacing="6">
-                                    <TextBlock Classes="glyph" FontSize="12.5" Text="&#xE8DE;" />
-                                    <TextBlock VerticalAlignment="Center" Text="{l:Localize MoveCheckedDiskSpaceItems}" />
-                                </StackPanel>
-                            </Button>
-                            <Button Classes="group-toolbar" Command="{Binding ScanDiskSpaceCommand}">
-                                <StackPanel Orientation="Horizontal" Spacing="6">
-                                    <TextBlock Classes="glyph" FontSize="12.5" Text="&#xE72C;" />
-                                    <TextBlock VerticalAlignment="Center" Text="{l:Localize ScanDiskSpace}" />
-                                </StackPanel>
-                            </Button>
-                        </StackPanel>
+                    <!-- Sub-View Dual-Mode Switcher Strip -->
+                    <Grid Grid.Row="1" Margin="0,0,14,10" ColumnDefinitions="Auto,*">
+                        <Border x:Name="DiskSpaceModeSwitcher" Grid.Column="0" Classes="subview-switch">
+                            <StackPanel Orientation="Horizontal" Spacing="2">
+                                <Button
+                                    x:Name="DiskSpaceCleanupModeButton"
+                                    Classes="subview-tab"
+                                    Classes.active="{Binding IsDiskSpaceCleanupMode}"
+                                    Command="{Binding SelectDiskSpaceCleanupModeCommand}">
+                                    <StackPanel Orientation="Horizontal" Spacing="6">
+                                        <TextBlock Classes="glyph subview-icon" FontSize="12.5" Text="&#xE74D;" />
+                                        <TextBlock VerticalAlignment="Center" Text="{l:Localize DiskSpaceCleanupMode}" />
+                                    </StackPanel>
+                                </Button>
+                                <Button
+                                    x:Name="DiskSpaceTreeModeButton"
+                                    Classes="subview-tab"
+                                    Classes.active="{Binding IsDiskSpaceTreeMode}"
+                                    Command="{Binding SelectDiskSpaceTreeModeCommand}">
+                                    <StackPanel Orientation="Horizontal" Spacing="6">
+                                        <TextBlock Classes="glyph subview-icon" FontSize="12.5" Text="&#xE8B7;" />
+                                        <TextBlock VerticalAlignment="Center" Text="{l:Localize DiskSpaceTreeMode}" />
+                                    </StackPanel>
+                                </Button>
+                            </StackPanel>
+                        </Border>
 
-                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4">
-                            <Button Classes="ghost-toolbar" Command="{Binding ExpandAllGroupsCommand}">
-                                <StackPanel Orientation="Horizontal" Spacing="5">
-                                    <TextBlock Classes="glyph" FontSize="11.5" Text="&#xE70D;" />
-                                    <TextBlock VerticalAlignment="Center" Text="{l:Localize ExpandAllGroups}" />
+                        <TextBlock
+                            x:Name="DiskTreeSummaryCaptionText"
+                            Grid.Column="1"
+                            Margin="14,0,0,0"
+                            HorizontalAlignment="Right"
+                            VerticalAlignment="Center"
+                            FontSize="12"
+                            Foreground="{DynamicResource SecondaryTextBrush}"
+                            Text="{Binding DiskTreeSummaryCaption}"
+                            ToolTip.Tip="{Binding DiskTreeSummaryCaption}"
+                            TextTrimming="CharacterEllipsis"
+                            IsVisible="{Binding IsDiskSpaceTreeMode}" />
+                    </Grid>
+
+                    <!-- Mode-Specific Action Toolbar -->
+                    <Grid Grid.Row="2" Margin="0,0,14,10">
+                        <!-- Cleanup & Migration Toolbar -->
+                        <Grid ColumnDefinitions="* Auto" IsVisible="{Binding IsDiskSpaceCleanupMode}">
+                            <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8">
+                                <Button
+                                    x:Name="CleanCheckedDiskSpaceItemsButton"
+                                    Classes="cta-compact"
+                                    Command="{Binding CleanCheckedDiskSpaceItemsCommand}">
+                                    <StackPanel Orientation="Horizontal" Spacing="6">
+                                        <TextBlock Classes="glyph" FontSize="12.5" Text="&#xE74D;" />
+                                        <TextBlock VerticalAlignment="Center" Text="{l:Localize CleanCheckedDiskSpaceItems}" />
+                                    </StackPanel>
+                                </Button>
+                                <Button
+                                    x:Name="PauseResumeDiskSpaceCleanupButton"
+                                    Classes.group-toolbar="{Binding !IsDiskSpacePaused}"
+                                    Classes.toolbar-tinted="{Binding IsDiskSpacePaused}"
+                                    Command="{Binding TogglePauseDiskSpaceCleanupCommand}"
+                                    IsVisible="{Binding CanPauseOrResumeDiskSpaceCleanup}">
+                                    <StackPanel Orientation="Horizontal" Spacing="6">
+                                        <TextBlock Classes="glyph" FontSize="12.5" Text="{Binding PauseResumeDiskSpaceCleanupGlyph}" />
+                                        <TextBlock VerticalAlignment="Center" Text="{Binding PauseResumeDiskSpaceCleanupText}" />
+                                    </StackPanel>
+                                </Button>
+                                <Button
+                                    x:Name="CancelDiskSpaceCleanupButton"
+                                    Classes="group-toolbar"
+                                    Command="{Binding CancelDiskSpaceCleanupCommand}"
+                                    IsVisible="{Binding CanCancelDiskSpaceCleanup}">
+                                    <StackPanel Orientation="Horizontal" Spacing="6">
+                                        <TextBlock Classes="glyph" FontSize="12.5" Text="&#xE71A;" />
+                                        <TextBlock VerticalAlignment="Center" Text="{l:Localize DiskSpaceCancelCleanup}" />
+                                    </StackPanel>
+                                </Button>
+                                <Button Classes="toolbar-tinted" Command="{Binding MoveCheckedDiskSpaceItemsCommand}">
+                                    <StackPanel Orientation="Horizontal" Spacing="6">
+                                        <TextBlock Classes="glyph" FontSize="12.5" Text="&#xE8DE;" />
+                                        <TextBlock VerticalAlignment="Center" Text="{l:Localize MoveCheckedDiskSpaceItems}" />
+                                    </StackPanel>
+                                </Button>
+                                <Button Classes="group-toolbar" Command="{Binding ScanDiskSpaceCommand}">
+                                    <StackPanel Orientation="Horizontal" Spacing="6">
+                                        <TextBlock Classes="glyph" FontSize="12.5" Text="&#xE72C;" />
+                                        <TextBlock VerticalAlignment="Center" Text="{l:Localize ScanDiskSpace}" />
+                                    </StackPanel>
+                                </Button>
+                            </StackPanel>
+
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4">
+                                <Button Classes="ghost-toolbar" Command="{Binding ExpandAllGroupsCommand}">
+                                    <StackPanel Orientation="Horizontal" Spacing="5">
+                                        <TextBlock Classes="glyph" FontSize="11.5" Text="&#xE70D;" />
+                                        <TextBlock VerticalAlignment="Center" Text="{l:Localize ExpandAllGroups}" />
+                                    </StackPanel>
+                                </Button>
+                                <Button Classes="ghost-toolbar" Command="{Binding CollapseAllGroupsCommand}">
+                                    <StackPanel Orientation="Horizontal" Spacing="5">
+                                        <TextBlock Classes="glyph" FontSize="11.5" Text="&#xE70E;" />
+                                        <TextBlock VerticalAlignment="Center" Text="{l:Localize CollapseAllGroups}" />
+                                    </StackPanel>
+                                </Button>
+                            </StackPanel>
+                        </Grid>
+
+                        <!-- Space Analysis Toolbar & Breadcrumb Bar -->
+                        <StackPanel x:Name="DiskTreeToolbar" Spacing="8" IsVisible="{Binding IsDiskSpaceTreeMode}">
+                            <Grid ColumnDefinitions="*,Auto">
+                                <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8">
+                                    <Button
+                                        x:Name="DiskTreeScanButton"
+                                        Classes.group-toolbar="{Binding !IsDiskTreeScanning}"
+                                        Classes.toolbar-tinted="{Binding IsDiskTreeScanning}"
+                                        Command="{Binding ScanOrCancelDiskTreeCommand}">
+                                        <StackPanel Orientation="Horizontal" Spacing="6">
+                                            <TextBlock Classes="glyph" FontSize="12.5" Text="{Binding DiskTreeScanButtonGlyph}" />
+                                            <TextBlock VerticalAlignment="Center" Text="{Binding DiskTreeScanButtonText}" />
+                                        </StackPanel>
+                                    </Button>
+
+                                    <StackPanel
+                                        Orientation="Horizontal"
+                                        Spacing="6"
+                                        VerticalAlignment="Center"
+                                        IsVisible="{Binding HasDiskTreeTargetDrives}">
+                                        <TextBlock
+                                            VerticalAlignment="Center"
+                                            FontSize="12"
+                                            Foreground="{DynamicResource SecondaryTextBrush}"
+                                            Text="{l:Localize DiskTreeDefaultTargetDrive}" />
+                                        <ComboBox
+                                            x:Name="DiskTreeTargetDriveComboBox"
+                                            MinWidth="152"
+                                            Height="30"
+                                            Padding="8,3"
+                                            VerticalAlignment="Center"
+                                            FontSize="12"
+                                            ItemsSource="{Binding DiskTreeTargetDrives}"
+                                            SelectedItem="{Binding SelectedDiskTreeTargetDrive}">
+                                            <ComboBox.ItemTemplate>
+                                                <DataTemplate x:DataType="local:DriveOption">
+                                                    <TextBlock Text="{Binding Label}" />
+                                                </DataTemplate>
+                                            </ComboBox.ItemTemplate>
+                                        </ComboBox>
+                                    </StackPanel>
+
+                                    <ToggleButton
+                                        x:Name="DiskTreeHideSmallToggle"
+                                        Classes="filter-pill"
+                                        IsChecked="{Binding HideSmallDiskTreeItems, Mode=TwoWay}">
+                                        <TextBlock VerticalAlignment="Center" Text="{l:Localize DiskTreeHideSmallItems}" />
+                                    </ToggleButton>
                                 </StackPanel>
-                            </Button>
-                            <Button Classes="ghost-toolbar" Command="{Binding CollapseAllGroupsCommand}">
-                                <StackPanel Orientation="Horizontal" Spacing="5">
-                                    <TextBlock Classes="glyph" FontSize="11.5" Text="&#xE70E;" />
-                                    <TextBlock VerticalAlignment="Center" Text="{l:Localize CollapseAllGroups}" />
-                                </StackPanel>
-                            </Button>
+
+                                <Button
+                                    Grid.Column="1"
+                                    Classes="ghost-toolbar"
+                                    Command="{Binding CollapseAllDiskTreeCommand}">
+                                    <StackPanel Orientation="Horizontal" Spacing="5">
+                                        <TextBlock Classes="glyph" FontSize="11.5" Text="&#xE70E;" />
+                                        <TextBlock VerticalAlignment="Center" Text="{l:Localize CollapseAllGroups}" />
+                                    </StackPanel>
+                                </Button>
+                            </Grid>
+
+                            <!-- Path Breadcrumb Bar -->
+                            <Border
+                                x:Name="DiskTreeBreadcrumbBar"
+                                Padding="8,4"
+                                CornerRadius="6"
+                                Background="{DynamicResource SubtleSurfaceBrush}"
+                                BorderBrush="{DynamicResource CardBorderBrush}"
+                                BorderThickness="1"
+                                IsVisible="{Binding HasDiskTreeData}">
+                                <ScrollViewer
+                                    HorizontalScrollBarVisibility="Auto"
+                                    VerticalScrollBarVisibility="Disabled">
+                                    <ItemsControl ItemsSource="{Binding DiskTreeBreadcrumbs}">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <StackPanel Orientation="Horizontal" Spacing="2" />
+                                            </ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate x:DataType="v:DiskTreeBreadcrumbItem">
+                                                <StackPanel Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
+                                                    <Button
+                                                        Classes="breadcrumb-item"
+                                                        Classes.last="{Binding IsLast}"
+                                                        Content="{Binding Label}"
+                                                        ToolTip.Tip="{Binding FullPath}"
+                                                        Command="{Binding $parent[Window].((local:MainViewModel)DataContext).NavigateToDiskTreePathCommand}"
+                                                        CommandParameter="{Binding FullPath}" />
+                                                    <TextBlock
+                                                        VerticalAlignment="Center"
+                                                        FontSize="11"
+                                                        Foreground="{DynamicResource TertiaryTextBrush}"
+                                                        Text="›"
+                                                        IsVisible="{Binding !IsLast}" />
+                                                </StackPanel>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </ScrollViewer>
+                            </Border>
                         </StackPanel>
                     </Grid>
 
-                    <!-- Disk Operation Progress Banner -->
+                    <!-- Disk Operation Progress Banner (shared) -->
                     <Border
                         x:Name="DiskSpaceProgressBanner"
-                        Grid.Row="2"
+                        Grid.Row="3"
                         Margin="0,0,14,10"
                         Padding="14,10"
                         CornerRadius="8"
@@ -1652,12 +2239,13 @@
                         </StackPanel>
                     </Border>
 
-                    <!-- Disk Space Groups -->
+                    <!-- Disk Space Groups (Cleanup & Migration Mode) -->
                     <ScrollViewer
                         x:Name="DiskSpaceContentScrollViewer"
-                        Grid.Row="3"
+                        Grid.Row="4"
                         VerticalAlignment="Stretch"
-                        VerticalScrollBarVisibility="Visible">
+                        VerticalScrollBarVisibility="Visible"
+                        IsVisible="{Binding IsDiskSpaceCleanupMode}">
                         <ItemsControl x:Name="DiskSpaceGroupsItemsControl" Margin="0,0,14,16" ItemsSource="{Binding DiskSpaceDisplayRows}">
                             <ItemsControl.ItemsPanel>
                                 <ItemsPanelTemplate>
@@ -2090,6 +2678,280 @@
                             </ItemsControl.DataTemplates>
                         </ItemsControl>
                     </ScrollViewer>
+
+                    <!-- WinDirStat-style Space Analysis Virtualized Tree Table -->
+                    <Border
+                        x:Name="DiskTreePanel"
+                        Grid.Row="4"
+                        Margin="0,0,14,16"
+                        CornerRadius="8"
+                        Background="{DynamicResource CardBackgroundBrush}"
+                        BorderBrush="{DynamicResource CardBorderBrush}"
+                        BorderThickness="1"
+                        ClipToBounds="True"
+                        Focusable="True"
+                        KeyDown="DiskTreePanel_OnKeyDown"
+                        IsVisible="{Binding IsDiskSpaceTreeMode}">
+                        <Grid RowDefinitions="Auto,*">
+                            <!-- Fixed Aligned Column Header -->
+                            <Border x:Name="DiskTreeTableHeader" Grid.Row="0" Classes="tree-header">
+                                <DockPanel LastChildFill="True">
+                                    <Border DockPanel.Dock="Right" Classes="tree-col-actions">
+                                        <TextBlock Classes="tree-header-text" HorizontalAlignment="Right" Text="{l:Localize DiskTreeColActions}" />
+                                    </Border>
+                                    <Border DockPanel.Dock="Right" Classes="tree-col-status">
+                                        <TextBlock Classes="tree-header-text" HorizontalAlignment="Center" Text="{l:Localize DiskTreeColStatus}" />
+                                    </Border>
+                                    <Border DockPanel.Dock="Right" Classes="tree-col-count">
+                                        <TextBlock Classes="tree-header-text" HorizontalAlignment="Right" Text="{l:Localize DiskTreeColCount}" />
+                                    </Border>
+                                    <Border DockPanel.Dock="Right" Classes="tree-col-size">
+                                        <TextBlock Classes="tree-header-text" HorizontalAlignment="Right" Text="{l:Localize DiskTreeColSize}" />
+                                    </Border>
+                                    <Border DockPanel.Dock="Right" Classes="tree-col-share">
+                                        <TextBlock Classes="tree-header-text" Text="{l:Localize DiskTreeColShare}" />
+                                    </Border>
+                                    <TextBlock Classes="tree-header-text" Text="{l:Localize DiskTreeColName}" />
+                                </DockPanel>
+                            </Border>
+
+                            <!-- Empty / Not Scanned Placeholder -->
+                            <StackPanel
+                                Grid.Row="1"
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Center"
+                                Spacing="10"
+                                IsVisible="{Binding HasDiskTreeEmptyPlaceholder}">
+                                <TextBlock
+                                    Classes="glyph"
+                                    FontSize="28"
+                                    Foreground="{DynamicResource TertiaryTextBrush}"
+                                    Text="&#xE8B7;" />
+                                <TextBlock
+                                    HorizontalAlignment="Center"
+                                    FontSize="13"
+                                    Foreground="{DynamicResource SecondaryTextBrush}"
+                                    Text="{l:Localize DiskTreeEmptyPrompt}" />
+                                <Button
+                                    HorizontalAlignment="Center"
+                                    Classes="cta-compact"
+                                    Command="{Binding ScanOrCancelDiskTreeCommand}"
+                                    Content="{l:Localize DiskTreeStartScan}" />
+                            </StackPanel>
+
+                            <!-- Virtualized Flat Tree Rows -->
+                            <ScrollViewer
+                                x:Name="DiskTreeScrollViewer"
+                                Grid.Row="1"
+                                VerticalAlignment="Stretch"
+                                VerticalScrollBarVisibility="Visible"
+                                HorizontalScrollBarVisibility="Disabled"
+                                IsVisible="{Binding HasDiskTreeData}">
+                                <ItemsControl
+                                    x:Name="DiskTreeItemsControl"
+                                    ItemsSource="{Binding DiskTreeRows}">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <VirtualizingStackPanel />
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="v:DiskTreeRow">
+                                            <Border
+                                                Classes="tree-row"
+                                                Classes.selected="{Binding IsSelected}"
+                                                PointerPressed="DiskTreeRow_OnPointerPressed">
+                                                <DockPanel LastChildFill="True">
+                                                    <!-- Column 6: Actions -->
+                                                    <Border DockPanel.Dock="Right" Classes="tree-col-actions">
+                                                        <StackPanel
+                                                            Orientation="Horizontal"
+                                                            HorizontalAlignment="Right"
+                                                            VerticalAlignment="Center"
+                                                            Spacing="3">
+                                                            <Button
+                                                                Classes="tree-action"
+                                                                Content="{l:Localize DiskTreeActionRelocate}"
+                                                                IsVisible="{Binding ShowRelocateButton}"
+                                                                IsEnabled="{Binding CanRelocate}"
+                                                                ToolTip.Tip="{Binding RelocateTooltip}"
+                                                                ToolTip.ShowOnDisabled="True"
+                                                                Command="{Binding $parent[Window].((local:MainViewModel)DataContext).RelocateDiskTreeRowCommand}"
+                                                                CommandParameter="{Binding}" />
+                                                            <Button
+                                                                Classes="tree-action"
+                                                                Content="{l:Localize DiskTreeActionRestore}"
+                                                                IsVisible="{Binding ShowRestoreButton}"
+                                                                IsEnabled="{Binding CanRestore}"
+                                                                ToolTip.Tip="{Binding RestoreTooltip}"
+                                                                ToolTip.ShowOnDisabled="True"
+                                                                Command="{Binding $parent[Window].((local:MainViewModel)DataContext).RestoreDiskTreeRowCommand}"
+                                                                CommandParameter="{Binding}" />
+                                                            <Button
+                                                                Classes="tree-action"
+                                                                Content="{l:Localize DiskTreeActionRetarget}"
+                                                                IsVisible="{Binding ShowRetargetButton}"
+                                                                IsEnabled="{Binding CanRetarget}"
+                                                                ToolTip.Tip="{Binding RetargetTooltip}"
+                                                                ToolTip.ShowOnDisabled="True"
+                                                                Command="{Binding $parent[Window].((local:MainViewModel)DataContext).RetargetDiskTreeRowCommand}"
+                                                                CommandParameter="{Binding}" />
+                                                            <Button
+                                                                Classes="tree-action-danger"
+                                                                Content="{l:Localize DiskTreeActionDelete}"
+                                                                IsVisible="{Binding ShowDeleteButton}"
+                                                                IsEnabled="{Binding CanDelete}"
+                                                                ToolTip.Tip="{Binding DeleteTooltip}"
+                                                                ToolTip.ShowOnDisabled="True"
+                                                                Command="{Binding $parent[Window].((local:MainViewModel)DataContext).DeleteDiskTreeRowCommand}"
+                                                                CommandParameter="{Binding}" />
+                                                            <Button
+                                                                Classes="tree-action-more"
+                                                                IsVisible="{Binding ShowMoreButton}"
+                                                                ToolTip.Tip="{l:Localize DiskTreeActionMore}">
+                                                                <TextBlock Classes="glyph" FontSize="12" Text="&#xE712;" />
+                                                                <Button.Flyout>
+                                                                    <MenuFlyout Placement="BottomEdgeAlignedRight">
+                                                                        <MenuItem
+                                                                            Header="{l:Localize DiskTreeMenuOpenInExplorer}"
+                                                                            Command="{Binding $parent[Window].((local:MainViewModel)DataContext).OpenDiskTreePathInExplorerCommand}"
+                                                                            CommandParameter="{Binding}" />
+                                                                        <MenuItem
+                                                                            Header="{l:Localize DiskTreeMenuCopyPath}"
+                                                                            Command="{Binding $parent[Window].((local:MainViewModel)DataContext).CopyDiskTreePathCommand}"
+                                                                            CommandParameter="{Binding}" />
+                                                                        <MenuItem
+                                                                            Header="{l:Localize DiskTreeMenuRescanFolder}"
+                                                                            IsVisible="{Binding CanRescanSubtree}"
+                                                                            Command="{Binding $parent[Window].((local:MainViewModel)DataContext).RescanDiskTreeRowCommand}"
+                                                                            CommandParameter="{Binding}" />
+                                                                        <Separator />
+                                                                        <MenuItem
+                                                                            Header="{l:Localize AiAsk}"
+                                                                            Command="{Binding $parent[Window].((local:MainViewModel)DataContext).AskAiForDiskTreeRowCommand}"
+                                                                            CommandParameter="{Binding}" />
+                                                                    </MenuFlyout>
+                                                                </Button.Flyout>
+                                                            </Button>
+                                                        </StackPanel>
+                                                    </Border>
+
+                                                    <!-- Column 5: Status Pill -->
+                                                    <Border DockPanel.Dock="Right" Classes="tree-col-status">
+                                                        <Border
+                                                            Classes="tree-status-pill"
+                                                            Classes.status-success="{Binding StatusIsSuccess}"
+                                                            Classes.status-warning="{Binding StatusIsWarning}"
+                                                            Classes.status-accent="{Binding StatusIsAccent}"
+                                                            Classes.status-neutral="{Binding StatusIsNeutral}"
+                                                            ToolTip.Tip="{Binding StatusTooltip}"
+                                                            IsVisible="{Binding HasStatusBadge}">
+                                                            <TextBlock
+                                                                FontSize="10.5"
+                                                                FontWeight="Medium"
+                                                                Text="{Binding StatusText}"
+                                                                TextTrimming="CharacterEllipsis" />
+                                                        </Border>
+                                                    </Border>
+
+                                                    <!-- Column 4: Item Count (auto-hidden in compact <1150px) -->
+                                                    <Border DockPanel.Dock="Right" Classes="tree-col-count">
+                                                        <TextBlock
+                                                            HorizontalAlignment="Right"
+                                                            VerticalAlignment="Center"
+                                                            FontSize="11.5"
+                                                            Foreground="{DynamicResource SecondaryTextBrush}"
+                                                            Text="{Binding ItemCountText}"
+                                                            ToolTip.Tip="{Binding ItemCountTooltip}"
+                                                            TextTrimming="CharacterEllipsis" />
+                                                    </Border>
+
+                                                    <!-- Column 3: Monospace Size (with relocated target hint) -->
+                                                    <Border DockPanel.Dock="Right" Classes="tree-col-size">
+                                                        <StackPanel VerticalAlignment="Center" HorizontalAlignment="Right" Spacing="0">
+                                                            <TextBlock
+                                                                Classes="tree-size"
+                                                                Classes.zero="{Binding IsZeroSize}"
+                                                                Classes.large="{Binding IsLargeSize}"
+                                                                Text="{Binding SizeText}" />
+                                                            <TextBlock
+                                                                HorizontalAlignment="Right"
+                                                                FontSize="9.5"
+                                                                Foreground="{DynamicResource SuccessForegroundBrush}"
+                                                                Text="{Binding RelocatedSizeSubText}"
+                                                                TextTrimming="CharacterEllipsis"
+                                                                IsVisible="{Binding HasRelocatedSizeSubText}" />
+                                                        </StackPanel>
+                                                    </Border>
+
+                                                    <!-- Column 2: WinDirStat Proportion Bar + % -->
+                                                    <Border
+                                                        DockPanel.Dock="Right"
+                                                        Classes="tree-col-share"
+                                                        ToolTip.Tip="{Binding ShareTooltipText}">
+                                                        <Grid ColumnDefinitions="*,42" VerticalAlignment="Center">
+                                                            <ProgressBar
+                                                                Grid.Column="0"
+                                                                Margin="0,0,6,0"
+                                                                VerticalAlignment="Center"
+                                                                Classes="tree-share-bar"
+                                                                Classes.large="{Binding IsLargeSize}"
+                                                                Minimum="0"
+                                                                Maximum="100"
+                                                                Value="{Binding ShareOfParentPercent}" />
+                                                            <TextBlock
+                                                                Grid.Column="1"
+                                                                HorizontalAlignment="Right"
+                                                                VerticalAlignment="Center"
+                                                                FontFamily="Consolas, Cascadia Mono, Segoe UI"
+                                                                FontSize="11"
+                                                                Foreground="{DynamicResource SecondaryTextBrush}"
+                                                                Text="{Binding SharePercentText}" />
+                                                        </Grid>
+                                                    </Border>
+
+                                                    <!-- Column 1: Indented Name (fills remaining width) -->
+                                                    <Grid
+                                                        Margin="{Binding IndentMargin}"
+                                                        ColumnDefinitions="22,20,*"
+                                                        VerticalAlignment="Center"
+                                                        ToolTip.Tip="{Binding FullPathTooltip}">
+                                                        <Button
+                                                            Grid.Column="0"
+                                                            Classes="tree-chevron"
+                                                            IsVisible="{Binding CanExpand}"
+                                                            Command="{Binding $parent[Window].((local:MainViewModel)DataContext).ToggleDiskTreeRowCommand}"
+                                                            CommandParameter="{Binding}">
+                                                            <TextBlock Classes="glyph" FontSize="9.5" Text="{Binding ChevronGlyph}" />
+                                                        </Button>
+                                                        <TextBlock
+                                                            Grid.Column="1"
+                                                            Classes="glyph tree-icon"
+                                                            Classes.relocated="{Binding IsRelocatedJunction}"
+                                                            Classes.protected="{Binding IsProtected}"
+                                                            Classes.bucket="{Binding IsBucketRow}"
+                                                            Classes.file="{Binding IsFileRow}"
+                                                            FontSize="13.5"
+                                                            Text="{Binding IconGlyph}" />
+                                                        <TextBlock
+                                                            Grid.Column="2"
+                                                            Margin="4,0,6,0"
+                                                            VerticalAlignment="Center"
+                                                            FontSize="12.5"
+                                                            FontWeight="Normal"
+                                                            Foreground="{DynamicResource PrimaryTextBrush}"
+                                                            Text="{Binding DisplayName}"
+                                                            TextTrimming="CharacterEllipsis"
+                                                            TextWrapping="NoWrap" />
+                                                    </Grid>
+                                                </DockPanel>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </ScrollViewer>
+                        </Grid>
+                    </Border>
                 </Grid>
             </Grid>
 

@@ -78,6 +78,9 @@ public partial class MainWindow : Window
             _subscribedViewModel.ScrollToGroupRequested -= OnScrollToGroupRequested;
             _subscribedViewModel.DiskRowsRefreshing -= CaptureDiskAnchor;
             _subscribedViewModel.DiskRowsRefreshed -= RestoreDiskAnchor;
+            _subscribedViewModel.ScrollToDiskTreeRowRequested -= OnScrollToDiskTreeRowRequested;
+            _subscribedViewModel.ScrollToDiskSpaceItemRequested -= OnScrollToDiskSpaceItemRequested;
+            _subscribedViewModel.AskAiForDiskTreeRowRequested -= OnAskAiForDiskTreeRowRequested;
             _subscribedViewModel = null;
         }
 
@@ -87,6 +90,9 @@ public partial class MainWindow : Window
             vm.ScrollToGroupRequested += OnScrollToGroupRequested;
             vm.DiskRowsRefreshing += CaptureDiskAnchor;
             vm.DiskRowsRefreshed += RestoreDiskAnchor;
+            vm.ScrollToDiskTreeRowRequested += OnScrollToDiskTreeRowRequested;
+            vm.ScrollToDiskSpaceItemRequested += OnScrollToDiskSpaceItemRequested;
+            vm.AskAiForDiskTreeRowRequested += OnAskAiForDiskTreeRowRequested;
         }
     }
 
@@ -133,6 +139,9 @@ public partial class MainWindow : Window
             _subscribedViewModel.ScrollToGroupRequested -= OnScrollToGroupRequested;
             _subscribedViewModel.DiskRowsRefreshing -= CaptureDiskAnchor;
             _subscribedViewModel.DiskRowsRefreshed -= RestoreDiskAnchor;
+            _subscribedViewModel.ScrollToDiskTreeRowRequested -= OnScrollToDiskTreeRowRequested;
+            _subscribedViewModel.ScrollToDiskSpaceItemRequested -= OnScrollToDiskSpaceItemRequested;
+            _subscribedViewModel.AskAiForDiskTreeRowRequested -= OnAskAiForDiskTreeRowRequested;
             _subscribedViewModel = null;
         }
         if (DataContext is IDisposable disposable)
@@ -720,5 +729,97 @@ public partial class MainWindow : Window
             return;
 
         await vm.OpenOptimizationPrerequisiteSettingsAsync(item);
+    }
+
+    private void OnScrollToDiskTreeRowRequested(int index)
+    {
+        Dispatcher.UIThread.Post(() => ScrollDiskTreeRowIntoView(index), DispatcherPriority.Loaded);
+    }
+
+    internal void ScrollDiskTreeRowIntoView(int index)
+    {
+        if (index < 0 || index >= DiskTreeItemsControl.ItemCount || !DiskTreeItemsControl.IsEffectivelyVisible)
+            return;
+        UpdateLayout();
+        DiskTreeItemsControl.ScrollIntoView(index);
+        UpdateLayout();
+    }
+
+    private void OnScrollToDiskSpaceItemRequested(DiskSpaceItem item)
+    {
+        var version = ++_scrollRequestVersion;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (version != _scrollRequestVersion || !DiskSpaceGroupsItemsControl.IsEffectivelyVisible)
+                return;
+            UpdateLayout();
+            var idx = DiskSpaceGroupsItemsControl.Items.IndexOf(item);
+            if (idx >= 0)
+                ScrollVirtualizedGroupToTop(DiskSpaceGroupsItemsControl, DiskSpaceContentScrollViewer, idx, pad: false);
+        }, DispatcherPriority.Loaded);
+    }
+
+    private void OnAskAiForDiskTreeRowRequested(DiskTreeRow row)
+    {
+        AssistantClick = Assistant.OpenAsync(AiItemContext.FromDiskTreeRow(row));
+    }
+
+    // ReSharper disable once AsyncVoidMethod
+    private async void DiskTreeRow_OnPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
+            return;
+        if (sender is not Control { DataContext: DiskTreeRow row } || DataContext is not MainViewModel vm)
+            return;
+
+        // Don't hijack clicks on interactive buttons inside the row.
+        if (e.Source is Visual src && src.GetVisualAncestors().OfType<Button>().Any())
+            return;
+
+        vm.SelectedDiskTreeRow = row;
+        DiskTreePanel.Focus();
+        if (e.ClickCount == 2 && row.CanExpand)
+        {
+            e.Handled = true;
+            await vm.ToggleDiskTreeRowAsync(row);
+        }
+    }
+
+    // ReSharper disable once AsyncVoidMethod
+    private async void DiskTreePanel_OnKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (DataContext is not MainViewModel { IsDiskSpaceTabSelected: true, IsDiskSpaceTreeMode: true } vm)
+            return;
+        if (e.Source is TextBox)
+            return;
+
+        var keyName = e.Key switch
+        {
+            Key.Up => "Up",
+            Key.Down => "Down",
+            Key.Left => "Left",
+            Key.Right => "Right",
+            Key.Enter => "Enter",
+            Key.Space => "Space",
+            _ => null,
+        };
+        if (keyName is null)
+            return;
+
+        if (await vm.HandleDiskTreeKeyNavigationAsync(keyName))
+            e.Handled = true;
+    }
+
+    private void DiskTreeRelocatedEntry_OnPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
+            return;
+        if (e.Source is Visual src && src.GetVisualAncestors().OfType<Button>().Any())
+            return;
+        if (sender is Control { DataContext: DiskTreeRelocatedEntry entry } && DataContext is MainViewModel vm)
+        {
+            vm.NavigateToDiskTreePathCore(entry.SourcePath, expandTarget: false);
+            e.Handled = true;
+        }
     }
 }

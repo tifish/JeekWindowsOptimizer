@@ -121,9 +121,11 @@ internal sealed class DiskTreeNode
         if (ReparseTargetResolved)
             return;
 
-        ReparseTargetResolved = true;
         if (!IsReparsePoint)
+        {
+            ReparseTargetResolved = true;
             return;
+        }
 
         if (DirectoryJunction.TryGetReparsePointInfo(FullPath, out var info))
         {
@@ -141,6 +143,8 @@ internal sealed class DiskTreeNode
                 IsRelocatedJunction = IsManagedRelocation || crossDrive;
             }
         }
+
+        ReparseTargetResolved = true;
     }
 
     internal void SortChildrenBySize() =>
@@ -183,6 +187,7 @@ internal sealed partial class DiskTreeIndexService
     private NtfsVolumeSnapshot? _mftSnapshot;
     private readonly Dictionary<string, DiskTreeNode> _nodeIndex = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _discoveredJunctionPaths = new(StringComparer.OrdinalIgnoreCase);
+    private List<RelocatedDirectorySummary>? _syntheticRelocatedOverride;
 
     public DiskTreeNode? Root { get; private set; }
     public string RootPath { get; private set; } = "";
@@ -192,6 +197,7 @@ internal sealed partial class DiskTreeIndexService
     public long VolumeFreeBytes { get; private set; }
     public long VolumeUsedBytes => Math.Max(0, VolumeTotalBytes - VolumeFreeBytes);
     public bool HasIndex => Root is not null;
+    internal NtfsVolumeSnapshot? CurrentMftSnapshot { get { lock (_treeLock) return _mftSnapshot; } }
 
     public DiskTreeIndexService(IRelocationRecordStore? recordStore = null)
     {
@@ -269,6 +275,7 @@ internal sealed partial class DiskTreeIndexService
 
         lock (_treeLock)
         {
+            _syntheticRelocatedOverride = null;
             _mftSnapshot = snapshot;
             Root = newRoot;
             RootPath = targetRoot;
@@ -300,6 +307,176 @@ internal sealed partial class DiskTreeIndexService
         );
     }
 
+    /// <summary>
+    ///     Reuses an already-scanned <see cref="NtfsVolumeSnapshot" /> (for example captured during the
+    ///     Disk Space cleanup scan) so switching to Space Analysis opens instantaneously without a second MFT pass.
+    /// </summary>
+    public DiskTreeScanResult LoadFromMftSnapshot(NtfsVolumeSnapshot snapshot)
+    {
+        var targetRoot = snapshot.VolumeRoot;
+        long volTotal = 0, volFree = 0;
+        if (TryReadVolumeSpace(targetRoot) is { } space)
+        {
+            volTotal = space.TotalBytes;
+            volFree = space.FreeBytes;
+        }
+
+        var newIndex = new Dictionary<string, DiskTreeNode>(StringComparer.OrdinalIgnoreCase);
+        var newJunctions = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var rootEntry = snapshot.GetRootEntry();
+        var newRoot = CreateNodeFromMftEntry(rootEntry, targetRoot, parent: null);
+        newIndex[targetRoot] = newRoot;
+
+        foreach (var (juncPath, _) in snapshot.GetMountPointDirectories())
+            newJunctions.Add(juncPath);
+
+        LoadChildrenFromMft(newRoot, snapshot, newIndex);
+
+        lock (_treeLock)
+        {
+            _syntheticRelocatedOverride = null;
+            _mftSnapshot = snapshot;
+            Root = newRoot;
+            RootPath = targetRoot;
+            Engine = DiskTreeScanEngine.NtfsMft;
+            LastScanMilliseconds = snapshot.ScanMilliseconds;
+            VolumeTotalBytes = volTotal;
+            VolumeFreeBytes = volFree;
+
+            _nodeIndex.Clear();
+            foreach (var kv in newIndex)
+                _nodeIndex[kv.Key] = kv.Value;
+
+            _discoveredJunctionPaths.Clear();
+            foreach (var jp in newJunctions)
+                _discoveredJunctionPaths.Add(jp);
+        }
+
+        var relocatedCount = GetRelocatedDirectories().Count;
+        return new DiskTreeScanResult(
+            targetRoot,
+            DiskTreeScanEngine.NtfsMft,
+            snapshot.ScanMilliseconds,
+            newRoot.SizeBytes,
+            volTotal,
+            volFree,
+            newRoot.SubtreeFileCount,
+            newRoot.SubtreeDirCount,
+            relocatedCount
+        );
+    }
+
+    internal void LoadSyntheticForProbe(
+        DiskTreeNode root,
+        long volumeTotalBytes,
+        long volumeFreeBytes,
+        IReadOnlyList<RelocatedDirectorySummary>? syntheticRelocated = null
+    )
+    {
+        var index = new Dictionary<string, DiskTreeNode>(StringComparer.OrdinalIgnoreCase);
+        var junctions = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var stack = new Stack<DiskTreeNode>();
+        stack.Push(root);
+        while (stack.Count > 0)
+        {
+            var cur = stack.Pop();
+            index[cur.FullPath] = cur;
+            if (cur.IsRelocatedJunction)
+                junctions.Add(cur.FullPath);
+            foreach (var child in cur.Children)
+                stack.Push(child);
+        }
+
+        lock (_treeLock)
+        {
+            _mftSnapshot = null;
+            Root = root;
+            RootPath = root.FullPath;
+            Engine = DiskTreeScanEngine.NtfsMft;
+            LastScanMilliseconds = 12;
+            VolumeTotalBytes = volumeTotalBytes;
+            VolumeFreeBytes = volumeFreeBytes;
+            _nodeIndex.Clear();
+            foreach (var kv in index)
+                _nodeIndex[kv.Key] = kv.Value;
+            _discoveredJunctionPaths.Clear();
+            foreach (var jp in junctions)
+                _discoveredJunctionPaths.Add(jp);
+            _syntheticRelocatedOverride = syntheticRelocated is null ? null : [.. syntheticRelocated];
+        }
+    }
+
+    public bool RefreshSubtree(string path, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+            return false;
+        var normalized = NormalizeTreePath(path);
+        if (!Directory.Exists(normalized) && !File.Exists(normalized))
+            return RefreshAfterMutation(normalized, DiskTreeMutationKind.Deleted, cancellationToken);
+        if (Directory.Exists(normalized) && FileSystemCleaner.IsReparsePoint(normalized))
+            return RefreshAfterMutation(normalized, DiskTreeMutationKind.Relocated, cancellationToken);
+        return RefreshAfterMutation(normalized, DiskTreeMutationKind.Restored, cancellationToken);
+    }
+
+    public List<DiskTreeNode> SearchDirectories(string[] terms, int maxResults = 150)
+    {
+        if (terms.Length == 0 || maxResults <= 0)
+            return [];
+
+        NtfsVolumeSnapshot? snapshot;
+        lock (_treeLock)
+        {
+            if (Root is null)
+                return [];
+            snapshot = _mftSnapshot;
+        }
+
+        if (snapshot is not null)
+        {
+            var paths = snapshot.SearchDirectoryPaths(terms, maxResults);
+            var matched = new List<DiskTreeNode>(paths.Count);
+            lock (_treeLock)
+            {
+                foreach (var p in paths)
+                {
+                    if (EnsureNodeMaterializedLocked(p) is { } node)
+                        matched.Add(node);
+                }
+            }
+            return matched;
+        }
+
+        var results = new List<DiskTreeNode>();
+        lock (_treeLock)
+        {
+            foreach (var node in _nodeIndex.Values)
+            {
+                if (!node.IsDirectory || ReferenceEquals(node, Root))
+                    continue;
+                var allMatch = true;
+                for (var i = 0; i < terms.Length; i++)
+                {
+                    if (!node.FullPath.Contains(terms[i], StringComparison.OrdinalIgnoreCase))
+                    {
+                        allMatch = false;
+                        break;
+                    }
+                }
+                if (allMatch)
+                    results.Add(node);
+            }
+        }
+
+        results.Sort(static (a, b) =>
+        {
+            var cmp = b.SizeBytes.CompareTo(a.SizeBytes);
+            return cmp != 0 ? cmp : StringComparer.OrdinalIgnoreCase.Compare(a.FullPath, b.FullPath);
+        });
+        if (results.Count > maxResults)
+            results.RemoveRange(maxResults, results.Count - maxResults);
+        return results;
+    }
+
     public DiskTreeNode? FindNode(string path)
     {
         if (string.IsNullOrWhiteSpace(path))
@@ -312,6 +489,64 @@ internal sealed partial class DiskTreeIndexService
                 return null;
             return EnsureNodeMaterializedLocked(normalized);
         }
+    }
+
+    /// <summary>
+    ///     Returns a thread-safe snapshot of <paramref name="node" />'s child directory list under <c>_treeLock</c>.
+    /// </summary>
+    public List<DiskTreeNode> GetChildrenSnapshot(DiskTreeNode node, bool ensureLoaded = false)
+    {
+        lock (_treeLock)
+        {
+            if (ensureLoaded)
+                EnsureChildrenLoadedLocked(node);
+            return [.. node.Children];
+        }
+    }
+
+    /// <summary>
+    ///     Returns a thread-safe snapshot of <paramref name="node" />'s loaded direct files under <c>_treeLock</c>,
+    ///     or <c>null</c> when direct files have not been enumerated yet.
+    /// </summary>
+    public List<DiskTreeNode>? GetDirectFilesSnapshot(DiskTreeNode node)
+    {
+        lock (_treeLock)
+        {
+            if (!node.DirectFilesLoaded)
+                return null;
+            return [.. node.DirectFiles];
+        }
+    }
+
+    /// <summary>
+    ///     Thread-safe check for whether <paramref name="node" /> has already loaded its direct files list.
+    /// </summary>
+    public bool IsDirectFilesLoaded(DiskTreeNode node)
+    {
+        lock (_treeLock)
+            return node.DirectFilesLoaded;
+    }
+
+    /// <summary>
+    ///     Thread-safe check for whether a directory node can be expanded in the UI tree.
+    /// </summary>
+    public bool CanNodeExpand(DiskTreeNode node)
+    {
+        lock (_treeLock)
+        {
+            return node.IsDirectory
+                && !node.IsReparsePoint
+                && (node.SubtreeDirCount > 0 || node.DirectFileCount > 0 || node.Children.Count > 0 || !node.ChildrenLoaded);
+        }
+    }
+
+    /// <summary>
+    ///     Resolves reparse target metadata for a single node if not already resolved.
+    /// </summary>
+    public void EnsureReparseTargetResolved(DiskTreeNode node)
+    {
+        if (node.IsReparsePoint)
+            node.EnsureReparseTargetResolved(_recordStore);
     }
 
     /// <summary>
@@ -375,6 +610,12 @@ internal sealed partial class DiskTreeIndexService
     /// </summary>
     public List<RelocatedDirectorySummary> GetRelocatedDirectories()
     {
+        lock (_treeLock)
+        {
+            if (_syntheticRelocatedOverride is { } synthetic)
+                return [.. synthetic];
+        }
+
         var managedRecords = _recordStore.GetAll();
         var map = new Dictionary<string, RelocatedDirectorySummary>(StringComparer.OrdinalIgnoreCase);
 

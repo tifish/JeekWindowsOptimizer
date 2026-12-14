@@ -16,7 +16,11 @@ internal sealed partial class AiAssistantService(MainWindow main, MainViewModel 
     private bool _opening;
     private bool _shutdown;
     private (string Kind, string Id)? _key;
-    private AiItemContext? Current => _key is { } key ? Find(key.Kind, key.Id) : null;
+    private AiItemContext? _ephemeralContext;
+    private AiItemContext? Current =>
+        _ephemeralContext is not null && _key is { } ek && string.Equals(_ephemeralContext.Kind, ek.Kind, StringComparison.OrdinalIgnoreCase) && string.Equals(_ephemeralContext.Id, ek.Id, StringComparison.OrdinalIgnoreCase)
+            ? _ephemeralContext
+            : (_key is { } key ? Find(key.Kind, key.Id) : null);
     internal AiItemContext? Find(object item) => AiItemContext.Items(vm).FirstOrDefault(x => x.Item == item);
     private AiItemContext? Find(string kind, string id) => AiItemContext.Items(vm).FirstOrDefault(
         x => x.Kind.Equals(kind, StringComparison.OrdinalIgnoreCase) && x.Id.Equals(id, StringComparison.OrdinalIgnoreCase));
@@ -122,6 +126,7 @@ internal sealed partial class AiAssistantService(MainWindow main, MainViewModel 
         if (item != null)
         {
             _key = (item.Kind, item.Id);
+            _ephemeralContext = item.Kind == "disktree" ? item : null;
             _model.UpdateContext(item, true);
         }
         if (_opening || _shutdown) return;
@@ -197,6 +202,7 @@ internal sealed partial class AiAssistantService(MainWindow main, MainViewModel 
     private void Clear()
     {
         _key = null;
+        _ephemeralContext = null;
         _model.UpdateContext(null, true);
     }
 

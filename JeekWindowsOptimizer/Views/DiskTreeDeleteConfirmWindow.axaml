@@ -1,0 +1,433 @@
+<Window
+    x:Class="JeekWindowsOptimizer.Views.DiskTreeDeleteConfirmWindow"
+    xmlns="https://github.com/avaloniaui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:v="using:JeekWindowsOptimizer.Views"
+    x:DataType="v:DiskTreeDeleteConfirmViewModel"
+    Title="{Binding TitleText}"
+    Icon="/Assets/App.ico"
+    Width="550"
+    MinWidth="470"
+    MaxWidth="640"
+    MaxHeight="680"
+    SizeToContent="Height"
+    CanResize="False"
+    ShowInTaskbar="False"
+    WindowStartupLocation="CenterOwner"
+    Background="{DynamicResource AppCanvasBackgroundBrush}">
+
+    <Window.Styles>
+        <Style Selector="TextBlock.glyph">
+            <Setter Property="FontFamily" Value="Segoe Fluent Icons,Segoe MDL2 Assets" />
+            <Setter Property="HorizontalAlignment" Value="Center" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+
+        <Style Selector="Border.danger-icon">
+            <Setter Property="Width" Value="36" />
+            <Setter Property="Height" Value="36" />
+            <Setter Property="CornerRadius" Value="9" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Background" Value="{DynamicResource DangerTintBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource DangerBorderBrush}" />
+        </Style>
+
+        <Style Selector="Border.kv-row">
+            <Setter Property="Padding" Value="14,10" />
+            <Setter Property="BorderBrush" Value="{DynamicResource DividerBrush}" />
+            <Setter Property="BorderThickness" Value="0,0,0,1" />
+        </Style>
+        <Style Selector="Border.kv-row.last">
+            <Setter Property="BorderThickness" Value="0" />
+        </Style>
+
+        <Style Selector="Border.mode-option">
+            <Setter Property="Padding" Value="12,10" />
+            <Setter Property="CornerRadius" Value="7" />
+            <Setter Property="Background" Value="{DynamicResource CardBackgroundBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource CardBorderBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+        </Style>
+        <Style Selector="Border.mode-option.selected">
+            <Setter Property="Background" Value="{DynamicResource AccentTintBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource AccentTintBorderBrush}" />
+        </Style>
+        <Style Selector="Border.mode-option.danger-selected">
+            <Setter Property="Background" Value="{DynamicResource DangerTintBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource DangerBorderBrush}" />
+        </Style>
+
+        <Style Selector="Button.dialog-danger">
+            <Setter Property="MinWidth" Value="104" />
+            <Setter Property="Height" Value="32" />
+            <Setter Property="Padding" Value="16,0" />
+            <Setter Property="CornerRadius" Value="6" />
+            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="HorizontalContentAlignment" Value="Center" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="Background" Value="{DynamicResource DangerBarBrush}" />
+            <Setter Property="Foreground" Value="#FFFFFFFF" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Cursor" Value="Hand" />
+        </Style>
+        <Style Selector="Button.dialog-danger:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="#FFB91C1C" />
+            <Setter Property="Foreground" Value="#FFFFFFFF" />
+        </Style>
+        <Style Selector="Button.dialog-danger:pressed /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="#FF991B1B" />
+            <Setter Property="Foreground" Value="#FFFFFFFF" />
+        </Style>
+        <Style Selector="Button.dialog-danger:disabled /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource AccentButtonBackgroundDisabled}" />
+            <Setter Property="Foreground" Value="{DynamicResource AccentButtonForegroundDisabled}" />
+        </Style>
+
+        <Style Selector="Button.dialog-secondary">
+            <Setter Property="MinWidth" Value="84" />
+            <Setter Property="Height" Value="32" />
+            <Setter Property="Padding" Value="15,0" />
+            <Setter Property="CornerRadius" Value="6" />
+            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="HorizontalContentAlignment" Value="Center" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="Background" Value="{DynamicResource CardBackgroundBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource CardBorderBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
+            <Setter Property="Cursor" Value="Hand" />
+        </Style>
+        <Style Selector="Button.dialog-secondary:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource CardHoverBackgroundBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource CardBorderHoverBrush}" />
+        </Style>
+        <Style Selector="Button.dialog-secondary:pressed /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource CardPressedBackgroundBrush}" />
+        </Style>
+    </Window.Styles>
+
+    <Grid RowDefinitions="Auto,*,Auto">
+        <!-- Header & Key Metrics -->
+        <Grid
+            x:Name="DialogHeader"
+            Grid.Row="0"
+            Margin="22,20,22,14"
+            ColumnDefinitions="Auto,*,Auto">
+            <Border
+                Grid.Column="0"
+                Margin="0,2,0,0"
+                VerticalAlignment="Top"
+                Classes="danger-icon">
+                <TextBlock
+                    Classes="glyph"
+                    FontSize="16"
+                    Foreground="{DynamicResource DangerForegroundBrush}"
+                    Text="&#xE74D;" />
+            </Border>
+
+            <StackPanel
+                Grid.Column="1"
+                Margin="12,0,16,0"
+                VerticalAlignment="Top"
+                Spacing="2">
+                <TextBlock
+                    x:Name="DialogTitleText"
+                    FontSize="16"
+                    FontWeight="SemiBold"
+                    Foreground="{DynamicResource PrimaryTextBrush}"
+                    Text="{Binding TitleText}" />
+                <TextBlock
+                    x:Name="DialogSubtitleText"
+                    FontSize="12.5"
+                    LineHeight="18"
+                    Foreground="{DynamicResource DangerForegroundBrush}"
+                    Text="{Binding SubtitleText}"
+                    TextWrapping="Wrap" />
+            </StackPanel>
+
+            <StackPanel
+                x:Name="SummaryMetricsPanel"
+                Grid.Column="2"
+                VerticalAlignment="Top"
+                HorizontalAlignment="Right"
+                Spacing="2">
+                <TextBlock
+                    x:Name="ReclaimSizeText"
+                    HorizontalAlignment="Right"
+                    FontSize="17"
+                    FontWeight="Bold"
+                    Foreground="{DynamicResource DangerForegroundBrush}"
+                    Text="{Binding ReclaimSizeText}" />
+                <TextBlock
+                    HorizontalAlignment="Right"
+                    FontSize="11.5"
+                    Foreground="{DynamicResource SecondaryTextBrush}"
+                    Text="{Binding SummaryCaptionText}" />
+            </StackPanel>
+        </Grid>
+
+        <!-- Body -->
+        <ScrollViewer
+            x:Name="BodyScrollViewer"
+            Grid.Row="1"
+            MaxHeight="470"
+            VerticalScrollBarVisibility="Auto"
+            HorizontalScrollBarVisibility="Disabled">
+            <StackPanel Margin="22,0,22,0" Spacing="12">
+                <!-- Target Summary Card -->
+                <Border
+                    x:Name="TargetCard"
+                    CornerRadius="8"
+                    Background="{DynamicResource CardBackgroundBrush}"
+                    BorderBrush="{DynamicResource CardBorderBrush}"
+                    BorderThickness="1"
+                    ClipToBounds="True">
+                    <StackPanel>
+                        <Border Classes="kv-row">
+                            <Grid ColumnDefinitions="82,*">
+                                <TextBlock
+                                    Grid.Column="0"
+                                    VerticalAlignment="Top"
+                                    Margin="0,1,8,0"
+                                    FontSize="12"
+                                    Foreground="{DynamicResource SecondaryTextBrush}"
+                                    Text="{Binding PathLabelText}" />
+                                <TextBlock
+                                    x:Name="TargetPathText"
+                                    Grid.Column="1"
+                                    FontSize="12.5"
+                                    FontFamily="Consolas, Cascadia Mono, Segoe UI"
+                                    Foreground="{DynamicResource PrimaryTextBrush}"
+                                    Text="{Binding TargetPath}"
+                                    TextWrapping="Wrap" />
+                            </Grid>
+                        </Border>
+
+                        <Border Classes="kv-row" IsVisible="{Binding HasJunctionTargetPath}">
+                            <Grid ColumnDefinitions="82,*">
+                                <TextBlock
+                                    Grid.Column="0"
+                                    VerticalAlignment="Top"
+                                    Margin="0,1,8,0"
+                                    FontSize="12"
+                                    Foreground="{DynamicResource SecondaryTextBrush}"
+                                    Text="{Binding JunctionTargetLabelText}" />
+                                <TextBlock
+                                    Grid.Column="1"
+                                    FontSize="12.5"
+                                    FontFamily="Consolas, Cascadia Mono, Segoe UI"
+                                    Foreground="{DynamicResource SecondaryTextBrush}"
+                                    Text="{Binding JunctionTargetPath}"
+                                    TextWrapping="Wrap" />
+                            </Grid>
+                        </Border>
+
+                        <Border Classes="kv-row last">
+                            <Grid ColumnDefinitions="82,*">
+                                <TextBlock
+                                    Grid.Column="0"
+                                    VerticalAlignment="Center"
+                                    Margin="0,0,8,0"
+                                    FontSize="12"
+                                    Foreground="{DynamicResource SecondaryTextBrush}"
+                                    Text="{Binding ScopeLabelText}" />
+                                <TextBlock
+                                    Grid.Column="1"
+                                    FontSize="12.5"
+                                    FontWeight="Medium"
+                                    Foreground="{DynamicResource PrimaryTextBrush}"
+                                    Text="{Binding ScopeValueText}" />
+                            </Grid>
+                        </Border>
+                    </StackPanel>
+                </Border>
+
+                <!-- Relocated Junction Dual-Mode Choice -->
+                <StackPanel
+                    x:Name="JunctionModePanel"
+                    Spacing="8"
+                    IsVisible="{Binding IsSourceJunction}">
+                    <TextBlock
+                        FontSize="12"
+                        FontWeight="SemiBold"
+                        Foreground="{DynamicResource SecondaryTextBrush}"
+                        Text="{Binding JunctionModeSectionHeader}" />
+
+                    <Border Classes="mode-option" Classes.selected="{Binding IsDeleteLinkOnly}">
+                        <RadioButton
+                            x:Name="LinkOnlyRadio"
+                            GroupName="JunctionDeleteMode"
+                            IsChecked="{Binding IsDeleteLinkOnly, Mode=TwoWay}"
+                            VerticalContentAlignment="Top">
+                            <StackPanel Spacing="2" Margin="4,-1,0,0">
+                                <TextBlock
+                                    FontSize="13"
+                                    FontWeight="SemiBold"
+                                    Foreground="{DynamicResource PrimaryTextBrush}"
+                                    Text="{Binding LinkOnlyOptionTitle}"
+                                    TextWrapping="Wrap" />
+                                <TextBlock
+                                    FontSize="11.5"
+                                    LineHeight="16"
+                                    Foreground="{DynamicResource SecondaryTextBrush}"
+                                    Text="{Binding LinkOnlyOptionSubtitle}"
+                                    TextWrapping="Wrap" />
+                            </StackPanel>
+                        </RadioButton>
+                    </Border>
+
+                    <Border Classes="mode-option" Classes.danger-selected="{Binding IsDeleteLinkAndTarget}">
+                        <RadioButton
+                            x:Name="LinkAndTargetRadio"
+                            GroupName="JunctionDeleteMode"
+                            IsChecked="{Binding IsDeleteLinkAndTarget, Mode=TwoWay}"
+                            VerticalContentAlignment="Top">
+                            <StackPanel Spacing="2" Margin="4,-1,0,0">
+                                <TextBlock
+                                    FontSize="13"
+                                    FontWeight="SemiBold"
+                                    Foreground="{DynamicResource DangerForegroundBrush}"
+                                    Text="{Binding LinkAndTargetOptionTitle}"
+                                    TextWrapping="Wrap" />
+                                <TextBlock
+                                    FontSize="11.5"
+                                    LineHeight="16"
+                                    Foreground="{DynamicResource SecondaryTextBrush}"
+                                    Text="{Binding LinkAndTargetOptionSubtitle}"
+                                    TextWrapping="Wrap" />
+                            </StackPanel>
+                        </RadioButton>
+                    </Border>
+                </StackPanel>
+
+                <!-- High Risk & Active Locks / Services Banner -->
+                <Border
+                    x:Name="RiskBanner"
+                    Padding="13,10"
+                    CornerRadius="8"
+                    Background="{DynamicResource WarningTintBrush}"
+                    BorderBrush="{DynamicResource WarningBorderBrush}"
+                    BorderThickness="1"
+                    IsVisible="{Binding ShowRiskBanner}">
+                    <StackPanel Spacing="8">
+                        <Grid ColumnDefinitions="Auto,*">
+                            <TextBlock
+                                Grid.Column="0"
+                                Margin="0,2,9,0"
+                                VerticalAlignment="Top"
+                                Classes="glyph"
+                                FontSize="14"
+                                Foreground="{DynamicResource WarningForegroundBrush}"
+                                Text="&#xE7BA;" />
+                            <StackPanel Grid.Column="1" Spacing="3">
+                                <TextBlock
+                                    FontSize="12.5"
+                                    FontWeight="SemiBold"
+                                    Foreground="{DynamicResource WarningForegroundBrush}"
+                                    Text="{Binding RiskBannerTitle}" />
+                                <TextBlock
+                                    FontSize="12"
+                                    LineHeight="17"
+                                    Foreground="{DynamicResource PrimaryTextBrush}"
+                                    Text="{Binding EffectiveRiskText}"
+                                    TextWrapping="Wrap"
+                                    IsVisible="{Binding EffectiveRiskText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                            </StackPanel>
+                        </Grid>
+
+                        <StackPanel Spacing="5" Margin="22,2,0,0" IsVisible="{Binding HasLockEntries}">
+                            <TextBlock
+                                FontSize="11.5"
+                                FontWeight="SemiBold"
+                                Foreground="{DynamicResource SecondaryTextBrush}"
+                                Text="{Binding LocksSectionHeader}" />
+                            <Border
+                                CornerRadius="6"
+                                Background="{DynamicResource CardBackgroundBrush}"
+                                BorderBrush="{DynamicResource CardBorderBrush}"
+                                BorderThickness="1"
+                                MaxHeight="156"
+                                ClipToBounds="True">
+                                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                    <ItemsControl ItemsSource="{Binding LockEntries}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate x:DataType="v:DiskTreeLockEntry">
+                                                <Border
+                                                    Padding="9,6"
+                                                    BorderBrush="{DynamicResource DividerBrush}"
+                                                    BorderThickness="0,0,0,1">
+                                                    <StackPanel Spacing="1">
+                                                        <TextBlock
+                                                            FontSize="12"
+                                                            FontWeight="Medium"
+                                                            Foreground="{DynamicResource PrimaryTextBrush}"
+                                                            Text="{Binding PrimaryText}"
+                                                            TextTrimming="CharacterEllipsis" />
+                                                        <TextBlock
+                                                            FontSize="11"
+                                                            Foreground="{DynamicResource SecondaryTextBrush}"
+                                                            Text="{Binding SecondaryText}"
+                                                            TextTrimming="CharacterEllipsis"
+                                                            IsVisible="{Binding SecondaryText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                                                    </StackPanel>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </ScrollViewer>
+                            </Border>
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
+                <!-- Validation Error Banner -->
+                <Border
+                    x:Name="ValidationErrorBanner"
+                    Padding="12,9"
+                    CornerRadius="8"
+                    Background="{DynamicResource DangerTintBrush}"
+                    BorderBrush="{DynamicResource DangerBorderBrush}"
+                    BorderThickness="1"
+                    IsVisible="{Binding HasValidationError}">
+                    <TextBlock
+                        FontSize="12"
+                        LineHeight="17"
+                        Foreground="{DynamicResource DangerForegroundBrush}"
+                        Text="{Binding ValidationErrorText}"
+                        TextWrapping="Wrap" />
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
+
+        <!-- Footer -->
+        <Border
+            x:Name="DialogFooter"
+            Grid.Row="2"
+            Margin="0,16,0,0"
+            Padding="22,13,22,15"
+            Background="{DynamicResource SubtleSurfaceBrush}"
+            BorderBrush="{DynamicResource DividerBrush}"
+            BorderThickness="0,1,0,0">
+            <StackPanel
+                Orientation="Horizontal"
+                Spacing="8"
+                HorizontalAlignment="Right">
+                <Button
+                    x:Name="CancelButton"
+                    Classes="dialog-secondary"
+                    Content="{Binding CancelButtonText}"
+                    IsCancel="True"
+                    Click="CancelButton_OnClick" />
+                <Button
+                    x:Name="ConfirmButton"
+                    Classes="dialog-danger"
+                    Content="{Binding ConfirmButtonText}"
+                    IsEnabled="{Binding CanConfirm}"
+                    IsDefault="{Binding IsConfirmDefault}"
+                    Click="ConfirmButton_OnClick" />
+            </StackPanel>
+        </Border>
+    </Grid>
+</Window>

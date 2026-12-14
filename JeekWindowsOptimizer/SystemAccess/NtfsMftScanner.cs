@@ -1592,6 +1592,120 @@ public sealed class NtfsVolumeSnapshot
         return results;
     }
 
+    /// <summary>
+    ///     Searches indexed directory names (or full paths for multi-segment queries) matching all
+    ///     <paramref name="terms" /> and returns the largest matches up to <paramref name="maxResults" />.
+    /// </summary>
+    public List<string> SearchDirectoryPaths(string[] terms, int maxResults = 150)
+    {
+        if (terms.Length == 0 || maxResults <= 0)
+            return [];
+
+        var candidates = new List<(int Frn, long Bytes)>();
+        foreach (var (frn, name) in _dirNames)
+        {
+            if (frn == RootDirectoryFrn || (uint)frn >= (uint)_parentFrn.Length)
+                continue;
+            if (_tin[frn] == 0 && !_isReparse[frn])
+                continue;
+
+            // Fast path: check leaf name first for single-term or all-in-name queries.
+            var allInName = true;
+            for (var i = 0; i < terms.Length; i++)
+            {
+                if (!name.Contains(terms[i], StringComparison.OrdinalIgnoreCase))
+                {
+                    allInName = false;
+                    break;
+                }
+            }
+
+            if (allInName)
+            {
+                var bytes = _isReparse[frn] ? 0L : _subtreeAllBytes[frn];
+                candidates.Add((frn, bytes));
+            }
+        }
+
+        if (candidates.Count == 0 && terms.Length > 1)
+        {
+            // Multi-term path fallback: require at least the last term in the leaf name before reconstructing.
+            var lastTerm = terms[^1];
+            var segs = new List<string>(16);
+            foreach (var (frn, name) in _dirNames)
+            {
+                if (frn == RootDirectoryFrn || (uint)frn >= (uint)_parentFrn.Length)
+                    continue;
+                if (!name.Contains(lastTerm, StringComparison.OrdinalIgnoreCase))
+                    continue;
+                if (TryBuildFullPath(frn, segs, out var fullPath))
+                {
+                    var allMatch = true;
+                    for (var i = 0; i < terms.Length; i++)
+                    {
+                        if (!fullPath.Contains(terms[i], StringComparison.OrdinalIgnoreCase))
+                        {
+                            allMatch = false;
+                            break;
+                        }
+                    }
+                    if (allMatch)
+                    {
+                        var bytes = _isReparse[frn] ? 0L : _subtreeAllBytes[frn];
+                        candidates.Add((frn, bytes));
+                    }
+                }
+            }
+        }
+
+        if (candidates.Count == 0)
+            return [];
+
+        candidates.Sort(static (a, b) => b.Bytes.CompareTo(a.Bytes));
+        var results = new List<string>(Math.Min(maxResults, candidates.Count));
+        var segments = new List<string>(16);
+        foreach (var (frn, _) in candidates)
+        {
+            if (results.Count >= maxResults)
+                break;
+            if (TryBuildFullPath(frn, segments, out var fullPath))
+                results.Add(fullPath);
+        }
+        return results;
+    }
+
+    private bool TryBuildFullPath(int frn, List<string> segments, out string fullPath)
+    {
+        segments.Clear();
+        var cur = frn;
+        var guard = 0;
+        while (guard++ < 128)
+        {
+            if (cur == RootDirectoryFrn)
+            {
+                if (segments.Count == 0)
+                {
+                    fullPath = VolumeRoot;
+                    return true;
+                }
+                segments.Reverse();
+                fullPath = VolumeRoot + string.Join('\\', segments);
+                return true;
+            }
+            if ((uint)cur >= (uint)_parentFrn.Length || !_dirNames.TryGetValue(cur, out var seg))
+                break;
+            if (cur != frn && _isReparse[cur])
+                break;
+            segments.Add(seg);
+            var p = _parentFrn[cur];
+            if (p == cur)
+                break;
+            cur = p;
+        }
+        fullPath = "";
+        return false;
+    }
+
     private NtfsDirectoryEntry BuildEntry(int frn, string name)
     {
         var isSurrogate = _isReparse[frn];

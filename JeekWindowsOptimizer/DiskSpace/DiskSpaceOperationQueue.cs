@@ -139,6 +139,23 @@ public sealed class DiskSpaceOperationQueue : IDisposable
         return false;
     }
 
+    internal (bool IsRunning, bool IsQueued) GetTreeOperationState(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+            return (false, false);
+
+        if (CurrentItem is DiskTreeOperationItem current && PathsOverlap(path, current.SourcePath))
+            return (true, false);
+
+        foreach (var entry in _pending)
+        {
+            if (entry.Item is DiskTreeOperationItem pending && PathsOverlap(path, pending.SourcePath))
+                return (false, true);
+        }
+
+        return (false, false);
+    }
+
     private static string[] NormalizeLockedPaths(IEnumerable<string>? paths)
     {
         if (paths is null)

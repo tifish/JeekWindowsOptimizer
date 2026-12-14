@@ -82,18 +82,20 @@ public partial class MainViewModel
     [NotifyCanExecuteChangedFor(nameof(ScanDiskSpaceCommand))]
     public partial bool IsDiskSpaceScanning { get; private set; }
 
-    public bool IsDiskSpaceActive => IsDiskSpaceBusy || IsDiskSpaceScanning;
+    public bool IsDiskSpaceActive => IsDiskSpaceBusy || IsDiskSpaceScanning || IsDiskTreeScanning;
     public bool IsDiskSpaceCleaning => _isConfirmingBatchCleanup || OperationQueue.HasCleanupWork;
     public bool IsDiskSpacePaused => OperationQueue.IsPaused;
     public bool HasDeterminateDiskSpaceProgress =>
         (IsDiskSpaceScanning && !_diskSpaceScanIndexingMft && _diskSpaceScanTotal > 0)
         || (
             !IsDiskSpaceScanning
+            && !IsDiskTreeScanning
             && OperationQueue.IsRunning
             && (
                 OperationQueue.TotalSessionCount > 1
                 || OperationQueue.CurrentItem is DiskSpaceCleanupItem { HasDeterminateProgress: true }
                 || OperationQueue.CurrentItem is DiskSpaceRelocationItem { HasDeterminateProgress: true }
+                || OperationQueue.CurrentItem is DiskTreeOperationItem { HasDeterminateProgress: true }
             )
         );
     public bool IsDiskSpaceProgressIndeterminate => !HasDeterminateDiskSpaceProgress;
@@ -110,6 +112,7 @@ public partial class MainViewModel
             {
                 DiskSpaceCleanupItem { HasDeterminateProgress: true } cleanup => Math.Clamp(cleanup.ProgressPercent / 100.0, 0, 1),
                 DiskSpaceRelocationItem { HasDeterminateProgress: true } relocation => Math.Clamp(relocation.ProgressPercent / 100.0, 0, 1),
+                DiskTreeOperationItem { HasDeterminateProgress: true } treeOp => Math.Clamp(treeOp.ProgressPercent / 100.0, 0, 1),
                 _ => 0d,
             };
             return Math.Clamp((OperationQueue.FinishedSessionCount + currentFraction) * 100.0 / total, 0, 100);
@@ -119,12 +122,14 @@ public partial class MainViewModel
         HasDeterminateDiskSpaceProgress ? $"{(int)Math.Round(DiskSpaceProgressPercent)}%" : "";
     public bool HasDiskSpaceProgressPercentText => DiskSpaceProgressPercentText.Length > 0;
     public bool IsDiskSpaceProgressVisible =>
-        IsDiskSpaceScanning || (IsDiskSpaceBusy && (HasDeterminateDiskSpaceProgress || !IsDiskSpacePaused));
+        IsDiskSpaceScanning || IsDiskTreeScanning || (IsDiskSpaceBusy && (HasDeterminateDiskSpaceProgress || !IsDiskSpacePaused));
 
     public string DiskSpaceProgressTitle
     {
         get
         {
+            if (IsDiskTreeScanning)
+                return Localizer.Get("DiskTreeProgressScanningTitle");
             if (IsDiskSpaceScanning)
                 return Localizer.Get("DiskSpaceProgressScanningTitle");
             if (!OperationQueue.IsRunning)
@@ -149,6 +154,20 @@ public partial class MainViewModel
                     Localizer.Get(relocation.IsRestoring ? "DiskSpaceRestoringItem" : "DiskSpaceMovingItem"),
                     relocation.Name
                 );
+            }
+            if (current is DiskTreeOperationItem treeOp)
+            {
+                var leaf = Path.GetFileName(treeOp.SourcePath);
+                if (string.IsNullOrEmpty(leaf))
+                    leaf = treeOp.SourcePath;
+                return treeOp.Action switch
+                {
+                    DiskPathAction.Relocate => treeOp.TargetPath is not null
+                        ? string.Format(Localizer.Get("DiskSpaceProgressMovingToTitle"), leaf, treeOp.TargetPath)
+                        : string.Format(Localizer.Get("DiskSpaceMovingItem"), leaf),
+                    DiskPathAction.Restore => string.Format(Localizer.Get("DiskSpaceRestoringItem"), leaf),
+                    _ => string.Format(Localizer.Get("DiskTreeProgressDeletingTitle"), leaf),
+                };
             }
             if (current is not null)
                 return string.Format(Localizer.Get("DiskSpaceProgressCleaningTitle"), current.Name);
@@ -177,6 +196,8 @@ public partial class MainViewModel
         get
         {
             var parts = new List<string>(4);
+            if (IsDiskTreeScanning)
+                return DiskTreeScanProgressStatsText;
             if (IsDiskSpaceScanning)
             {
                 if (_diskSpaceScanStartedTick > 0)
@@ -243,6 +264,8 @@ public partial class MainViewModel
     {
         get
         {
+            if (IsDiskTreeScanning)
+                return DiskTreeScanProgressDetailText;
             if (IsDiskSpaceScanning)
             {
                 if (_diskSpaceScanIndexingMft)
@@ -266,8 +289,10 @@ public partial class MainViewModel
                 {
                     DiskSpaceCleanupItem { ProgressText.Length: > 0 } cleanup => cleanup.ProgressText,
                     DiskSpaceRelocationItem { ProgressText.Length: > 0 } relocation => relocation.ProgressText,
+                    DiskTreeOperationItem { ProgressText.Length: > 0 } treeOp => treeOp.ProgressText,
                     DiskSpaceCleanupItem => Localizer.Get("DiskSpaceCleaning"),
                     DiskSpaceRelocationItem => Localizer.Get("DiskSpaceMoving"),
+                    DiskTreeOperationItem => Localizer.Get("DiskSpaceMoving"),
                     _ => "",
                 };
                 if (itemProgress.Length > 0)
@@ -523,7 +548,9 @@ public partial class MainViewModel
             // One sequential NTFS $MFT pass indexes every directory on the system drive (and lazily
             // any relocation drive) so all Disk Space items read sizes in microseconds.
             using var mftScope = NtfsMftScanner.BeginScanScope();
-            await Task.Run(() => mftScope.PreloadVolume(DiskSpaceItemManager.SystemDriveRoot));
+            var preloadedSnapshot = await Task.Run(() => mftScope.PreloadVolume(DiskSpaceItemManager.SystemDriveRoot));
+            if (preloadedSnapshot is not null)
+                OnSystemMftSnapshotCaptured(preloadedSnapshot);
 
             var itemsToScan = AllRegisteredDiskSpaceItems.ToList();
             _diskSpaceScanIndexingMft = false;
@@ -771,6 +798,7 @@ public partial class MainViewModel
         IsDiskSpaceBusy = OperationQueue.IsRunning;
         UpdateOperationQueueStatusMessage();
         UpdateDiskSpaceSummary();
+        RefreshDiskTreeQueueIndicators();
         if (!OperationQueue.IsRunning && OperationQueue.RequiresReboot)
         {
             try { await OptimizationItem.PromptReboot(); }
@@ -840,6 +868,7 @@ public partial class MainViewModel
                 {
                     DiskSpaceCleanupItem cleanup => cleanup.ProgressText,
                     DiskSpaceRelocationItem relocation => relocation.ProgressText,
+                    DiskTreeOperationItem treeOp => treeOp.ProgressText,
                     _ => null,
                 };
                 return string.IsNullOrEmpty(progress)
@@ -1404,8 +1433,10 @@ public partial class MainViewModel
                 var restoredOk = await RestoreDiskSpaceItemDefaultAsync(userItem, confirm: false);
                 if (restoredOk && DiskTreeIndex.HasIndex)
                     await Task.Run(() => DiskTreeIndex.RefreshAfterMutation(userItem.DefaultLocation, DiskTreeMutationKind.Restored));
-                return new(restoredOk, false, "Restore", plan.SourcePath, userItem.DefaultLocation, 0, userItem.SizeBytes ?? 0, 0,
+                var restoredOutcome = new DiskTreeActionOutcome(restoredOk, false, "Restore", plan.SourcePath, userItem.DefaultLocation, 0, userItem.SizeBytes ?? 0, 0,
                     restoredOk ? null : (string.IsNullOrWhiteSpace(userItem.ErrorMessage) ? "User folder restore failed." : userItem.ErrorMessage));
+                OnDiskTreeMutationCompleted(restoredOutcome);
+                return restoredOutcome;
             }
 
             var drive = DiskSpaceItemManager.GetTargetDrives()
@@ -1419,8 +1450,10 @@ public partial class MainViewModel
             var ok = await MoveDiskSpaceItemAsync(userItem, drive, confirm: false);
             if (ok && DiskTreeIndex.HasIndex)
                 await Task.Run(() => DiskTreeIndex.RefreshAfterMutation(plan.SourcePath, DiskTreeMutationKind.Deleted));
-            return new(ok, false, action.ToString(), plan.SourcePath, userItem.GetTargetPath(drive), 0, userItem.SizeBytes ?? 0, 0,
+            var moveOutcome = new DiskTreeActionOutcome(ok, false, action.ToString(), plan.SourcePath, userItem.GetTargetPath(drive), 0, userItem.SizeBytes ?? 0, 0,
                 ok ? null : (string.IsNullOrWhiteSpace(userItem.ErrorMessage) ? "User folder move failed." : userItem.ErrorMessage));
+            OnDiskTreeMutationCompleted(moveOutcome);
+            return moveOutcome;
         }
 
         if (action == DiskPathAction.Relocate)
@@ -1500,6 +1533,7 @@ public partial class MainViewModel
         }
 
         await completion;
+        OnDiskTreeMutationCompleted(outcome);
         return outcome ?? new(false, false, action.ToString(), plan.SourcePath, plan.ResolvedTargetPath, 0, 0, 0, "Operation ended without a result.");
     }
 
@@ -1520,6 +1554,7 @@ public partial class MainViewModel
         RefreshSystemDriveUsage();
         UpdateDiskSpaceSummary();
         NotifyDiskSpaceProgressChanged();
+        NotifyDiskTreeLanguageChanged();
         OnPropertyChanged(nameof(SelectedTabTitle));
         foreach (var nav in DiskSpaceGroupNavItems)
             nav.NotifyDisplayChanged();
