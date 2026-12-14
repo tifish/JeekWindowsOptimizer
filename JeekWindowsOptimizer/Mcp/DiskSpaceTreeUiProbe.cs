@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
+using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Styling;
 using Avalonia.Threading;
@@ -536,6 +537,7 @@ internal static class DiskSpaceTreeUiProbe
             probeVm.DiskTreeFlattener.ResetExpansion(root.FullPath);
             probeVm.DiskTreeFlattener.SetDirExpanded(gamesPath, true);
             probeVm.RefreshDiskTreeRows();
+            probeVm.SelectedDiskTreeRow = null;
             probeWindow.ScrollDiskTreeRowIntoView(0);
             await LayoutProbeAsync();
 
@@ -579,6 +581,14 @@ internal static class DiskSpaceTreeUiProbe
                 var relocatedRowsChecked = 0;
                 var smallShareRowsChecked = 0;
                 var zeroShareRowsChecked = 0;
+                var primaryTextColor = probeWindow.TryFindResource("PrimaryTextBrush", theme, out var primaryRes)
+                    && primaryRes is ISolidColorBrush primaryBrush
+                    ? primaryBrush.Color
+                    : (Color?)null;
+                var successTintColor = probeWindow.TryFindResource("SuccessTintBrush", theme, out var successTintRes)
+                    && successTintRes is ISolidColorBrush successTintBrush
+                    ? successTintBrush.Color
+                    : (Color?)null;
                 foreach (var container in itemsControl.GetRealizedContainers())
                 {
                     if (!container.IsEffectivelyVisible)
@@ -672,9 +682,36 @@ internal static class DiskSpaceTreeUiProbe
                     if (row.IsRelocatedJunction)
                     {
                         relocatedRowsChecked++;
+                        Check(rowBorder.Classes.Contains("relocated"),
+                            $"{scenario}/{row.DisplayName}: relocated row missing 'relocated' class");
+                        var rowNameText = rowBorder.GetVisualDescendants().OfType<TextBlock>()
+                            .FirstOrDefault(t => t.Classes.Contains("tree-name") && t.IsEffectivelyVisible);
+                        Check(rowNameText is not null, $"{scenario}/{row.DisplayName}: missing tree-name text");
+                        if (primaryTextColor is { } primaryFg && rowNameText is not null)
+                        {
+                            var nameFg = (rowNameText.Foreground as ISolidColorBrush)?.Color;
+                            Check(nameFg != primaryFg,
+                                $"{scenario}/{row.DisplayName}: relocated row name foreground ({nameFg}) should recede from primary ({primaryFg})");
+                        }
+                        Check(shareBar!.Opacity < 0.8,
+                            $"{scenario}/{row.DisplayName}: relocated zero-share bar track should soften (opacity={shareBar.Opacity:0.##})");
+                        var statusPill = statusBorder.GetVisualDescendants().OfType<Border>()
+                            .FirstOrDefault(b => b.Classes.Contains("tree-status-pill") && b.IsEffectivelyVisible);
+                        Check(statusPill is not null, $"{scenario}/{row.DisplayName}: missing visible relocated status pill");
+                        if (successTintColor is { } satSuccessBg && statusPill is not null)
+                        {
+                            var pillBg = (statusPill.Background as ISolidColorBrush)?.Color;
+                            Check(pillBg != satSuccessBg,
+                                $"{scenario}/{row.DisplayName}: relocated status pill should use muted tint instead of saturated SuccessTintBrush");
+                        }
                         Check(visibleButtons.Count == 4
                             && visibleButtons.Any(x => x.Button.Classes.Contains("tree-action-more")),
                             $"{scenario}/{row.DisplayName}: expected 4 visible buttons including '...' on relocated row, got {visibleButtons.Count}");
+                        foreach (var (btn, _) in visibleButtons)
+                        {
+                            Check(btn.Opacity < 0.9,
+                                $"{scenario}/{row.DisplayName}: idle relocated row action button '{btn.Content ?? "..."}' should stay subdued (opacity={btn.Opacity:0.##})");
+                        }
                     }
 
                     for (var i = 0; i < visibleButtons.Count; i++)
@@ -708,6 +745,50 @@ internal static class DiskSpaceTreeUiProbe
                 Check(smallShareRowsChecked >= 1,
                     $"{scenario}: expected >= 1 small-share (<2%) row checked for min-width visibility, got {smallShareRowsChecked}");
                 layoutMatrixCount++;
+            }
+
+            // Verify selected/hovered relocated tree row and sidebar relocated entry restore clarity across Dark & Light.
+            var cyberTreeRow = probeVm.DiskTreeRows.First(r => r.IsRelocatedJunction);
+            var sidebarRelocList = probeWindow.FindControl<ItemsControl>("DiskTreeRelocatedList")!;
+            foreach (var theme in new[] { ThemeVariant.Dark, ThemeVariant.Light })
+            {
+                if (app is not null)
+                    app.RequestedThemeVariant = theme;
+                probeVm.SelectedDiskTreeRow = null;
+                await LayoutProbeAsync();
+
+                var primaryFg = (probeWindow.TryFindResource("PrimaryTextBrush", theme, out var pObj) && pObj is ISolidColorBrush pb)
+                    ? pb.Color
+                    : throw new InvalidOperationException($"Missing PrimaryTextBrush in {theme}");
+
+                var cyberIdx = probeVm.IndexOfDiskTreeRow(cyberTreeRow.RowKey);
+                var cyberContainer = itemsControl.ContainerFromIndex(cyberIdx);
+                var cyberBorder = cyberContainer?.GetVisualDescendants().OfType<Border>()
+                    .FirstOrDefault(b => b.Classes.Contains("tree-row"));
+                Check(cyberBorder is not null, $"{theme}: relocated tree row border missing");
+                var cyberName = cyberBorder!.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Classes.Contains("tree-name"));
+                var cyberAction = cyberBorder!.GetVisualDescendants().OfType<Button>().First(b => b.Classes.Contains("tree-action") && b.IsEffectivelyVisible);
+
+                probeVm.SelectedDiskTreeRow = cyberTreeRow;
+                await LayoutProbeAsync();
+                Check((cyberName.Foreground as ISolidColorBrush)?.Color == primaryFg && cyberAction.Opacity >= 0.99,
+                    $"{theme}: selecting relocated tree row must restore primary text foreground and full button opacity");
+                probeVm.SelectedDiskTreeRow = null;
+                await LayoutProbeAsync();
+
+                var sidebarEntryBorder = sidebarRelocList.GetVisualDescendants().OfType<Border>()
+                    .FirstOrDefault(b => b.Classes.Contains("relocated-entry") && b.IsEffectivelyVisible);
+                Check(sidebarEntryBorder is not null, $"{theme}: sidebar relocated-entry missing");
+                var entryName = sidebarEntryBorder!.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Classes.Contains("relocated-entry-name"));
+                var entryBtn = sidebarEntryBorder!.GetVisualDescendants().OfType<Button>().Single(b => b.Classes.Contains("tree-action"));
+                Check((entryName.Foreground as ISolidColorBrush)?.Color != primaryFg && entryBtn.Opacity < 0.9,
+                    $"{theme}: idle sidebar relocated entry should stay muted");
+                sidebarEntryBorder!.Classes.Add("preview-hover");
+                await LayoutProbeAsync();
+                Check((entryName.Foreground as ISolidColorBrush)?.Color == primaryFg && entryBtn.Opacity >= 0.99,
+                    $"{theme}: hovered sidebar relocated entry should restore primary text and button clarity");
+                sidebarEntryBorder!.Classes.Remove("preview-hover");
+                await LayoutProbeAsync();
             }
 
             // Verify temporary status scope restores previous status cleanly.

@@ -1479,6 +1479,31 @@ internal static class DiskSpaceCleanupProbe
         Require(probe.State == DiskSpaceItemState.Done && !probe.IsLargeSize && probe.SizeText == "512 MB",
             "cleaning below 1 GiB clears IsLargeSize");
 
+        // Relocated off-system-drive items must not trigger C-drive large-size emphasis
+        var relocatedModelProbe = new SyntheticRelocationItem((long)(2.0 * ByteSize.OneGigabyte), onSystemDrive: false);
+        Require(!relocatedModelProbe.IsRelocated && !relocatedModelProbe.IsLargeSize,
+            "not-scanned relocation item is neither relocated nor large");
+        var relocatedNotified = 0;
+        var relocatedLargeNotified = 0;
+        relocatedModelProbe.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(DiskSpaceItem.IsRelocated))
+                relocatedNotified++;
+            else if (e.PropertyName == nameof(DiskSpaceItem.IsLargeSize))
+                relocatedLargeNotified++;
+        };
+        await relocatedModelProbe.RefreshAsync();
+        Require(relocatedModelProbe.IsRelocated && !relocatedModelProbe.IsLargeSize && relocatedModelProbe.HasNonZeroSize,
+            "relocated >= 1 GiB item reports IsRelocated=true and suppresses IsLargeSize");
+        Require(relocatedNotified > 0 && relocatedLargeNotified > 0,
+            "relocated scan fires PropertyChanged for IsRelocated and IsLargeSize");
+
+        // Missing location off system drive must not be mistaken as relocated
+        var missingLocProbe = new SyntheticRelocationItem(0, onSystemDrive: false, location: "");
+        await missingLocProbe.RefreshAsync();
+        Require(!missingLocProbe.IsRelocated && !missingLocProbe.IsLargeSize,
+            "relocation item without a current location is not marked relocated");
+
         // Visual verification across Dark and Light themes with synthetic items rendered in MainWindow
         if (vm.IsDiskSpaceScanning)
             await vm.ScanDiskSpaceAsync();
@@ -1497,13 +1522,22 @@ internal static class DiskSpaceCleanupProbe
         var largeHibernation = new HibernationDiskSpaceItem(
             () => (4L * ByteSize.OneGigabyte, "Full"),
             (_, _) => Task.FromResult(""));
-        var largeRelocation = new SyntheticRelocationItem((long)(1.5 * ByteSize.OneGigabyte));
+        var targetDrives = new List<DriveOption>
+        {
+            new(@"D:\", 420L * ByteSize.OneGigabyte, true),
+            new(@"E:\", 800L * ByteSize.OneGigabyte, false),
+        };
+        var largeRelocation = new SyntheticRelocationItem((long)(1.5 * ByteSize.OneGigabyte), onSystemDrive: true);
+        var relocatedLargeRelocation = new SyntheticRelocationItem((long)(3.2 * ByteSize.OneGigabyte), onSystemDrive: false);
+        largeRelocation.SetTargetDrives(targetDrives);
+        relocatedLargeRelocation.SetTargetDrives(targetDrives);
         await Task.WhenAll(
             zeroItem.RefreshAsync(),
             smallItem.RefreshAsync(),
             largeItem.RefreshAsync(),
             largeHibernation.RefreshAsync(),
-            largeRelocation.RefreshAsync());
+            largeRelocation.RefreshAsync(),
+            relocatedLargeRelocation.RefreshAsync());
 
         async Task Layout()
         {
@@ -1516,7 +1550,7 @@ internal static class DiskSpaceCleanupProbe
             vm.SearchText = "";
             vm.SelectedTabIndex = MainViewModel.DiskSpaceTabIndex;
             vm.DiskRows.Replace([
-                new DiskSpaceGroup("DiskSpaceCleanup", [zeroItem, smallItem, largeItem, largeHibernation, largeRelocation]),
+                new DiskSpaceGroup("DiskSpaceCleanup", [zeroItem, smallItem, largeItem, largeHibernation, largeRelocation, relocatedLargeRelocation]),
             ], restoreExpansion: false);
 
             var itemsControl = window.FindControl<ItemsControl>("DiskSpaceGroupsItemsControl")
@@ -1573,9 +1607,88 @@ internal static class DiskSpaceCleanupProbe
                     Require(largeCardBorder != smallCardBorder, $"{theme}: large card border must differ from normal");
                     Require(largeTextFg != smallTextFg, $"{theme}: large size text foreground must differ from normal");
                 }
+
+                // Verify relocated >= 1 GiB card recedes visually, suppresses amber large-size emphasis,
+                // and restores full clarity on hover and located-highlight.
+                var activeReloc = await Parts(largeRelocation);
+                var activeTitleFg = (activeReloc.Card.GetVisualDescendants().OfType<TextBlock>()
+                    .Single(t => t.Classes.Contains("relocation-title")).Foreground as ISolidColorBrush)?.Color;
+                var activeMoveBtnBg = (activeReloc.Card.GetVisualDescendants().OfType<Button>()
+                    .Single(b => b.Classes.Contains("relocation-move-btn")).Background as ISolidColorBrush)?.Color;
+                var activeLargeBg = (activeReloc.Card.Background as ISolidColorBrush)?.Color;
+
+                var reloc = await Parts(relocatedLargeRelocation);
+                Require(reloc.Card.Classes.Contains("relocated") && !reloc.Card.Classes.Contains("large-size"),
+                    $"{theme}: relocated card must have 'relocated' class and never 'large-size'");
+                Require(!reloc.Badge.Classes.Contains("large") && !reloc.SizeText.Classes.Contains("large"),
+                    $"{theme}: relocated >= 1 GiB size badge/text must not trigger large amber emphasis");
+                Require(reloc.Badge.BorderThickness == new Thickness(0) && Math.Abs(reloc.SizeText.FontSize - 15.5) < 0.01,
+                    $"{theme}: relocated size badge/font should stay subdued");
+                Require(reloc.SizeText.FontWeight == FontWeight.Medium,
+                    $"{theme}: relocated size text weight should recede to Medium");
+
+                var relocCardBg = (reloc.Card.Background as ISolidColorBrush)?.Color;
+                var relocCardBorder = (reloc.Card.BorderBrush as ISolidColorBrush)?.Color;
+                Require(relocCardBg != activeLargeBg && relocCardBg != smallCardBg,
+                    $"{theme}: relocated card background ({relocCardBg}) should recede from both large ({activeLargeBg}) and normal ({smallCardBg})");
+                Require(relocCardBorder != smallCardBorder,
+                    $"{theme}: relocated card border ({relocCardBorder}) should soften relative to normal ({smallCardBorder})");
+
+                var relocTitle = reloc.Card.GetVisualDescendants().OfType<TextBlock>()
+                    .Single(t => t.Classes.Contains("relocation-title"));
+                var relocBadge = reloc.Card.GetVisualDescendants().OfType<Border>()
+                    .Single(b => b.Classes.Contains("relocated-badge"));
+                var relocActions = reloc.Card.GetVisualDescendants().OfType<StackPanel>()
+                    .Single(p => p.Classes.Contains("relocation-actions"));
+                var relocMoveBtn = reloc.Card.GetVisualDescendants().OfType<Button>()
+                    .Single(b => b.Classes.Contains("relocation-move-btn"));
+
+                Require(relocBadge.IsEffectivelyVisible, $"{theme}: relocated badge must be visible on relocated card");
+                var relocTitleFg = (relocTitle.Foreground as ISolidColorBrush)?.Color;
+                var relocMoveBtnBg = (relocMoveBtn.Background as ISolidColorBrush)?.Color;
+                Require(relocTitleFg != activeTitleFg,
+                    $"{theme}: relocated title foreground ({relocTitleFg}) should soften relative to active ({activeTitleFg})");
+                Require(relocActions.Opacity < 0.9,
+                    $"{theme}: relocated card actions should stay subdued by default (opacity={relocActions.Opacity:0.##})");
+                Require(relocMoveBtnBg != activeMoveBtnBg,
+                    $"{theme}: relocated card Move button should recede from primary accent fill");
+
+                if (window.TryFindResource("SuccessTintBrush", theme, out var successTintObj)
+                    && successTintObj is ISolidColorBrush successTintBrush)
+                {
+                    var relocBadgeBg = (relocBadge.Background as ISolidColorBrush)?.Color;
+                    Require(relocBadgeBg != successTintBrush.Color,
+                        $"{theme}: relocated badge should use muted tint instead of saturated SuccessTintBrush");
+                }
+
+                // Hover restores clarity & interactive emphasis
+                reloc.Card.Classes.Add("preview-hover");
+                await Layout();
+                var hoveredTitleFg = (relocTitle.Foreground as ISolidColorBrush)?.Color;
+                var hoveredMoveBtnBg = (relocMoveBtn.Background as ISolidColorBrush)?.Color;
+                Require(hoveredTitleFg == activeTitleFg,
+                    $"{theme}: hovered relocated card should restore primary title foreground");
+                Require(relocActions.Opacity >= 0.99,
+                    $"{theme}: hovered relocated card should restore full actions opacity");
+                Require(hoveredMoveBtnBg == activeMoveBtnBg,
+                    $"{theme}: hovered relocated card should restore Move button accent fill");
+                reloc.Card.Classes.Remove("preview-hover");
+                await Layout();
+
+                // Jump-to-native located-highlight restores clarity & accent emphasis
+                relocatedLargeRelocation.IsLocatedHighlight = true;
+                await Layout();
+                var locatedTitleFg = (relocTitle.Foreground as ISolidColorBrush)?.Color;
+                var locatedCardBorder = (reloc.Card.BorderBrush as ISolidColorBrush)?.Color;
+                Require(reloc.Card.Classes.Contains("located-highlight"),
+                    $"{theme}: relocated card should accept located-highlight class");
+                Require(locatedTitleFg == activeTitleFg && relocActions.Opacity >= 0.99 && locatedCardBorder != relocCardBorder,
+                    $"{theme}: located-highlight on relocated card should restore clarity and accent border");
+                relocatedLargeRelocation.IsLocatedHighlight = false;
+                await Layout();
             }
 
-            return "PASS large_size: 1 GiB boundary, scanning suppression, post-clean clear, PropertyChanged, and Dark/Light rendered card+badge+typography emphasis across Cleanup/Hibernation/Relocation rows";
+            return "PASS large_size: 1 GiB boundary, scanning suppression, post-clean clear, relocated suppression & muted/hover/located styling, PropertyChanged, and Dark/Light rendered verification across Cleanup/Hibernation/Relocation rows";
         }
         finally
         {
@@ -1608,18 +1721,18 @@ internal static class DiskSpaceCleanupProbe
         protected override Task<bool> CleanCore(CancellationToken cancellationToken) => Task.FromResult(true);
     }
 
-    private sealed class SyntheticRelocationItem(long size) : DiskSpaceRelocationItem
+    private sealed class SyntheticRelocationItem(long size, bool onSystemDrive = true, string? location = null) : DiskSpaceRelocationItem
     {
         public override string NameKey => "DownloadsRelocationName";
         public override string DescriptionKey => "DownloadsRelocationDescription";
         public override string DefaultLocationText => @"C:\Users\Probe\Downloads";
-        public override bool IsAtDefaultLocation => true;
+        public override bool IsAtDefaultLocation => onSystemDrive;
         public override string GetTargetPath(DriveOption drive) => Path.Join(drive.Root, "Downloads");
 
         protected override Task RefreshCoreAsync(CancellationToken cancellationToken)
         {
-            CurrentLocation = DefaultLocationText;
-            IsOnSystemDrive = true;
+            CurrentLocation = location ?? (onSystemDrive ? DefaultLocationText : @"D:\UserProfile\Downloads");
+            IsOnSystemDrive = onSystemDrive;
             SizeBytes = size;
             return Task.CompletedTask;
         }

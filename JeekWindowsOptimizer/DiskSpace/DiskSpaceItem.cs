@@ -74,9 +74,12 @@ public abstract partial class DiskSpaceItem : ObservableObject
     [ObservableProperty]
     public partial bool IsLocatedHighlight { get; internal set; }
 
+    /// <summary>True when this item has already been moved off the system drive and no longer consumes system-drive space.</summary>
+    public virtual bool IsRelocated => false;
+
     public bool IsBusy => QueuePosition > 0 || State is DiskSpaceItemState.Scanning or DiskSpaceItemState.Working;
     public bool HasNonZeroSize => SizeBytes is > 0;
-    public bool IsLargeSize => State != DiskSpaceItemState.Scanning && SizeBytes is >= LargeSizeThresholdBytes;
+    public bool IsLargeSize => State != DiskSpaceItemState.Scanning && !IsRelocated && SizeBytes is >= LargeSizeThresholdBytes;
     public bool IsFailed => State == DiskSpaceItemState.Failed;
     public bool IsDone => State == DiskSpaceItemState.Done;
     public bool IsActivelyQueuedOrWorking => IsBusy && !IsPaused;

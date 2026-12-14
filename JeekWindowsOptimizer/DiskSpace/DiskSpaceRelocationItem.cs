@@ -98,13 +98,24 @@ public abstract partial class DiskSpaceRelocationItem : DiskSpaceItem
     [NotifyPropertyChangedFor(nameof(HasCurrentLocation))]
     [NotifyPropertyChangedFor(nameof(IsAtDefaultLocation))]
     [NotifyPropertyChangedFor(nameof(CanRestoreDefault))]
+    [NotifyPropertyChangedFor(nameof(IsRelocated))]
+    [NotifyPropertyChangedFor(nameof(IsLargeSize))]
     public partial string CurrentLocation { get; protected set; } = "";
 
     public bool HasCurrentLocation => CurrentLocation.Length > 0;
 
     /// <summary>Informational only; the location line already says where it is.</summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsRelocated))]
+    [NotifyPropertyChangedFor(nameof(IsLargeSize))]
     public partial bool IsOnSystemDrive { get; protected set; }
+
+    /// <summary>
+    ///     True once scanned and currently located off the system drive so the card visually recedes
+    ///     and does not trigger C-drive large-size emphasis.
+    /// </summary>
+    public override bool IsRelocated =>
+        State != DiskSpaceItemState.NotScanned && HasCurrentLocation && !IsOnSystemDrive;
 
     /// <summary>Takes part in "move checked items". Off by default: moving user data is a bigger decision than deleting caches.</summary>
     [ObservableProperty]
@@ -411,6 +422,11 @@ public abstract partial class DiskSpaceRelocationItem : DiskSpaceItem
             OnPropertyChanged(nameof(ShowMoveControls));
             OnPropertyChanged(nameof(ShowNoTargetDrive));
             OnPropertyChanged(nameof(IsProgressBarVisible));
+            if (e.PropertyName == nameof(State))
+            {
+                OnPropertyChanged(nameof(IsRelocated));
+                OnPropertyChanged(nameof(IsLargeSize));
+            }
         }
     }
 

@@ -80,6 +80,18 @@
                     <SolidColorBrush x:Key="LargeDiskSizeBorderBrush" Color="#88F59E0B" />
                     <SolidColorBrush x:Key="LargeDiskSizeForegroundBrush" Color="#FFFCD34D" />
 
+                    <!-- Relocated Off-System-Drive Items (Muted Secondary Visual Layer) -->
+                    <SolidColorBrush x:Key="RelocatedCardBackgroundBrush" Color="#FF1B1E24" />
+                    <SolidColorBrush x:Key="RelocatedCardBorderBrush" Color="#FF282D36" />
+                    <SolidColorBrush x:Key="RelocatedCardHoverBackgroundBrush" Color="#FF242830" />
+                    <SolidColorBrush x:Key="RelocatedTitleForegroundBrush" Color="#FFB6BECA" />
+                    <SolidColorBrush x:Key="RelocatedSecondaryForegroundBrush" Color="#FF7E8797" />
+                    <SolidColorBrush x:Key="RelocatedBadgeBackgroundBrush" Color="#146EA898" />
+                    <SolidColorBrush x:Key="RelocatedBadgeBorderBrush" Color="#2E6EA898" />
+                    <SolidColorBrush x:Key="RelocatedBadgeForegroundBrush" Color="#FF7EB3A5" />
+                    <SolidColorBrush x:Key="RelocatedShareTrackBackgroundBrush" Color="#7015181E" />
+                    <SolidColorBrush x:Key="RelocatedShareTrackBorderBrush" Color="#FF2A303C" />
+
                     <!-- Disk Tree Share Bar (High-Prominence Primary Visual Signal) -->
                     <SolidColorBrush x:Key="DiskTreeShareTrackBackgroundBrush" Color="#FF15181E" />
                     <SolidColorBrush x:Key="DiskTreeShareTrackBorderBrush" Color="#FF3A4150" />
@@ -167,6 +179,18 @@
                     <SolidColorBrush x:Key="LargeDiskSizeBackgroundBrush" Color="#FFFEF3C7" />
                     <SolidColorBrush x:Key="LargeDiskSizeBorderBrush" Color="#FFF59E0B" />
                     <SolidColorBrush x:Key="LargeDiskSizeForegroundBrush" Color="#FFB45309" />
+
+                    <!-- Relocated Off-System-Drive Items (Muted Secondary Visual Layer) -->
+                    <SolidColorBrush x:Key="RelocatedCardBackgroundBrush" Color="#FFF7F9FC" />
+                    <SolidColorBrush x:Key="RelocatedCardBorderBrush" Color="#FFE6EBF2" />
+                    <SolidColorBrush x:Key="RelocatedCardHoverBackgroundBrush" Color="#FFFFFFFF" />
+                    <SolidColorBrush x:Key="RelocatedTitleForegroundBrush" Color="#FF4B5565" />
+                    <SolidColorBrush x:Key="RelocatedSecondaryForegroundBrush" Color="#FF7A8596" />
+                    <SolidColorBrush x:Key="RelocatedBadgeBackgroundBrush" Color="#FFEEF5F2" />
+                    <SolidColorBrush x:Key="RelocatedBadgeBorderBrush" Color="#FFD2E3DC" />
+                    <SolidColorBrush x:Key="RelocatedBadgeForegroundBrush" Color="#FF3F7A6A" />
+                    <SolidColorBrush x:Key="RelocatedShareTrackBackgroundBrush" Color="#80E5ECF6" />
+                    <SolidColorBrush x:Key="RelocatedShareTrackBorderBrush" Color="#FFD8E0EC" />
 
                     <!-- Disk Tree Share Bar (High-Prominence Primary Visual Signal) -->
                     <SolidColorBrush x:Key="DiskTreeShareTrackBackgroundBrush" Color="#FFE5ECF6" />

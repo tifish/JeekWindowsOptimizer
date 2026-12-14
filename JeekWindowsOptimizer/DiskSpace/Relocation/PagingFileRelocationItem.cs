@@ -17,6 +17,15 @@ public class PagingFileRelocationItem : DiskSpaceRelocationItem
     /// <summary>Windows' default is "automatically manage paging file size for all drives".</summary>
     public override bool IsAtDefaultLocation => LastState?.AutomaticallyManaged ?? true;
 
+    /// <summary>
+    ///     Only counts as relocated when a paging file is explicitly configured/present off the system drive
+    ///     (having no paging file at all is not a relocation).
+    /// </summary>
+    public override bool IsRelocated =>
+        base.IsRelocated
+        && LastState is { AutomaticallyManaged: false } state
+        && (state.Settings.Count > 0 || state.Usages.Count > 0);
+
     protected override async Task RefreshCoreAsync(CancellationToken cancellationToken)
     {
         var state = await PagingFile.GetStateAsync(cancellationToken);
@@ -62,6 +71,8 @@ public class PagingFileRelocationItem : DiskSpaceRelocationItem
 
         OnPropertyChanged(nameof(IsAtDefaultLocation));
         OnPropertyChanged(nameof(CanRestoreDefault));
+        OnPropertyChanged(nameof(IsRelocated));
+        OnPropertyChanged(nameof(IsLargeSize));
     }
 
     public override void NotifyLanguageChanged()

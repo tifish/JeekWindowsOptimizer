@@ -375,10 +375,6 @@
         <Style Selector="Border.setting-card.large-size:pointerover, Border.setting-card.large-size.preview-hover">
             <Setter Property="BorderBrush" Value="{DynamicResource LargeDiskCardBorderHoverBrush}" />
         </Style>
-        <Style Selector="Border.setting-card.located-highlight">
-            <Setter Property="Background" Value="{DynamicResource AccentTintBrush}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
-        </Style>
 
         <!-- Semantic Banner Cards -->
         <Style Selector="Border.banner-warning">
@@ -819,6 +815,107 @@
             <Setter Property="FontWeight" Value="Bold" />
         </Style>
 
+        <!-- Relocated Disk Space Relocation Cards (placed after base card/chip/pill/size/cta styles) -->
+        <Style Selector="TextBlock.relocation-title">
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
+        </Style>
+        <Style Selector="TextBlock.relocation-desc">
+            <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}" />
+        </Style>
+        <Style Selector="TextBlock.relocation-path-text">
+            <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}" />
+        </Style>
+        <Style Selector="Border.relocated-badge">
+            <Setter Property="Padding" Value="7,1.5" />
+            <Setter Property="Background" Value="{DynamicResource RelocatedBadgeBackgroundBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource RelocatedBadgeBorderBrush}" />
+        </Style>
+        <Style Selector="Border.relocated-badge TextBlock">
+            <Setter Property="Foreground" Value="{DynamicResource RelocatedBadgeForegroundBrush}" />
+        </Style>
+        <Style Selector="Border.setting-card.relocated">
+            <Setter Property="Background" Value="{DynamicResource RelocatedCardBackgroundBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource RelocatedCardBorderBrush}" />
+        </Style>
+        <Style Selector="Border.setting-card.relocated:pointerover, Border.setting-card.relocated:focus-within, Border.setting-card.relocated.preview-hover">
+            <Setter Property="Background" Value="{DynamicResource RelocatedCardHoverBackgroundBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource CardBorderHoverBrush}" />
+        </Style>
+        <Style Selector="Border.setting-card.relocated TextBlock.relocation-title">
+            <Setter Property="FontWeight" Value="Medium" />
+            <Setter Property="Foreground" Value="{DynamicResource RelocatedTitleForegroundBrush}" />
+        </Style>
+        <Style Selector="Border.setting-card.relocated:pointerover TextBlock.relocation-title, Border.setting-card.relocated:focus-within TextBlock.relocation-title, Border.setting-card.relocated.preview-hover TextBlock.relocation-title, Border.setting-card.relocated.located-highlight TextBlock.relocation-title">
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
+        </Style>
+        <Style Selector="Border.setting-card.relocated TextBlock.relocation-desc">
+            <Setter Property="Foreground" Value="{DynamicResource RelocatedSecondaryForegroundBrush}" />
+        </Style>
+        <Style Selector="Border.setting-card.relocated:pointerover TextBlock.relocation-desc, Border.setting-card.relocated:focus-within TextBlock.relocation-desc, Border.setting-card.relocated.preview-hover TextBlock.relocation-desc, Border.setting-card.relocated.located-highlight TextBlock.relocation-desc">
+            <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}" />
+        </Style>
+        <Style Selector="Border.setting-card.relocated Border.path-chip">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderBrush" Value="{DynamicResource DividerBrush}" />
+        </Style>
+        <Style Selector="Border.setting-card.relocated:pointerover Border.path-chip, Border.setting-card.relocated:focus-within Border.path-chip, Border.setting-card.relocated.preview-hover Border.path-chip, Border.setting-card.relocated.located-highlight Border.path-chip">
+            <Setter Property="Background" Value="{DynamicResource SubtleSurfaceBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource CardBorderBrush}" />
+        </Style>
+        <Style Selector="Border.setting-card.relocated TextBlock.relocation-path-text">
+            <Setter Property="Foreground" Value="{DynamicResource RelocatedSecondaryForegroundBrush}" />
+        </Style>
+        <Style Selector="Border.setting-card.relocated:pointerover TextBlock.relocation-path-text, Border.setting-card.relocated:focus-within TextBlock.relocation-path-text, Border.setting-card.relocated.preview-hover TextBlock.relocation-path-text, Border.setting-card.relocated.located-highlight TextBlock.relocation-path-text">
+            <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}" />
+        </Style>
+        <Style Selector="Border.setting-card.relocated Border.status-pill.status-success">
+            <Setter Property="Background" Value="{DynamicResource RelocatedBadgeBackgroundBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource RelocatedBadgeBorderBrush}" />
+        </Style>
+        <Style Selector="Border.setting-card.relocated Border.status-pill.status-success SelectableTextBlock">
+            <Setter Property="Foreground" Value="{DynamicResource RelocatedBadgeForegroundBrush}" />
+        </Style>
+        <Style Selector="Border.setting-card.relocated TextBlock.disk-size.nonzero">
+            <Setter Property="FontWeight" Value="Medium" />
+            <Setter Property="Foreground" Value="{DynamicResource RelocatedTitleForegroundBrush}" />
+        </Style>
+        <Style Selector="Border.setting-card.relocated:pointerover TextBlock.disk-size.nonzero, Border.setting-card.relocated:focus-within TextBlock.disk-size.nonzero, Border.setting-card.relocated.preview-hover TextBlock.disk-size.nonzero, Border.setting-card.relocated.located-highlight TextBlock.disk-size.nonzero">
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
+        </Style>
+        <Style Selector="Border.setting-card.relocated CheckBox.relocation-check">
+            <Setter Property="Opacity" Value="0.65" />
+        </Style>
+        <Style Selector="Border.setting-card.relocated:pointerover CheckBox.relocation-check, Border.setting-card.relocated:focus-within CheckBox.relocation-check, Border.setting-card.relocated.preview-hover CheckBox.relocation-check, Border.setting-card.relocated.located-highlight CheckBox.relocation-check">
+            <Setter Property="Opacity" Value="1" />
+        </Style>
+        <Style Selector="Border.setting-card.relocated StackPanel.relocation-actions">
+            <Setter Property="Opacity" Value="0.72" />
+        </Style>
+        <Style Selector="Border.setting-card.relocated:pointerover StackPanel.relocation-actions, Border.setting-card.relocated:focus-within StackPanel.relocation-actions, Border.setting-card.relocated.preview-hover StackPanel.relocation-actions, Border.setting-card.relocated.located-highlight StackPanel.relocation-actions">
+            <Setter Property="Opacity" Value="1" />
+        </Style>
+        <Style Selector="Border.setting-card.relocated Button.relocation-move-btn">
+            <Setter Property="Background" Value="{DynamicResource SubtleSurfaceBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource RelocatedCardBorderBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Foreground" Value="{DynamicResource RelocatedSecondaryForegroundBrush}" />
+            <Setter Property="FontWeight" Value="Medium" />
+        </Style>
+        <Style Selector="Border.setting-card.relocated:pointerover Button.relocation-move-btn, Border.setting-card.relocated:focus-within Button.relocation-move-btn, Border.setting-card.relocated.preview-hover Button.relocation-move-btn, Border.setting-card.relocated.located-highlight Button.relocation-move-btn">
+            <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Foreground" Value="{DynamicResource AccentForegroundBrush}" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+        </Style>
+        <Style Selector="Border.setting-card.located-highlight">
+            <Setter Property="Background" Value="{DynamicResource AccentTintBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+        </Style>
+
         <!-- Disk Space Sub-View Segmented Switcher -->
         <Style Selector="Border.subview-switch">
             <Setter Property="Padding" Value="3" />
@@ -881,14 +978,34 @@
             <Setter Property="Padding" Value="9,8" />
             <Setter Property="Margin" Value="0,0,0,6" />
             <Setter Property="CornerRadius" Value="7" />
-            <Setter Property="Background" Value="{DynamicResource CardBackgroundBrush}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource CardBorderBrush}" />
+            <Setter Property="Background" Value="{DynamicResource RelocatedCardBackgroundBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource DividerBrush}" />
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="Cursor" Value="Hand" />
         </Style>
-        <Style Selector="Border.relocated-entry:pointerover">
+        <Style Selector="Border.relocated-entry:pointerover, Border.relocated-entry:focus-within, Border.relocated-entry.preview-hover">
             <Setter Property="Background" Value="{DynamicResource CardHoverBackgroundBrush}" />
             <Setter Property="BorderBrush" Value="{DynamicResource CardBorderHoverBrush}" />
+        </Style>
+        <Style Selector="TextBlock.relocated-entry-icon">
+            <Setter Property="Foreground" Value="{DynamicResource RelocatedBadgeForegroundBrush}" />
+        </Style>
+        <Style Selector="Border.relocated-entry:pointerover TextBlock.relocated-entry-icon, Border.relocated-entry:focus-within TextBlock.relocated-entry-icon, Border.relocated-entry.preview-hover TextBlock.relocated-entry-icon">
+            <Setter Property="Foreground" Value="{DynamicResource SuccessForegroundBrush}" />
+        </Style>
+        <Style Selector="TextBlock.relocated-entry-name">
+            <Setter Property="FontWeight" Value="Medium" />
+            <Setter Property="Foreground" Value="{DynamicResource RelocatedTitleForegroundBrush}" />
+        </Style>
+        <Style Selector="Border.relocated-entry:pointerover TextBlock.relocated-entry-name, Border.relocated-entry:focus-within TextBlock.relocated-entry-name, Border.relocated-entry.preview-hover TextBlock.relocated-entry-name">
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
+        </Style>
+        <Style Selector="TextBlock.relocated-entry-target">
+            <Setter Property="Foreground" Value="{DynamicResource RelocatedSecondaryForegroundBrush}" />
+        </Style>
+        <Style Selector="Border.relocated-entry:pointerover TextBlock.relocated-entry-target, Border.relocated-entry:focus-within TextBlock.relocated-entry-target, Border.relocated-entry.preview-hover TextBlock.relocated-entry-target">
+            <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}" />
         </Style>
 
         <!-- Disk Tree Breadcrumbs -->
@@ -1068,13 +1185,23 @@
             <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
         </Style>
         <Style Selector="TextBlock.tree-icon.relocated">
-            <Setter Property="Foreground" Value="{DynamicResource SuccessForegroundBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource RelocatedBadgeForegroundBrush}" />
         </Style>
         <Style Selector="TextBlock.tree-icon.protected">
             <Setter Property="Foreground" Value="{DynamicResource TertiaryTextBrush}" />
         </Style>
         <Style Selector="TextBlock.tree-icon.bucket, TextBlock.tree-icon.file">
             <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}" />
+        </Style>
+        <Style Selector="TextBlock.tree-name">
+            <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
+        </Style>
+        <Style Selector="TextBlock.tree-count">
+            <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}" />
+        </Style>
+        <Style Selector="TextBlock.tree-relocated-sub">
+            <Setter Property="Foreground" Value="{DynamicResource RelocatedBadgeForegroundBrush}" />
+            <Setter Property="Opacity" Value="0.85" />
         </Style>
 
         <!-- Compact Tree Row Controls -->
@@ -1182,6 +1309,114 @@
         </Style>
         <Style Selector="Border.tree-status-pill.status-neutral TextBlock">
             <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}" />
+        </Style>
+
+        <!-- Relocated Disk Tree Rows (Muted Secondary Layer, Crisp on Hover/Select/Focus) -->
+        <Style Selector="Border.tree-row.relocated TextBlock.tree-name">
+            <Setter Property="Foreground" Value="{DynamicResource RelocatedTitleForegroundBrush}" />
+        </Style>
+        <Style Selector="Border.tree-row.relocated:pointerover TextBlock.tree-name, Border.tree-row.relocated.selected TextBlock.tree-name, Border.tree-row.relocated:focus-within TextBlock.tree-name, Border.tree-row.relocated.preview-hover TextBlock.tree-name">
+            <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
+        </Style>
+        <Style Selector="Border.tree-row.relocated:pointerover TextBlock.tree-icon.relocated, Border.tree-row.relocated.selected TextBlock.tree-icon.relocated, Border.tree-row.relocated:focus-within TextBlock.tree-icon.relocated, Border.tree-row.relocated.preview-hover TextBlock.tree-icon.relocated">
+            <Setter Property="Foreground" Value="{DynamicResource SuccessForegroundBrush}" />
+        </Style>
+        <Style Selector="Border.tree-row.relocated ProgressBar.tree-share-bar">
+            <Setter Property="Background" Value="{DynamicResource RelocatedShareTrackBackgroundBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource RelocatedShareTrackBorderBrush}" />
+            <Setter Property="Opacity" Value="0.55" />
+        </Style>
+        <Style Selector="Border.tree-row.relocated:pointerover ProgressBar.tree-share-bar, Border.tree-row.relocated.selected ProgressBar.tree-share-bar, Border.tree-row.relocated:focus-within ProgressBar.tree-share-bar, Border.tree-row.relocated.preview-hover ProgressBar.tree-share-bar">
+            <Setter Property="Opacity" Value="0.9" />
+        </Style>
+        <Style Selector="Border.tree-row.relocated TextBlock.tree-share-pct">
+            <Setter Property="Opacity" Value="0.72" />
+        </Style>
+        <Style Selector="Border.tree-row.relocated:pointerover TextBlock.tree-share-pct, Border.tree-row.relocated.selected TextBlock.tree-share-pct, Border.tree-row.relocated:focus-within TextBlock.tree-share-pct, Border.tree-row.relocated.preview-hover TextBlock.tree-share-pct">
+            <Setter Property="Opacity" Value="1" />
+        </Style>
+        <Style Selector="Border.tree-row.relocated TextBlock.tree-size">
+            <Setter Property="Opacity" Value="0.78" />
+        </Style>
+        <Style Selector="Border.tree-row.relocated:pointerover TextBlock.tree-size, Border.tree-row.relocated.selected TextBlock.tree-size, Border.tree-row.relocated:focus-within TextBlock.tree-size, Border.tree-row.relocated.preview-hover TextBlock.tree-size">
+            <Setter Property="Opacity" Value="1" />
+        </Style>
+        <Style Selector="Border.tree-row.relocated:pointerover TextBlock.tree-relocated-sub, Border.tree-row.relocated.selected TextBlock.tree-relocated-sub, Border.tree-row.relocated:focus-within TextBlock.tree-relocated-sub, Border.tree-row.relocated.preview-hover TextBlock.tree-relocated-sub">
+            <Setter Property="Foreground" Value="{DynamicResource SuccessForegroundBrush}" />
+            <Setter Property="Opacity" Value="1" />
+        </Style>
+        <Style Selector="Border.tree-row.relocated TextBlock.tree-count">
+            <Setter Property="Foreground" Value="{DynamicResource TertiaryTextBrush}" />
+            <Setter Property="Opacity" Value="0.75" />
+        </Style>
+        <Style Selector="Border.tree-row.relocated:pointerover TextBlock.tree-count, Border.tree-row.relocated.selected TextBlock.tree-count, Border.tree-row.relocated:focus-within TextBlock.tree-count, Border.tree-row.relocated.preview-hover TextBlock.tree-count">
+            <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}" />
+            <Setter Property="Opacity" Value="1" />
+        </Style>
+        <Style Selector="Border.tree-row.relocated Border.tree-status-pill.status-success">
+            <Setter Property="Background" Value="{DynamicResource RelocatedBadgeBackgroundBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource RelocatedBadgeBorderBrush}" />
+        </Style>
+        <Style Selector="Border.tree-row.relocated Border.tree-status-pill.status-success TextBlock">
+            <Setter Property="Foreground" Value="{DynamicResource RelocatedBadgeForegroundBrush}" />
+        </Style>
+        <Style Selector="Border.tree-row.relocated:pointerover Border.tree-status-pill.status-success, Border.tree-row.relocated.selected Border.tree-status-pill.status-success, Border.tree-row.relocated:focus-within Border.tree-status-pill.status-success, Border.tree-row.relocated.preview-hover Border.tree-status-pill.status-success">
+            <Setter Property="BorderBrush" Value="{DynamicResource SuccessBorderBrush}" />
+        </Style>
+        <Style Selector="Border.tree-row.relocated:pointerover Border.tree-status-pill.status-success TextBlock, Border.tree-row.relocated.selected Border.tree-status-pill.status-success TextBlock, Border.tree-row.relocated:focus-within Border.tree-status-pill.status-success TextBlock, Border.tree-row.relocated.preview-hover Border.tree-status-pill.status-success TextBlock">
+            <Setter Property="Foreground" Value="{DynamicResource SuccessForegroundBrush}" />
+        </Style>
+        <Style Selector="Border.tree-row.relocated Button.tree-action">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderBrush" Value="{DynamicResource RelocatedCardBorderBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource RelocatedSecondaryForegroundBrush}" />
+            <Setter Property="Opacity" Value="0.72" />
+        </Style>
+        <Style Selector="Border.tree-row.relocated Button.tree-action-danger">
+            <Setter Property="BorderBrush" Value="{DynamicResource RelocatedCardBorderBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource RelocatedSecondaryForegroundBrush}" />
+            <Setter Property="Opacity" Value="0.72" />
+        </Style>
+        <Style Selector="Border.tree-row.relocated Button.tree-action-more">
+            <Setter Property="Foreground" Value="{DynamicResource TertiaryTextBrush}" />
+            <Setter Property="Opacity" Value="0.72" />
+        </Style>
+        <Style Selector="Border.tree-row.relocated:pointerover Button.tree-action, Border.tree-row.relocated.selected Button.tree-action, Border.tree-row.relocated:focus-within Button.tree-action, Border.tree-row.relocated.preview-hover Button.tree-action">
+            <Setter Property="Background" Value="{DynamicResource SubtleSurfaceBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource CardBorderBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
+            <Setter Property="Opacity" Value="1" />
+        </Style>
+        <Style Selector="Border.tree-row.relocated:pointerover Button.tree-action-danger, Border.tree-row.relocated.selected Button.tree-action-danger, Border.tree-row.relocated:focus-within Button.tree-action-danger, Border.tree-row.relocated.preview-hover Button.tree-action-danger">
+            <Setter Property="BorderBrush" Value="{DynamicResource CardBorderBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource DangerForegroundBrush}" />
+            <Setter Property="Opacity" Value="1" />
+        </Style>
+        <Style Selector="Border.tree-row.relocated:pointerover Button.tree-action-more, Border.tree-row.relocated.selected Button.tree-action-more, Border.tree-row.relocated:focus-within Button.tree-action-more, Border.tree-row.relocated.preview-hover Button.tree-action-more">
+            <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}" />
+            <Setter Property="Opacity" Value="1" />
+        </Style>
+        <Style Selector="Border.tree-row.relocated Button.tree-action:disabled">
+            <Setter Property="Opacity" Value="0.45" />
+        </Style>
+        <Style Selector="Border.tree-row.relocated Button.tree-action-danger:disabled">
+            <Setter Property="Opacity" Value="0.4" />
+        </Style>
+        <!-- Sidebar Relocated Entry Button (placed after base Button.tree-action) -->
+        <Style Selector="Border.relocated-entry Button.tree-action">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderBrush" Value="{DynamicResource RelocatedCardBorderBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource RelocatedSecondaryForegroundBrush}" />
+            <Setter Property="Opacity" Value="0.78" />
+        </Style>
+        <Style Selector="Border.relocated-entry:pointerover Button.tree-action, Border.relocated-entry:focus-within Button.tree-action, Border.relocated-entry.preview-hover Button.tree-action">
+            <Setter Property="Background" Value="{DynamicResource SubtleSurfaceBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource CardBorderBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
+            <Setter Property="Opacity" Value="1" />
+        </Style>
+        <Style Selector="Border.relocated-entry Button.tree-action:disabled">
+            <Setter Property="Opacity" Value="0.45" />
         </Style>
         <Style Selector="MenuItem.menu-danger">
             <Setter Property="Foreground" Value="{DynamicResource DangerForegroundBrush}" />
@@ -1935,21 +2170,19 @@
                                                                 <TextBlock
                                                                     Grid.Column="0"
                                                                     Margin="0,1,6,0"
-                                                                    Classes="glyph"
+                                                                    Classes="glyph relocated-entry-icon"
                                                                     FontSize="12"
-                                                                    Foreground="{DynamicResource SuccessForegroundBrush}"
                                                                     Text="&#xE71B;" />
                                                                 <TextBlock
                                                                     Grid.Column="1"
+                                                                    Classes="relocated-entry-name"
                                                                     FontSize="12.5"
-                                                                    FontWeight="SemiBold"
-                                                                    Foreground="{DynamicResource PrimaryTextBrush}"
                                                                     Text="{Binding DisplayName}"
                                                                     TextTrimming="CharacterEllipsis" />
                                                             </Grid>
                                                             <TextBlock
+                                                                Classes="relocated-entry-target"
                                                                 FontSize="11"
-                                                                Foreground="{DynamicResource SecondaryTextBrush}"
                                                                 Text="{Binding CompactTargetText}"
                                                                 TextTrimming="CharacterEllipsis" />
                                                             <Button
@@ -2583,7 +2816,12 @@
 
                                 <!-- Relocation Row -->
                                 <DataTemplate DataType="local:DiskSpaceRelocationItem" x:DataType="local:DiskSpaceRelocationItem">
-                                    <Border Classes="setting-card" Margin="0,0,0,8" Classes.large-size="{Binding IsLargeSize}" Classes.located-highlight="{Binding IsLocatedHighlight}">
+                                    <Border
+                                        Classes="setting-card"
+                                        Margin="0,0,0,8"
+                                        Classes.large-size="{Binding IsLargeSize}"
+                                        Classes.relocated="{Binding IsRelocated}"
+                                        Classes.located-highlight="{Binding IsLocatedHighlight}">
                                         <Grid ColumnDefinitions="* Auto">
                                             <Grid Grid.Column="0" ColumnDefinitions="Auto *" RowDefinitions="Auto Auto Auto Auto Auto">
                                                 <CheckBox
@@ -2591,28 +2829,42 @@
                                                     Grid.Row="0"
                                                     Margin="0,0,4,0"
                                                     VerticalAlignment="Center"
+                                                    Classes="relocation-check"
                                                     IsChecked="{Binding IsChecked}"
                                                     IsEnabled="{Binding CanCheck}" />
-                                                <TextBlock
+                                                <WrapPanel
                                                     Grid.Column="1"
                                                     Grid.Row="0"
                                                     Margin="0,0,16,0"
-                                                    VerticalAlignment="Center"
-                                                    Background="Transparent"
-                                                    Cursor="Hand"
-                                                    FontSize="14.5"
-                                                    FontWeight="SemiBold"
-                                                    Foreground="{DynamicResource PrimaryTextBrush}"
-                                                    PointerPressed="DiskSpaceItemTitle_OnPointerPressed"
-                                                    Text="{Binding Name}"
-                                                    TextWrapping="Wrap" />
+                                                    Orientation="Horizontal"
+                                                    VerticalAlignment="Center">
+                                                    <TextBlock
+                                                        Margin="0,0,8,0"
+                                                        VerticalAlignment="Center"
+                                                        Background="Transparent"
+                                                        Classes="relocation-title"
+                                                        Cursor="Hand"
+                                                        FontSize="14.5"
+                                                        PointerPressed="DiskSpaceItemTitle_OnPointerPressed"
+                                                        Text="{Binding Name}"
+                                                        TextWrapping="Wrap" />
+                                                    <Border
+                                                        Classes="status-pill relocated-badge"
+                                                        VerticalAlignment="Center"
+                                                        IsVisible="{Binding IsRelocated}">
+                                                        <TextBlock
+                                                            FontSize="11"
+                                                            FontWeight="Medium"
+                                                            Text="{l:Localize DiskTreeStatusRelocated}" />
+                                                    </Border>
+                                                </WrapPanel>
                                                 <TextBlock
                                                     Grid.Column="1"
                                                     Grid.Row="1"
                                                     Margin="0,5,24,0"
+                                                    Classes="relocation-desc"
                                                     FontSize="12.5"
                                                     LineHeight="19"
-                                                    Foreground="{DynamicResource SecondaryTextBrush}"
                                                     Text="{Binding Description}"
                                                     TextWrapping="Wrap" />
                                                 <Border
@@ -2624,8 +2876,8 @@
                                                     <StackPanel Orientation="Horizontal" Spacing="6">
                                                         <TextBlock Classes="glyph" FontSize="12" Foreground="{DynamicResource TertiaryTextBrush}" Text="&#xE8B7;" />
                                                         <TextBlock
+                                                            Classes="relocation-path-text"
                                                             FontSize="12"
-                                                            Foreground="{DynamicResource SecondaryTextBrush}"
                                                             Text="{Binding CurrentLocationText}"
                                                             TextWrapping="Wrap" />
                                                     </StackPanel>
@@ -2691,56 +2943,61 @@
                                                     </Border>
                                                     <StackPanel
                                                         HorizontalAlignment="Right"
-                                                        IsVisible="{Binding ShowMoveControls}"
-                                                        Orientation="Horizontal"
-                                                        Spacing="8">
-                                                        <ComboBox
-                                                            MinWidth="165"
-                                                            VerticalAlignment="Center"
-                                                            FontSize="12.5"
-                                                            IsEnabled="{Binding !IsBusy}"
-                                                            ItemsSource="{Binding TargetDrives}"
-                                                            SelectedItem="{Binding SelectedTargetDrive}">
-                                                            <ComboBox.ItemTemplate>
-                                                                <DataTemplate x:DataType="local:DriveOption">
-                                                                    <TextBlock Text="{Binding Label}" />
-                                                                </DataTemplate>
-                                                            </ComboBox.ItemTemplate>
-                                                        </ComboBox>
-                                                        <Button
-                                                            VerticalAlignment="Center"
-                                                            Classes="cta-compact"
-                                                            Command="{Binding $parent[Window].((local:MainViewModel)DataContext).MoveDiskSpaceItemCommand}"
-                                                            CommandParameter="{Binding}"
-                                                            Content="{Binding MoveButtonText}" />
-                                                    </StackPanel>
-                                                    <TextBlock
-                                                        HorizontalAlignment="Right"
-                                                        FontSize="11.5"
-                                                        Foreground="{DynamicResource TertiaryTextBrush}"
-                                                        IsVisible="{Binding ShowMoveControls}"
-                                                        MaxWidth="340"
-                                                        TextWrapping="Wrap"
-                                                        Text="{Binding TargetPreview}" />
-                                                    <Button
-                                                        Classes="ghost-toolbar"
-                                                        Padding="6,2"
-                                                        HorizontalAlignment="Right"
-                                                        FontSize="12"
-                                                        Command="{Binding $parent[Window].((local:MainViewModel)DataContext).RestoreDiskSpaceItemDefaultCommand}"
-                                                        CommandParameter="{Binding}"
-                                                        IsVisible="{Binding CanRestoreDefault}">
-                                                        <StackPanel Orientation="Horizontal" Spacing="4">
-                                                            <TextBlock Classes="glyph" FontSize="11" Text="&#xE7A7;" />
-                                                            <TextBlock Text="{l:Localize DiskSpaceRestoreDefault}" />
+                                                        Classes="relocation-actions"
+                                                        Spacing="6">
+                                                        <StackPanel
+                                                            HorizontalAlignment="Right"
+                                                            IsVisible="{Binding ShowMoveControls}"
+                                                            Orientation="Horizontal"
+                                                            Spacing="8">
+                                                            <ComboBox
+                                                                MinWidth="165"
+                                                                VerticalAlignment="Center"
+                                                                FontSize="12.5"
+                                                                IsEnabled="{Binding !IsBusy}"
+                                                                ItemsSource="{Binding TargetDrives}"
+                                                                SelectedItem="{Binding SelectedTargetDrive}">
+                                                                <ComboBox.ItemTemplate>
+                                                                    <DataTemplate x:DataType="local:DriveOption">
+                                                                        <TextBlock Text="{Binding Label}" />
+                                                                    </DataTemplate>
+                                                                </ComboBox.ItemTemplate>
+                                                            </ComboBox>
+                                                            <Button
+                                                                VerticalAlignment="Center"
+                                                                Classes="cta-compact relocation-move-btn"
+                                                                Command="{Binding $parent[Window].((local:MainViewModel)DataContext).MoveDiskSpaceItemCommand}"
+                                                                CommandParameter="{Binding}"
+                                                                Content="{Binding MoveButtonText}" />
                                                         </StackPanel>
-                                                    </Button>
-                                                    <TextBlock
-                                                        HorizontalAlignment="Right"
-                                                        FontSize="12"
-                                                        Foreground="{DynamicResource TertiaryTextBrush}"
-                                                        IsVisible="{Binding ShowNoTargetDrive}"
-                                                        Text="{l:Localize DiskSpaceNoTargetDrive}" />
+                                                        <TextBlock
+                                                            HorizontalAlignment="Right"
+                                                            FontSize="11.5"
+                                                            Foreground="{DynamicResource TertiaryTextBrush}"
+                                                            IsVisible="{Binding ShowMoveControls}"
+                                                            MaxWidth="340"
+                                                            TextWrapping="Wrap"
+                                                            Text="{Binding TargetPreview}" />
+                                                        <Button
+                                                            Classes="ghost-toolbar"
+                                                            Padding="6,2"
+                                                            HorizontalAlignment="Right"
+                                                            FontSize="12"
+                                                            Command="{Binding $parent[Window].((local:MainViewModel)DataContext).RestoreDiskSpaceItemDefaultCommand}"
+                                                            CommandParameter="{Binding}"
+                                                            IsVisible="{Binding CanRestoreDefault}">
+                                                            <StackPanel Orientation="Horizontal" Spacing="4">
+                                                                <TextBlock Classes="glyph" FontSize="11" Text="&#xE7A7;" />
+                                                                <TextBlock Text="{l:Localize DiskSpaceRestoreDefault}" />
+                                                            </StackPanel>
+                                                        </Button>
+                                                        <TextBlock
+                                                            HorizontalAlignment="Right"
+                                                            FontSize="12"
+                                                            Foreground="{DynamicResource TertiaryTextBrush}"
+                                                            IsVisible="{Binding ShowNoTargetDrive}"
+                                                            Text="{l:Localize DiskSpaceNoTargetDrive}" />
+                                                    </StackPanel>
                                                 </StackPanel>
                                             </Grid>
                                         </Grid>
@@ -2832,6 +3089,7 @@
                                             <Border
                                                 Classes="tree-row"
                                                 Classes.selected="{Binding IsSelected}"
+                                                Classes.relocated="{Binding IsRelocatedJunction}"
                                                 PointerPressed="DiskTreeRow_OnPointerPressed"
                                                 ContextRequested="DiskTreeRow_OnContextRequested">
                                                 <DockPanel LastChildFill="True">
@@ -2909,10 +3167,10 @@
                                                     <!-- Column 4: Item Count (auto-hidden in compact <1150px) -->
                                                     <Border DockPanel.Dock="Right" Classes="tree-col-count">
                                                         <TextBlock
+                                                            Classes="tree-count"
                                                             HorizontalAlignment="Right"
                                                             VerticalAlignment="Center"
                                                             FontSize="11.5"
-                                                            Foreground="{DynamicResource SecondaryTextBrush}"
                                                             Text="{Binding ItemCountText}"
                                                             ToolTip.Tip="{Binding ItemCountTooltip}"
                                                             TextTrimming="CharacterEllipsis" />
@@ -2927,9 +3185,9 @@
                                                                 Classes.large="{Binding IsLargeSize}"
                                                                 Text="{Binding SizeText}" />
                                                             <TextBlock
+                                                                Classes="tree-relocated-sub"
                                                                 HorizontalAlignment="Right"
                                                                 FontSize="9.5"
-                                                                Foreground="{DynamicResource SuccessForegroundBrush}"
                                                                 Text="{Binding RelocatedSizeSubText}"
                                                                 TextTrimming="CharacterEllipsis"
                                                                 IsVisible="{Binding HasRelocatedSizeSubText}" />
@@ -2988,9 +3246,9 @@
                                                             Grid.Column="2"
                                                             Margin="4,0,6,0"
                                                             VerticalAlignment="Center"
+                                                            Classes="tree-name"
                                                             FontSize="12.5"
                                                             FontWeight="Normal"
-                                                            Foreground="{DynamicResource PrimaryTextBrush}"
                                                             Text="{Binding DisplayName}"
                                                             TextTrimming="CharacterEllipsis"
                                                             TextWrapping="NoWrap" />
