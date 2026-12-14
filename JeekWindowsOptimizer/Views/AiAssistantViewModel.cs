@@ -179,9 +179,11 @@ internal sealed partial class AiAssistantViewModel : ObservableObject
             var id = Settings.Provider;
             FontSize = Math.Clamp(Settings.FontSize, 10, 28);
             KeepSession = Settings.KeepSession;
-            Providers = infos.GroupBy(i => i.Provider.Id).Select(g => new AiProvider(g.Key,
-                g.First().Provider.DisplayName, g.SelectMany(i => i.Surface.LaunchModes.Select(m => new AiMode(m, i)))
-                    .OrderByDescending(m => m.Value == AgentLaunchMode.EmbeddedTerminal).ToArray())).ToArray();
+            Providers = infos.GroupBy(i => i.Provider.Id)
+                .Where(g => !g.First().Provider.HideWhenUnavailable || g.Any(i => i.IsAvailable))
+                .Select(g => new AiProvider(g.Key,
+                    g.First().Provider.DisplayName, g.SelectMany(i => i.Surface.LaunchModes.Select(m => new AiMode(m, i)))
+                        .OrderByDescending(m => m.Value == AgentLaunchMode.EmbeddedTerminal).ToArray())).ToArray();
             Provider = Providers.FirstOrDefault(p => p.Id == id) ??
                 FirstAvailable() ?? Providers.FirstOrDefault();
             if (Provider == null)

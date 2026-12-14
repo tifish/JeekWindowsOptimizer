@@ -16,7 +16,7 @@ public static class DebugMcpContract
         Tool("ai_open", "Open the non-modal AI assistant without starting a session.", new()),
         Tool("ai_close", "Hide the assistant respecting the keep-session setting.", new()),
         Tool("ai_stop", "Stop only the embedded agent.", new()),
-        Tool("ai_config_probe", "Check isolated agent overrides, fallback and DeepSeek Harness launch plans.", new()),
+        Tool("ai_config_probe", "Check isolated agent overrides, fallback, DeepSeek Harness and GameBuddy support.", new()),
         Tool("ai_workspace_probe", "Verify workspace files in an isolated temporary directory.", new()),
         Tool("ai_entry_probe", "Exercise one-click launch, reuse, preferences and card drafts using only simulated agents.", new()),
         Tool("ai_session_probe", "Exercise the embedded terminal with an isolated echo session and a local ConPTY round trip and exit.", new()),

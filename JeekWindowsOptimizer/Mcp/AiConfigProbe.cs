@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using JeekTools.Agents;
+using JeekTools.Agents.Windows;
 
 namespace JeekWindowsOptimizer.Views;
 
@@ -69,12 +70,42 @@ internal static class AiConfigProbe
                 browserOnly = browser.BrowserSession && browser.CanReuse && !browser.CanSend && echo.Launches.Count == 1;
             }
             finally { window.Shutdown(); }
+            var localAppData = Path.Combine(root.FullName, "Local");
+            var hiddenModel = new AiAssistantViewModel(
+                WindowsAgents.Create(environment: new IsolatedProbeEnvironment(root.FullName, localAppData)),
+                new() { Provider = "gamebuddy" }, () => { }, root.FullName);
+            await using var hiddenController = hiddenModel.Controller;
+            await hiddenModel.DiscoverAsync();
+            var gameBuddyHidden = hiddenModel.Providers.All(p => p.Id != "gamebuddy")
+                && hiddenModel.Providers.Any(p => p.Id == "t3-code")
+                && hiddenModel.Provider?.Id != "gamebuddy";
+
+            var gameBuddyCmd = Path.Combine(localAppData, "GameBuddy", "data", "t3", "bin", "gamebuddy.cmd");
+            var visibleModel = new AiAssistantViewModel(
+                WindowsAgents.Create(environment: new IsolatedProbeEnvironment(root.FullName, localAppData, gameBuddyCmd)),
+                new() { Provider = "gamebuddy" }, () => { }, root.FullName);
+            await using var visibleController = visibleModel.Controller;
+            await visibleModel.DiscoverAsync();
+            var gameBuddyPlan = await visibleModel.Runtime.PlanAsync(new("gamebuddy", AgentLaunchMode.Desktop, dir));
+            var gameBuddyAvailable = visibleModel.Provider is { Id: "gamebuddy", Name: "GameBuddy" }
+                && visibleModel.Mode is { Value: AgentLaunchMode.Desktop, Usable: true }
+                && visibleModel.Mode.Info.Surface.Capabilities.SupportsWorkspace
+                && gameBuddyPlan?.Instructions == "t3 app"
+                && visibleModel.Runtime.Catalog["gamebuddy"] is WindowsAgentProvider
+                {
+                    DesktopAppProfile: { DisplayName: "GameBuddy", CommandName: "gamebuddy app" }
+                }
+                && visibleModel.Runtime.Targets.Globals.Count(t =>
+                    t.Id is "claude-gamebuddy" or "codex-gamebuddy" && t.RequiresProvider == "gamebuddy") == 2;
+
             return new()
             {
-                ["pass"] = missing && custom && disabled && targets && modes && managed && safe && fallback && recovered && browserOnly,
+                ["pass"] = missing && custom && disabled && targets && modes && managed && safe && fallback && recovered
+                    && browserOnly && gameBuddyHidden && gameBuddyAvailable,
                 ["defaults"] = missing, ["custom"] = custom, ["disabled"] = disabled, ["targets"] = targets,
                 ["deepSeekModes"] = modes, ["managedPatch"] = managed, ["unmanagedSkipped"] = safe,
-                ["browserOnly"] = browserOnly, ["fallback"] = fallback, ["recovered"] = recovered
+                ["browserOnly"] = browserOnly, ["fallback"] = fallback, ["recovered"] = recovered,
+                ["gameBuddyHidden"] = gameBuddyHidden, ["gameBuddyAvailable"] = gameBuddyAvailable
             };
         }
         finally
@@ -82,5 +113,19 @@ internal static class AiConfigProbe
             await model.Controller.DisposeAsync();
             root.Delete(true);
         }
+    }
+
+    private sealed class IsolatedProbeEnvironment(string root, string localAppData, params string[] existingPaths) : AgentProbeEnvironment
+    {
+        private readonly HashSet<string> _files = new(existingPaths.Select(Path.GetFullPath), StringComparer.OrdinalIgnoreCase);
+
+        public override string? FindProtocolHandler(string scheme) => null;
+        public override bool IsUriSchemeRegistered(string scheme) => false;
+        public override string Folder(Environment.SpecialFolder folder) =>
+            folder == Environment.SpecialFolder.LocalApplicationData ? localAppData : root;
+        public override string? Variable(string name) => null;
+        public override bool Exists(string path) => _files.Contains(Path.GetFullPath(path));
+        public override IEnumerable<string> Files(string directory, string pattern) => [];
+        public override string? LinkTarget(string path, bool directory) => null;
     }
 }
