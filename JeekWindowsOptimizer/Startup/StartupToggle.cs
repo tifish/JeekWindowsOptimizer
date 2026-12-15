@@ -29,9 +29,17 @@ public readonly record struct StartupToggleResult(
 }
 
 /// <summary>The outcome of permanently deleting an orphaned startup entry.</summary>
-public readonly record struct StartupDeleteResult(bool Succeeded, string? Error)
+public readonly record struct StartupDeleteResult(
+    bool Succeeded,
+    string? Error,
+    bool PendingReboot = false,
+    string? Warning = null
+)
 {
     public static StartupDeleteResult Ok() => new(true, null);
+
+    public static StartupDeleteResult MarkedForDelete(string warning) =>
+        new(true, null, PendingReboot: true, Warning: warning);
 
     public static StartupDeleteResult Fail(string? error) => new(false, error);
 }
@@ -356,9 +364,7 @@ public static class StartupToggle
                 }
 
                 case ServiceDeleteTarget serviceTarget:
-                    return ServiceRegistryScanner.Delete(serviceTarget.ServiceName, out var serviceError)
-                        ? StartupDeleteResult.Ok()
-                        : StartupDeleteResult.Fail(serviceError);
+                    return ServiceRegistryScanner.Delete(serviceTarget.ServiceName);
 
                 case ShellExtensionDeleteTarget shellTarget:
                     return ShellExtensionScanner.Delete(shellTarget, out var shellError)
@@ -384,7 +390,7 @@ public static class StartupToggle
             ScheduledTaskDeleteTarget taskTarget => ScheduledTaskScanner.ScanSingle(taskTarget.TaskPath) is { } taskEntry
                 ? [taskEntry]
                 : [],
-            ServiceDeleteTarget serviceTarget => ServiceRegistryScanner.ScanSingle(serviceTarget.ServiceName) is { } serviceEntry
+            ServiceDeleteTarget serviceTarget => ServiceRegistryScanner.ScanSingle(serviceTarget.ServiceName, refresh: true) is { } serviceEntry
                 ? [serviceEntry]
                 : [],
             ShellExtensionDeleteTarget => ShellExtensionScanner.Scan(),

@@ -59,7 +59,8 @@
 
 - 已知文件夹归一成 `%localappdata%` 等记号，否则换台电脑换个用户名就全部失配。
 - 只由版本号、GUID 或长哈希构成的路径段替换成 `#ver` / `#guid` / `#hash`，升级不算新项。**最后一段（文件名）永不替换**，否则两个不同程序会共用一条决策。
-- 服务的 `\??\` 和 `\SystemRoot\` 原生路径、驱动的相对路径都归一到同一形式。相对路径只在**含目录分隔符**时才按"相对于 Windows 目录"处理（驱动的约定）；光秃秃一个文件名按 shell 的规则查 System32 和 PATH，查不到就原样保留，不能 `GetFullPath` 到本进程的工作目录去凭空造一个路径。
+- 服务的 `\\?\`、`\??\` 和 `\SystemRoot\` 原生路径、驱动的相对路径都归一到同一形式。相对路径只在**含目录分隔符**时才按"相对于 Windows 目录"处理（驱动的约定）；光秃秃一个文件名按 shell 的规则查 System32 和 PATH，查不到就原样保留。`\Device\...`、`\Global??\...`、`\??\Volume{...}`、`\\?\Volume{...}`、单反斜杠相对路径（`\foo\bar`）和盘符相对路径（`C:foo`）均不经过 `Path.GetFullPath`，避免错拼当前工作盘符。
+- 驱动的 `ImagePath` 不按空格拆命令行参数（专走 `ServiceRegistryScanner.NormalizeDriverImagePath`，仅去首尾空白与引号），避免无引号带空格的 `\??\C:\Program Files\...\drv.sys` 被截断。
 - `ExtractImagePath` 穿过 rundll32、regsvr32、脚本宿主和 cmd，把决策归到真正干活的 DLL 或脚本上。几个坑：rundll32 的 DLL 前面可能有 `/d` 之类的开关，必须先跳过；提取结果若以 `/` 或 `-` 开头说明取到的是开关，要回退；未加引号又带空格的完整路径（`C:\Program Files\Npcap\CheckStatus.bat`）必须先整体判断是不是文件，否则会被截成 `C:\Program`。这些都会直接写进永久键，错一次就是错一辈子。
 
 严格键是 `种类|注册位置|条目名|归一化镜像路径`。其中任何一项变化都是新项目，需要重新确认——这正是要的：一个新的二进制文件顶替了原有的 Run 值，不应该继承它的许可。
@@ -154,7 +155,15 @@ IE 本体在 Windows 11 已经移除，但这些加载项仍然会被 Edge 的 I
 
 `startup_service_probe` 用一个真实服务（默认 W32Time）走一遍禁止和允许，核对启动类型、停止、启动和原状态（含 DelayedAutostart）的精确恢复，不写账本。
 
-开机关键驱动（Type 为 1、2 或 8，Start 为 Boot 或 System）仅在确认属于第三方时允许切换和自动应用。扫描与写入前都核验签名及版本归属。硬件兼容性或 Third Party 共享签名还须有明确的第三方 PE 厂商。存在 Owners 时逐一核对 OEM 包的 DriverDatabase 提供商和 INF 归属，文件缺失时必须有此证据。微软、Windows、Xbox 等归属或证据冲突、缺失时均保护。禁用前保存实际 Start，恢复到 0 或 1 前再次检查归属。
+开机关键驱动（Type 为 1、2 或 8，Start 为 Boot 或 System）将“切换与自动执行（`CanToggle` / `AutoEnforce`）”与“孤立残留手动删除（`CanDelete`）”解耦：
+
+- **切换与自动执行保持严格门禁**：仅在确认属于第三方时允许切换和自动应用。扫描与写入前都核验签名及版本归属；硬件兼容性或 Third Party 共享签名还须有明确的第三方 PE 厂商；存在 `Owners` 时逐一核对 OEM 包的 DriverDatabase 提供商和 INF 归属，文件缺失时必须有此证据。微软、Windows、Xbox 等归属或证据冲突、缺失时均保持 `CanToggle = false`。禁用前保存实际 `Start`，恢复到 0 或 1 前再次检查归属。
+- **文件缺失的未知 Boot/System 驱动分层放开手动删除**：
+  - **硬保护红线（仍禁止删除）**：无显式 `ImagePath`（仅靠默认 `System32\drivers\<name>.sys` 推断）；路径无法解析为有效 Win32 路径；`Owners` 含任何 inbox / 非第三方 / 微软 / Xbox 包；`DisplayName`/`Description` 含 `@%SystemRoot%\...` / `@system32\...` / inbox `.inf` 等内置资源串；驱动仍在运行（`ServiceRuntime.IsRunning`）；被 `Control\Class\{GUID}\UpperFilters`/`LowerFilters` 或其他活动服务 `DependOnService` 引用。
+  - **允许手动删除**：具备显式 `ImagePath` 且确认文件缺失、无 `Owners` 或仅含第三方/已卸载 OEM 包、未命中硬保护红线。路径位于 `%SystemRoot%\System32\drivers\` 之外按普通孤立项确认删除，位于其内则弹出高风险确认框（展示 `Start`、`Group`、原始 `ImagePath`），列表状态显示“文件已缺失的未知开机驱动（可谨慎删除）”。
+  - `StartupToggle.Delete` 执行前经 `ServiceRegistryScanner.ScanSingle(..., refresh: true)` 复用同一套实时守卫复核。
+
+服务删除经 `WindowsService.DeleteDetailed()` 返回结构化结果：仅在 `OpenServiceW` 返回 `1060 (ERROR_SERVICE_DOES_NOT_EXIST)` 时回退纯注册表删除，`5 (ERROR_ACCESS_DENIED)` 明确透传错误码而不吞错；结合注册表 `LaunchProtected`（1=Windows, 2=WindowsLight, 3=AntimalwareLight）给出本地化的 PPL/自保护提示；`DeleteService` 成功或返回 `1072 (ERROR_SERVICE_MARKED_FOR_DELETE)` 且键暂未消失（存在 `DeleteFlag=1`）时返回“已标记删除，重启后生效”警告而非笼统报错。
 
 用户在本机点"允许"或"禁止"会立即生效——那是此时此地的明确操作。仅仅从同步过来的决策不会自动执行，等"应用决定"按钮；`AutoEnforceStartupDecisions` 可选开启自动执行，默认关闭。
 

@@ -593,6 +593,43 @@ public partial class MainViewModel
     [RelayCommand(AllowConcurrentExecutions = true)]
     private Task DeleteStartupItem(StartupItem? item) => DeleteStartupItemAsync(item, confirm: true);
 
+    internal static string BuildDeleteConfirmMessage(StartupItem item)
+    {
+        if (item.DeleteTarget is ServiceDeleteTarget { RequiresHighRiskBootDriverConfirmation: true } driverTarget)
+        {
+            var startText = driverTarget.BootDriverStartType switch
+            {
+                0 => "Boot (0)",
+                1 => "System (1)",
+                int other => other.ToString(),
+                null => "Boot/System",
+            };
+            var groupText = string.IsNullOrWhiteSpace(driverTarget.LoadOrderGroup)
+                ? "-"
+                : driverTarget.LoadOrderGroup;
+            var rawImagePath = string.IsNullOrWhiteSpace(item.Command)
+                ? "-"
+                : item.Command;
+
+            return string.Format(
+                Localizer.Get("StartupDeleteBootDriverHighRiskConfirm"),
+                item.DisplayName,
+                item.Location,
+                item.ImagePath,
+                startText,
+                groupText,
+                rawImagePath
+            );
+        }
+
+        return string.Format(
+            Localizer.Get("StartupDeleteConfirm"),
+            item.DisplayName,
+            item.Location,
+            item.ImagePath
+        );
+    }
+
     internal async Task<bool> DeleteStartupItemAsync(StartupItem? item, bool confirm)
     {
         if (item is null || !item.CanDeleteNow || IsStartupBusy || IsStartupScanning)
@@ -602,12 +639,7 @@ public partial class MainViewModel
         {
             var answer = await ShowMessageDialogAsync(
                 Localizer.Get("Startup"),
-                string.Format(
-                    Localizer.Get("StartupDeleteConfirm"),
-                    item.DisplayName,
-                    item.Location,
-                    item.ImagePath
-                ),
+                BuildDeleteConfirmMessage(item),
                 ButtonEnum.YesNo,
                 MsBox.Avalonia.Enums.Icon.Warning
             );
@@ -628,6 +660,18 @@ public partial class MainViewModel
             var result = await Task.Run(() => StartupDeleteHandler(item));
             if (result.Succeeded)
             {
+                if (result.PendingReboot)
+                {
+                    item.WarningMessage = string.IsNullOrWhiteSpace(result.Warning)
+                        ? Localizer.Get("StartupDeletePendingRebootWarning")
+                        : result.Warning;
+                    SetStatus("StartupDeletePendingReboot", item.DisplayName);
+                    StartupLog.ZLogInformation(
+                        $"Marked orphaned startup entry {item.Name} ({item.Kind}) for deletion on reboot at {item.Location}: {result.Warning}"
+                    );
+                    return true;
+                }
+
                 RemoveStartupItemFromGroups(item);
                 RefreshDisplayedStartupGroups();
                 SetStatus("StartupDeleteSucceeded", item.DisplayName);

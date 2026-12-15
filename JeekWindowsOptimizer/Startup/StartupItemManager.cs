@@ -228,7 +228,10 @@ public static class StartupItemManager
             // Older entries predate the stored name and image path. Recover them from the key and
             // command line, but only when the key splits unambiguously into its four segments.
             var entryName = entry.EntryName ?? (parts.Length == 4 ? parts[2] : null);
-            var imagePath = entry.ImagePath ?? StartupIdentity.ExtractImagePath(entry.Command);
+            var imagePath = entry.ImagePath
+                ?? (kind == StartupItemKind.Driver
+                    ? ServiceRegistryScanner.NormalizeDriverImagePath(entry.Command)
+                    : StartupIdentity.ExtractImagePath(entry.Command));
             var looseKey = StartupIdentity.ComputeLooseKey(kind, entryName, imagePath, entry.Publisher);
             if (looseKey.Length == 0)
                 continue;

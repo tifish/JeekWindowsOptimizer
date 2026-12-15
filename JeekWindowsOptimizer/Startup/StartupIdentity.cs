@@ -61,10 +61,46 @@ public static partial class StartupIdentity
         }
     }
 
+    /// <summary>
+    ///     True only for regular Win32 drive (<c>C:\...</c>) or UNC (<c>\\server\share...</c>) paths.
+    ///     Rejects device/volume GUID namespaces (<c>\\?\...</c>, <c>\\.\...</c>), NT object paths
+    ///     (<c>\Device\...</c>, <c>\Global??\...</c>, <c>\??\...</c>), drive-relative paths
+    ///     (<c>C:foo</c>), single-backslash paths (<c>\foo</c>) and bare names.
+    /// </summary>
+    internal static bool IsValidWin32Path(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+            return false;
+
+        if (path.StartsWith(@"\\?\", StringComparison.Ordinal)
+            || path.StartsWith(@"\\.\", StringComparison.Ordinal))
+            return false;
+
+        if (path.Length >= 3
+            && char.IsAsciiLetter(path[0])
+            && path[1] == ':'
+            && path[2] is '\\' or '/')
+            return Path.IsPathFullyQualified(path);
+
+        if (path.StartsWith(@"\\", StringComparison.Ordinal))
+        {
+            var rest = path.AsSpan(2);
+            var slash = rest.IndexOfAny('\\', '/');
+            if (slash <= 0 || slash == rest.Length - 1)
+                return false;
+            var afterServer = rest[(slash + 1)..];
+            var nextSlash = afterServer.IndexOfAny('\\', '/');
+            var shareLength = nextSlash < 0 ? afterServer.Length : nextSlash;
+            return shareLength > 0 && Path.IsPathFullyQualified(path);
+        }
+
+        return false;
+    }
+
     /// <summary>Only a confirmed missing target on a reachable volume is an orphan.</summary>
     internal static bool IsMissingTarget(string path)
     {
-        if (!Path.IsPathFullyQualified(path))
+        if (!IsValidWin32Path(path))
             return false;
         try
         {
@@ -88,14 +124,11 @@ public static partial class StartupIdentity
         if (string.IsNullOrWhiteSpace(path))
             return "";
 
-        var value = path.Trim().Trim('"');
-        var systemRoot = Environment.GetEnvironmentVariable("SystemRoot") ?? @"C:\Windows";
+        var value = path.Trim().Trim('"').Trim();
+        if (value.Length == 0)
+            return "";
 
-        // Native object paths from service ImagePath values.
-        if (value.StartsWith(@"\??\", StringComparison.Ordinal))
-            value = value[4..];
-        else if (value.StartsWith(@"\SystemRoot\", StringComparison.OrdinalIgnoreCase))
-            value = Path.Combine(systemRoot, value[12..]);
+        var systemRoot = Environment.GetEnvironmentVariable("SystemRoot") ?? @"C:\Windows";
 
         try
         {
@@ -106,8 +139,32 @@ public static partial class StartupIdentity
             // Keep the raw text if expansion fails.
         }
 
+        // Native object paths and extended-length Win32 prefixes from service/driver ImagePath values.
+        if (TryStripWin32NamespacePrefix(value, out var stripped))
+        {
+            value = stripped;
+        }
+        else if (value.StartsWith(@"\??\", StringComparison.Ordinal)
+            || value.StartsWith(@"\\?\", StringComparison.Ordinal)
+            || value.StartsWith(@"\\.\", StringComparison.Ordinal)
+            || value.StartsWith(@"\Device\", StringComparison.OrdinalIgnoreCase)
+            || value.StartsWith(@"\Global??\", StringComparison.OrdinalIgnoreCase))
+        {
+            // Non-regular NT object, device, or volume GUID path (e.g. \Device\..., \Global??\...,
+            // \??\Volume{...}, \\?\Volume{...}). Keep verbatim so it is neither combined with
+            // SystemRoot nor resolved against the process's current working drive.
+            return value;
+        }
+        else if (value.StartsWith(@"\SystemRoot\", StringComparison.OrdinalIgnoreCase))
+        {
+            value = Path.Combine(systemRoot, value[12..]);
+        }
+
         if (!Path.IsPathRooted(value) && value.Length > 0)
         {
+            if (HasUnexpandedEnvPrefix(value))
+                return value;
+
             value = value.Contains('\\') || value.Contains('/')
                 // Driver ImagePath values are relative to the Windows directory.
                 ? Path.Combine(systemRoot, value)
@@ -117,10 +174,10 @@ public static partial class StartupIdentity
                 : ResolveBareName(value, systemRoot);
         }
 
-        // An unresolved bare name must stay a bare name. Running it through GetFullPath would
-        // resolve it against this process's working directory and invent a path inside the app's
-        // own folder, which then reads as a real but missing file.
-        if (!Path.IsPathRooted(value))
+        // An unresolved bare name, a single-backslash path (\foo\bar), or a drive-relative path
+        // (C:foo) must stay untouched. Running it through GetFullPath would attach this process's
+        // working directory or drive letter and invent a fake path that looks missing.
+        if (!IsValidWin32Path(value))
             return value;
 
         try
@@ -131,6 +188,41 @@ public static partial class StartupIdentity
         {
             return value;
         }
+    }
+
+    private static bool TryStripWin32NamespacePrefix(string value, out string stripped)
+    {
+        if (value.StartsWith(@"\??\", StringComparison.Ordinal)
+            || value.StartsWith(@"\\?\", StringComparison.Ordinal))
+        {
+            var rest = value[4..];
+            if (rest.Length >= 3
+                && char.IsAsciiLetter(rest[0])
+                && rest[1] == ':'
+                && rest[2] is '\\' or '/')
+            {
+                stripped = rest;
+                return true;
+            }
+
+            if (rest.StartsWith(@"UNC\", StringComparison.OrdinalIgnoreCase) && rest.Length > 4)
+            {
+                stripped = @"\\" + rest[4..];
+                return true;
+            }
+        }
+
+        stripped = "";
+        return false;
+    }
+
+    private static bool HasUnexpandedEnvPrefix(string value)
+    {
+        if (value.Length < 3 || value[0] != '%')
+            return false;
+        var sep = value.IndexOfAny(['\\', '/']);
+        var close = value.IndexOf('%', 1);
+        return close > 1 && (sep < 0 || close < sep);
     }
 
     /// <summary>Looks a bare executable name up the way the shell would: System32, then PATH.</summary>

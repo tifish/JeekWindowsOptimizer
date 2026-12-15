@@ -220,8 +220,19 @@ public class DriverItem(string groupNameKey, string nameKey, string descriptionK
             try
             {
                 var service = new WindowsService(serviceName);
-                if (!service.Delete())
-                    Log.ZLogWarning($"Could not delete service '{serviceName}' for '{NameKey}'.");
+                var deleteResult = service.DeleteDetailed();
+                if (deleteResult.IsMarkedForDelete)
+                {
+                    Log.ZLogInformation(
+                        $"Service '{serviceName}' for '{NameKey}' was marked for deletion and will be removed after reboot ({deleteResult.DescribeTechnical()})."
+                    );
+                }
+                else if (!deleteResult.IsDeleted)
+                {
+                    Log.ZLogWarning(
+                        $"Could not delete service '{serviceName}' for '{NameKey}': outcome={deleteResult.Outcome}, {deleteResult.DescribeTechnical()}."
+                    );
+                }
             }
             catch (Exception ex)
             {

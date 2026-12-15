@@ -357,11 +357,11 @@ public static class DebugMcpContract
                 + "Cleans up all scratch fixtures and never touches real user startup entries or the decision ledger.",
             new()),
         Tool("startup_driver_probe",
-            "Check driver protection, orphan deletion and Boot/System persistence using a temporary volatile registration. Never loads a driver.",
+            "Check driver ImagePath/ExpandPath boundary handling, boot/system driver hard-protection red lines vs orphaned deletion, and Boot/System persistence using temporary volatile registrations. Never loads a driver.",
             new()),
         Tool("startup_delete_probe",
             "Run isolated end-to-end deletion checks against temporary scratch fixtures (Run, RunOnce, Startup folder shortcut, "
-                + "Scheduled Task, Service, Boot driver protection, Explorer/IE extensions, existing-file safety guard, and ViewModel). "
+                + "Scheduled Task, Service, orphaned Boot/System drivers inside/outside System32\\drivers, PPL/AccessDenied/1072 diagnostics, Explorer/IE extensions, existing-file safety guard, and ViewModel). "
                 + "Cleans up all scratch fixtures and never touches real user startup entries or the decision ledger.",
             new()),
         Tool("startup_enforce",

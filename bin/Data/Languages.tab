@@ -919,6 +919,7 @@ StartupStatusReadOnly	Read-only	只读
 StartupStatusPolicyManaged	Managed by Group Policy	由组策略管理
 StartupStatusRunOnce	Runs once, then removes itself	仅运行一次，随后自动删除
 StartupStatusBootCritical	Microsoft or unidentified boot-critical driver (protected)	微软或归属不明的开机关键驱动（受保护）
+StartupStatusBootCriticalOrphanDeletable	Missing-file unknown boot driver (deletable with caution)	文件已缺失的未知开机驱动（可谨慎删除）
 StartupStatusTaskProtected	Protected by system permissions	受系统权限保护
 StartupApplyFailed	Failed to apply: {0}	应用失败：{0}
 StartupDecidedOnOtherMachine	Decided on {0}	在 {0} 上已决定
@@ -976,6 +977,15 @@ StartupErrorTaskNotFound	The scheduled task no longer exists: {0}	计划任务�
 StartupErrorTaskAccessDenied	Access to the scheduled task was denied: {0}	无权访问计划任务：{0}
 StartupErrorTaskChangeFailed	The scheduled task could not be changed ({0}): {1}	无法修改计划任务（{0}）：{1}
 StartupErrorTaskDeleteFailed	The scheduled task could not be deleted ({0}): {1}	无法删除计划任务（{0}）：{1}
+StartupErrorServiceSetStartFailed	Could not change startup type of service "{0}" to {1} ({2}).	无法将服务“{0}”的启动类型修改为 {1}（{2}）。
+StartupErrorServiceSetStartPplProtected	Blocked by Windows Protected Process Light (PPL, LaunchProtected={0}) or security software self-protection ({1}).	受 Windows 受保护服务（PPL，LaunchProtected={0}）或安全软件自保护限制，无法修改启动类型（{1}）。
+StartupErrorServiceDeleteHasDependents	The service is still running because dependent services require it: {0}	服务仍在运行，且被以下服务依赖，无法停止并删除：{0}
+StartupErrorServiceDeleteCannotStop	The service is still running and cannot be stopped.	服务仍在运行且不支持停止，无法删除。
+StartupErrorServiceDeleteStopTimedOut	Timed out waiting for the service to stop.	等待服务停止超时，无法删除。
+StartupErrorServiceDeleteStopFailed	The service could not be stopped: {0}	无法停止该服务：{0}
+StartupErrorServiceDeletePplProtected	Blocked by Windows Protected Process Light (PPL, LaunchProtected={0}) or security software self-protection ({1}). Remove it using the vendor's uninstaller, or in Safe Mode / Windows Recovery Environment.	受 Windows 受保护服务（PPL，LaunchProtected={0}）或安全软件自保护限制，无法直接删除（{1}）。请使用对应软件的官方卸载工具移除，或在安全模式 / Windows 恢复环境中清理。
+StartupErrorServiceDeleteAccessDenied	Access denied while deleting the service ({0}). It may be protected by Windows PPL or security software self-protection; remove it using the vendor's uninstaller, or in Safe Mode / Windows Recovery Environment.	删除服务被拒绝访问（{0}）。该服务可能受 Windows PPL 受保护服务或安全软件自保护限制，无法直接删除，请使用对应软件的官方卸载工具移除，或在安全模式 / Windows 恢复环境中清理。
+StartupErrorServiceDeleteFailed	The service registration could not be deleted ({0}).	无法删除该服务注册（{0}）。
 StartupShellExtensionNoClsids	No shell extension CLSIDs to change.	没有可修改的外壳扩展 CLSID。
 StartupShellExtensionBlockedNotWritable	The blocked shell extension list is not writable.	无法写入外壳扩展拦截列表。
 StartupShellExtensionNoRegistrations	No shell extension registrations to delete.	没有可删除的外壳扩展注册项。
@@ -998,9 +1008,13 @@ StartupStatEnforce	Denied · Running	已禁止但运行
 StartupDelete	Delete	删除
 StartupDeleteHint	Delete this startup entry because its target file is missing	目标文件已不存在，可直接删除此启动项
 StartupDeleteConfirm	Delete the startup entry "{0}"?\n\nLocation: {1}\nMissing file: {2}\n\nThis permanently removes the startup registration.	确定删除启动项“{0}”吗？\n\n位置：{1}\n缺失文件：{2}\n\n此操作会永久移除该启动项注册。
+StartupDeleteBootDriverHighRiskConfirm	High-risk confirmation: Delete the boot/system driver entry "{0}"?\n\nThis driver's missing file path is inside System32\drivers\. Deleting a required Windows boot driver can prevent the system from starting. Only delete it if you are certain it is a leftover from uninstalled third-party software.\n\nLocation: {1}\nResolved missing file: {2}\nStart: {3}\nGroup: {4}\nRaw ImagePath: {5}\n\nThis permanently removes the driver registration.	高风险确认：确定删除开机/系统驱动项“{0}”吗？\n\n该驱动缺失的文件路径位于 System32\drivers\ 目录内。误删系统必需的开机驱动可能导致 Windows 无法启动，请仅在确认其为已卸载第三方软件或流氓驱动残留时再删除。\n\n位置：{1}\n解析后缺失文件：{2}\nStart：{3}\nGroup：{4}\n原始 ImagePath：{5}\n\n此操作会永久移除该驱动注册。
 StartupStatusDeleting	Deleting…	正在删除…
 StartupDeleteFailed	Failed to delete: {0}	删除失败：{0}
 StartupDeleteSucceeded	Deleted startup entry: {0}	已删除启动项：{0}
+StartupDeletePendingReboot	Marked for deletion (takes effect after reboot): {0}	已标记删除，重启后生效：{0}
+StartupDeletePendingRebootWarning	marked for deletion, takes effect after reboot	已标记删除，重启后生效
+StartupDeletePendingRebootWarningDetail	marked for deletion, takes effect after reboot ({0})	已标记删除，重启后生效（{0}）
 StartupDeleteFileExistsNow	The target file exists now; rescan before taking action.	目标文件现已存在，已取消删除，请重新扫描。
 StartupRunOnceAndDelete	Run & delete	立即运行并删除
 StartupRunOnceAndDeleteHint	Run this one-time entry now and remove it from RunOnce	立即运行此一次性启动项并从 RunOnce 中删除

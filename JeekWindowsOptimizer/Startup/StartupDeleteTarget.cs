@@ -28,8 +28,13 @@ public sealed record StartupFolderDeleteTarget(
 /// <summary>A scheduled task identified by its full Task Scheduler path.</summary>
 public sealed record ScheduledTaskDeleteTarget(string TaskPath) : StartupDeleteTarget;
 
-/// <summary>A Windows service or unprotected driver under CurrentControlSet\Services.</summary>
-public sealed record ServiceDeleteTarget(string ServiceName) : StartupDeleteTarget;
+/// <summary>A Windows service or deletable orphaned driver under CurrentControlSet\Services.</summary>
+public sealed record ServiceDeleteTarget(
+    string ServiceName,
+    bool RequiresHighRiskBootDriverConfirmation = false,
+    int? BootDriverStartType = null,
+    string? LoadOrderGroup = null
+) : StartupDeleteTarget;
 
 /// <summary>One concrete registry hook pointing to a shell or browser extension CLSID.</summary>
 /// <param name="ValueName">

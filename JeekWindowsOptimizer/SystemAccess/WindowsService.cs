@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Runtime.InteropServices;
 using System.ServiceProcess;
 using Microsoft.Win32;
@@ -20,7 +21,53 @@ public class WindowsService(string serviceName)
 
     private const uint ServiceNoChange = 0xFFFFFFFF;
     private const uint ServiceControlStop = 0x00000001;
-    private const int ErrorServiceMarkedForDelete = 1072;
+    private static readonly IntPtr HKeyLocalMachine = new(unchecked((int)0x80000002));
+    private const int ErrorSuccess = 0;
+    private const int ErrorFileNotFound = 2;
+    internal const int ErrorAccessDenied = 5;
+    internal const int ErrorServiceDoesNotExist = 1060;
+    internal const int ErrorServiceMarkedForDelete = 1072;
+
+    public enum ServiceDeleteOutcome
+    {
+        Deleted,
+        MarkedForDelete,
+        AccessDenied,
+        Failed,
+    }
+
+    public readonly record struct ServiceDeleteResult(
+        ServiceDeleteOutcome Outcome,
+        string? Stage = null,
+        int? Win32Error = null,
+        string? Detail = null
+    )
+    {
+        public bool IsDeleted => Outcome == ServiceDeleteOutcome.Deleted;
+        public bool IsMarkedForDelete => Outcome == ServiceDeleteOutcome.MarkedForDelete;
+        public bool Succeeded =>
+            Outcome is ServiceDeleteOutcome.Deleted or ServiceDeleteOutcome.MarkedForDelete;
+
+        public string DescribeTechnical()
+        {
+            var parts = new List<string>(3);
+            if (!string.IsNullOrEmpty(Stage))
+                parts.Add(Stage);
+            if (Win32Error is int code)
+                parts.Add($"Win32={code}");
+            if (!string.IsNullOrWhiteSpace(Detail))
+                parts.Add(Detail);
+            return string.Join(", ", parts);
+        }
+    }
+
+    private enum ScmProbeStatus
+    {
+        Exists,
+        NotFound,
+        AccessDenied,
+        Error,
+    }
 
     private readonly string _serviceName = serviceName;
 
@@ -83,24 +130,62 @@ public class WindowsService(string serviceName)
         return key is not null;
     }
 
-    private bool ScmExists()
+    private (ScmProbeStatus Status, string? Stage, int Win32Error) ProbeScm()
     {
         var scm = OpenSCManagerW(null, null, ScManagerConnect);
         if (scm == IntPtr.Zero)
-            return false;
+        {
+            var err = Marshal.GetLastWin32Error();
+            return (
+                err == ErrorAccessDenied ? ScmProbeStatus.AccessDenied : ScmProbeStatus.Error,
+                nameof(OpenSCManagerW),
+                err
+            );
+        }
         try
         {
             var svc = OpenServiceW(scm, _serviceName, ServiceQueryStatus);
-            if (svc == IntPtr.Zero)
-                return false;
-            CloseServiceHandle(svc);
-            return true;
+            if (svc != IntPtr.Zero)
+            {
+                CloseServiceHandle(svc);
+                return (ScmProbeStatus.Exists, null, 0);
+            }
+
+            var err = Marshal.GetLastWin32Error();
+            return err switch
+            {
+                ErrorServiceDoesNotExist => (ScmProbeStatus.NotFound, nameof(OpenServiceW), err),
+                ErrorAccessDenied => (ScmProbeStatus.AccessDenied, nameof(OpenServiceW), err),
+                _ => (ScmProbeStatus.Error, nameof(OpenServiceW), err),
+            };
         }
         finally
         {
             CloseServiceHandle(scm);
         }
     }
+
+    private bool ScmExists()
+    {
+        var (status, _, _) = ProbeScm();
+        return status is ScmProbeStatus.Exists or ScmProbeStatus.AccessDenied;
+    }
+
+    internal static bool HasDeleteFlag(string serviceName)
+    {
+        try
+        {
+            using var key = Registry.LocalMachine.OpenSubKey(ServiceRegistryPath(serviceName));
+            return key?.GetValue("DeleteFlag") is int flag && flag != 0;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static string FormatWin32Message(int errorCode) =>
+        new Win32Exception(errorCode).Message;
 
     public bool Exists() => RegistryKeyExists(_serviceName) || ScmExists();
 
@@ -129,47 +214,160 @@ public class WindowsService(string serviceName)
         });
     }
 
-    public bool Delete()
+    public bool Delete() => DeleteDetailed().IsDeleted;
+
+    public ServiceDeleteResult DeleteDetailed()
     {
-        if (ScmExists())
+        var (probeStatus, probeStage, probeError) = ProbeScm();
+
+        if (probeStatus == ScmProbeStatus.AccessDenied)
+        {
+            return new ServiceDeleteResult(
+                ServiceDeleteOutcome.AccessDenied,
+                probeStage,
+                probeError,
+                FormatWin32Message(probeError)
+            );
+        }
+
+        if (probeStatus == ScmProbeStatus.Error)
+        {
+            return new ServiceDeleteResult(
+                ServiceDeleteOutcome.Failed,
+                probeStage,
+                probeError,
+                FormatWin32Message(probeError)
+            );
+        }
+
+        if (probeStatus == ScmProbeStatus.Exists)
         {
             ServiceRuntime.Stop(_serviceName, TimeSpan.FromSeconds(10));
 
-            var markedDeleted = WithServiceHandle(
-                ServiceDelete,
-                svc => DeleteService(svc) || Marshal.GetLastWin32Error() == ErrorServiceMarkedForDelete
-            );
-            if (!markedDeleted)
-                return false;
-
-            // Give SCM a moment to remove the registry key once the last handle closes.
-            for (var attempt = 0; attempt < 20; attempt++)
+            var scm = OpenSCManagerW(null, null, ScManagerConnect);
+            if (scm == IntPtr.Zero)
             {
-                if (!Exists())
-                    return true;
-                Thread.Sleep(100);
-            }
-
-            return !Exists();
-        }
-
-        // Orphaned registry-only service key not registered in SCM.
-        if (RegistryKeyExists(_serviceName))
-        {
-            try
-            {
-                Registry.LocalMachine.DeleteSubKeyTree(
-                    ServiceRegistryPath(_serviceName),
-                    throwOnMissingSubKey: false
+                var err = Marshal.GetLastWin32Error();
+                return new ServiceDeleteResult(
+                    err == ErrorAccessDenied ? ServiceDeleteOutcome.AccessDenied : ServiceDeleteOutcome.Failed,
+                    nameof(OpenSCManagerW),
+                    err,
+                    FormatWin32Message(err)
                 );
             }
-            catch
+
+            bool deleteOk = false;
+            int deleteErr = 0;
+            bool vanishedBeforeOpen = false;
+            try
             {
-                // Ignore; reflected in Exists() check below.
+                var svc = OpenServiceW(scm, _serviceName, ServiceDelete);
+                if (svc == IntPtr.Zero)
+                {
+                    var err = Marshal.GetLastWin32Error();
+                    if (err == ErrorServiceDoesNotExist)
+                    {
+                        vanishedBeforeOpen = true;
+                    }
+                    else
+                    {
+                        return new ServiceDeleteResult(
+                            err == ErrorAccessDenied ? ServiceDeleteOutcome.AccessDenied : ServiceDeleteOutcome.Failed,
+                            nameof(OpenServiceW),
+                            err,
+                            FormatWin32Message(err)
+                        );
+                    }
+                }
+                else
+                {
+                    try
+                    {
+                        deleteOk = DeleteService(svc);
+                        deleteErr = deleteOk ? 0 : Marshal.GetLastWin32Error();
+                    }
+                    finally
+                    {
+                        CloseServiceHandle(svc);
+                    }
+                }
+            }
+            finally
+            {
+                CloseServiceHandle(scm);
+            }
+
+            if (vanishedBeforeOpen)
+            {
+                if (!RegistryKeyExists(_serviceName))
+                    return new ServiceDeleteResult(ServiceDeleteOutcome.Deleted);
+            }
+            else
+            {
+                if (!deleteOk && deleteErr != ErrorServiceMarkedForDelete)
+                {
+                    return new ServiceDeleteResult(
+                        deleteErr == ErrorAccessDenied
+                            ? ServiceDeleteOutcome.AccessDenied
+                            : ServiceDeleteOutcome.Failed,
+                        nameof(DeleteService),
+                        deleteErr,
+                        FormatWin32Message(deleteErr)
+                    );
+                }
+
+                // Give SCM a moment to remove the registry key once the last handle closes.
+                for (var attempt = 0; attempt < 20; attempt++)
+                {
+                    if (!Exists())
+                        return new ServiceDeleteResult(ServiceDeleteOutcome.Deleted);
+                    Thread.Sleep(100);
+                }
+
+                if (!Exists())
+                    return new ServiceDeleteResult(ServiceDeleteOutcome.Deleted);
+
+                var hasDeleteFlag = HasDeleteFlag(_serviceName);
+                var reportedError = deleteErr != 0
+                    ? deleteErr
+                    : (hasDeleteFlag ? ErrorServiceMarkedForDelete : (int?)null);
+                var detail = hasDeleteFlag
+                    ? "DeleteFlag=1"
+                    : FormatWin32Message(ErrorServiceMarkedForDelete);
+                return new ServiceDeleteResult(
+                    ServiceDeleteOutcome.MarkedForDelete,
+                    nameof(DeleteService),
+                    reportedError,
+                    detail
+                );
             }
         }
 
-        return !Exists();
+        // Orphaned registry-only service key (OpenServiceW returned ERROR_SERVICE_DOES_NOT_EXIST = 1060).
+        // Use RegDeleteTreeW directly: .NET's RegistryKey.DeleteSubKeyTree(path, throwOnMissingSubKey: false)
+        // silently swallows ERROR_ACCESS_DENIED when the key cannot be opened for write.
+        if (!RegistryKeyExists(_serviceName))
+            return new ServiceDeleteResult(ServiceDeleteOutcome.Deleted);
+
+        var regErr = RegDeleteTreeW(HKeyLocalMachine, ServiceRegistryPath(_serviceName));
+        if (regErr is ErrorSuccess or ErrorFileNotFound)
+        {
+            return RegistryKeyExists(_serviceName)
+                ? new ServiceDeleteResult(
+                    ServiceDeleteOutcome.Failed,
+                    nameof(RegDeleteTreeW),
+                    null,
+                    "Registry key still exists after RegDeleteTreeW."
+                )
+                : new ServiceDeleteResult(ServiceDeleteOutcome.Deleted);
+        }
+
+        return new ServiceDeleteResult(
+            regErr == ErrorAccessDenied ? ServiceDeleteOutcome.AccessDenied : ServiceDeleteOutcome.Failed,
+            nameof(RegDeleteTreeW),
+            regErr,
+            FormatWin32Message(regErr)
+        );
     }
 
     public enum StartMode
@@ -195,27 +393,76 @@ public class WindowsService(string serviceName)
         );
     }
 
-    public bool SetStartMode(StartMode startMode)
+    public bool SetStartMode(StartMode startMode) => SetStartModeDetailed(startMode, out _);
+
+    public bool SetStartModeDetailed(StartMode startMode, out string? failureDetail)
     {
+        failureDetail = null;
         var startValue = (uint)startMode;
-        if (WithServiceHandle(ServiceChangeConfig, svc =>
-                ChangeServiceConfigW(
-                    svc,
-                    ServiceNoChange,
-                    startValue,
-                    ServiceNoChange,
-                    null,
-                    null,
-                    IntPtr.Zero,
-                    null,
-                    null,
-                    null,
-                    null)))
+        string? scmStage = null;
+        int? scmError = null;
+
+        var scm = OpenSCManagerW(null, null, ScManagerConnect);
+        if (scm == IntPtr.Zero)
         {
-            return true;
+            scmStage = nameof(OpenSCManagerW);
+            scmError = Marshal.GetLastWin32Error();
+        }
+        else
+        {
+            try
+            {
+                var svc = OpenServiceW(scm, _serviceName, ServiceChangeConfig);
+                if (svc == IntPtr.Zero)
+                {
+                    scmStage = nameof(OpenServiceW);
+                    scmError = Marshal.GetLastWin32Error();
+                }
+                else
+                {
+                    try
+                    {
+                        if (ChangeServiceConfigW(
+                            svc,
+                            ServiceNoChange,
+                            startValue,
+                            ServiceNoChange,
+                            null,
+                            null,
+                            IntPtr.Zero,
+                            null,
+                            null,
+                            null,
+                            null))
+                        {
+                            return true;
+                        }
+
+                        scmStage = nameof(ChangeServiceConfigW);
+                        scmError = Marshal.GetLastWin32Error();
+                    }
+                    finally
+                    {
+                        CloseServiceHandle(svc);
+                    }
+                }
+            }
+            finally
+            {
+                CloseServiceHandle(scm);
+            }
         }
 
-        return SetStartModeViaRegistry(startMode);
+        if (SetStartModeViaRegistry(startMode, out var regError))
+            return true;
+
+        var parts = new List<string>(2);
+        if (scmStage is not null && scmError is int code)
+            parts.Add($"{scmStage}, Win32={code} ({FormatWin32Message(code)})");
+        if (!string.IsNullOrWhiteSpace(regError))
+            parts.Add($"Registry: {regError}");
+        failureDetail = string.Join("; ", parts);
+        return false;
     }
 
     private bool WithServiceHandle(uint access, Func<IntPtr, bool> action)
@@ -297,8 +544,9 @@ public class WindowsService(string serviceName)
         return null;
     }
 
-    private bool SetStartModeViaRegistry(StartMode startMode)
+    private bool SetStartModeViaRegistry(StartMode startMode, out string? error)
     {
+        error = null;
         try
         {
             using var key = Registry.LocalMachine.OpenSubKey(
@@ -306,13 +554,21 @@ public class WindowsService(string serviceName)
                 writable: true
             );
             if (key is null)
+            {
+                error = "Service registry key not found.";
                 return false;
+            }
 
             key.SetValue("Start", (int)startMode, RegistryValueKind.DWord);
-            return GetStartModeFromRegistry() == startMode;
+            if (GetStartModeFromRegistry() == startMode)
+                return true;
+
+            error = "Registry Start value did not match after write.";
+            return false;
         }
-        catch
+        catch (Exception ex)
         {
+            error = ex.Message;
             return false;
         }
     }
@@ -365,6 +621,9 @@ public class WindowsService(string serviceName)
         string? lpServiceStartName,
         string? lpPassword,
         string? lpDisplayName);
+
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern int RegDeleteTreeW(IntPtr hKey, string lpSubKey);
 
     [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]

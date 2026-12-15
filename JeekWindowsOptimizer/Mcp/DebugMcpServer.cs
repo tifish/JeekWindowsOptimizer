@@ -2112,6 +2112,7 @@ internal static class DebugMcpServer
             $"deleted={deleted}\n"
             + $"name={item.Name}\n"
             + $"kind={item.Kind}\n"
+            + $"warning={item.WarningMessage ?? ""}\n"
             + $"error={item.ErrorMessage ?? ""}\n"
             + $"remainingTotal={RequireMainVm().StartupTotalCount}");
         return ToolText(summary, !deleted);
@@ -2319,9 +2320,16 @@ internal static class DebugMcpServer
         if (item.Kind == StartupItemKind.Driver)
         {
             var start = (int?)new WindowsService(item.Name).GetStartModeFromRegistry();
-            sb.AppendLine($"  start={start} bootCritical={start is 0 or 1} protected={item.ReadOnlyReasonKey == "StartupStatusBootCritical"}");
+            var highRiskDelete = item.DeleteTarget is ServiceDeleteTarget { RequiresHighRiskBootDriverConfirmation: true };
+            sb.AppendLine($"  start={start} bootCritical={start is 0 or 1} protected={!item.CanToggle} readOnlyReason={item.ReadOnlyReasonKey ?? ""} highRiskDelete={highRiskDelete}");
             if (start == 4)
                 sb.AppendLine($"  restoreStart={StartupLocalState.RecallServiceStart(item.Name)}");
+        }
+        else if (item.Kind == StartupItemKind.Service)
+        {
+            var launchProtected = ServiceRegistryScanner.ReadLaunchProtectedRaw(item.Name);
+            if (launchProtected > 0)
+                sb.AppendLine($"  launchProtected={ServiceRegistryScanner.DescribeLaunchProtected(launchProtected)}");
         }
         sb.AppendLine($"  applying={item.IsApplying} deleting={item.IsDeleting} runningOnce={item.IsRunningOnce} canChoose={item.CanChoose} canDeleteNow={item.CanDeleteNow} canRunOnceAndDeleteNow={item.CanRunOnceAndDeleteNow}");
         if (item.IsScheduledTask)
