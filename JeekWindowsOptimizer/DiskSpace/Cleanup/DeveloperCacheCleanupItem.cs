@@ -51,7 +51,6 @@ public sealed class DeveloperCacheCleanupItem : DiskSpaceCleanupItem
             "Pub" => ["dart", "flutter"],
             "Playwright" => ["chrome-headless-shell"],
             "HuggingFace" => ["python", "pythonw", "huggingface-cli"],
-            "UnrealEngine" => ["UnrealEditor", "UE4Editor", "UnrealEditor-Cmd", "zenserver"],
             "AzureFunctionsTools" => ["devenv", "func"],
             "JetBrains" => ["rider64", "idea64", "pycharm64", "webstorm64", "clion64", "goland64", "datagrip64", "phpstorm64", "rubymine64", "rustrover64"],
             "VsComponentModel" => ["devenv"],

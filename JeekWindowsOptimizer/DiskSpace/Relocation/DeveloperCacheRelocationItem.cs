@@ -10,13 +10,14 @@ namespace JeekWindowsOptimizer;
 public sealed class DeveloperCacheRelocationItem : DiskSpaceRelocationItem
 {
     public new const string DeveloperRelocationGroup = DiskSpaceRelocationItem.DeveloperRelocationGroup;
+    public new const string GameEngineRelocationGroup = DiskSpaceRelocationItem.GameEngineRelocationGroup;
 
     private readonly DeveloperCacheRelocationStorage _storage;
     private string _defaultLocation;
 
     public string Kind { get; }
 
-    public override string GroupNameKey => DeveloperRelocationGroup;
+    public override string GroupNameKey => DeveloperCacheRelocationStorage.GetSpec(Kind).GroupNameKey;
     public override string NameKey => "DeveloperRelocation" + Kind + "Name";
     public override string DescriptionKey => "DeveloperRelocation" + Kind + "Description";
     public override string DefaultLocationText => _defaultLocation;
@@ -30,9 +31,11 @@ public sealed class DeveloperCacheRelocationItem : DiskSpaceRelocationItem
         {
             var spec = DeveloperCacheRelocationStorage.GetSpec(Kind);
             var baseNotice = Localizer.Get(
-                spec.EnvVarName is not null
-                    ? "DeveloperRelocationEnvNotice"
-                    : "DeveloperRelocationMavenNotice"
+                spec.GroupNameKey == GameEngineRelocationGroup
+                    ? "GameEngineRelocationEnvNotice"
+                    : spec.EnvVarName is not null
+                        ? "DeveloperRelocationEnvNotice"
+                        : "DeveloperRelocationMavenNotice"
             );
             var ssdHint = Localizer.Get(
                 spec.IsHeavyBuildCache

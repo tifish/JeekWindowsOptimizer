@@ -870,8 +870,6 @@ DeveloperPlaywrightCleanupName	Playwright browser binaries	Playwright 浏览器�
 DeveloperPlaywrightCleanupDescription	Clears downloaded browsers under LocalAppData\ms-playwright (or PLAYWRIGHT_BROWSERS_PATH). Re-run "playwright install" when browser automation tests need them again.	清理 LocalAppData\ms-playwright（或 PLAYWRIGHT_BROWSERS_PATH）中下载的自动化测试浏览器。需要时执行 playwright install 即可重新下载。
 DeveloperHuggingFaceCleanupName	Hugging Face Hub model cache	Hugging Face 模型与文件缓存
 DeveloperHuggingFaceCleanupDescription	Clears only the hub cache folder under .cache\huggingface (or HF_HOME / HUGGINGFACE_HUB_CACHE) while keeping your auth token intact. Models can be large and will re-download on next use.	仅清理 .cache\huggingface（或 HF_HOME / HUGGINGFACE_HUB_CACHE）下的 hub 模型缓存，保留登录凭据（token）。模型体积通常较大，清理后下次使用需重新下载。
-DeveloperUnrealEngineCleanupName	Unreal Engine DDC & Zen data cache	Unreal Engine DDC 与 Zen 本地缓存
-DeveloperUnrealEngineCleanupDescription	Clears LocalAppData\UnrealEngine\Common\DerivedDataCache and Zen\Data while keeping Zen\Install binaries and projects intact (close Unreal Editor and zenserver first). Shaders and derived data rebuild on next project open.	清理 Unreal Engine 的 DerivedDataCache 与 Zen\Data 本地缓存，保留 Zen\Install 可执行程序与工程文件（请先关闭 Unreal Editor 与 zenserver 进程）。下次打开工程时会重新构建派生数据与着色器。
 DeveloperAzureFunctionsToolsCleanupName	Azure Functions Core Tools cache	Azure Functions Core Tools 发行包缓存
 DeveloperAzureFunctionsToolsCleanupDescription	Clears downloaded Core Tools releases under LocalAppData\AzureFunctionsTools\Releases while keeping feed metadata intact (close Visual Studio and func first). Visual Studio re-downloads needed versions on demand.	清理 LocalAppData\AzureFunctionsTools\Releases 中已下载的多版本 Core Tools（请先关闭 VS 与 func）。下次调试 Azure Functions 时 Visual Studio 会按需自动重新下载。
 DeveloperJetBrainsCleanupName	JetBrains IDE caches	JetBrains IDE 索引与运行缓存
@@ -1067,9 +1065,11 @@ StartupServiceRunStopping	Stopping	正在停止
 StartupServiceRunPausing	Pausing	正在暂停
 StartupServiceRunResuming	Resuming	正在恢复
 DiskSpaceDeveloperRelocation	Move developer environments & caches	开发环境与缓存迁移
+DiskSpaceGameEngineRelocation	Game Engines	游戏引擎
 DiskSpaceGroupTargetDrive	Target drive:	目标盘：
 DiskSpaceGroupTargetDriveTooltip	Applies this target drive to all visible idle items in this group.	将本组所有可见且空闲的迁移项统一切换到此目标盘。
 DeveloperRelocationEnvNotice	Close related IDEs, compilers, and terminals first. After moving, newly opened terminals and IDEs use the new location automatically; restart already-open ones to pick up the updated environment variable.	请先关闭相关 IDE、编译工具与终端。迁移完成后，新打开的终端和 IDE 会自动使用新路径；已打开的窗口需重启才能生效。
+GameEngineRelocationEnvNotice	Close Unreal Editor and related engine processes (such as zenserver) first. After moving, newly launched Unreal Editor instances use the new location automatically; restart already-open ones to pick up the updated environment variable.	请先关闭 Unreal Editor 及相关引擎进程（如 zenserver）。迁移完成后，新启动的 Unreal Editor 会自动使用新路径；已打开的编辑器需重启才能生效。
 DeveloperRelocationMavenNotice	Close Maven and Java IDEs first. This updates only <localRepository> in .m2\settings.xml while keeping your mirrors, servers, and credentials intact.	请先关闭 Maven 与 Java IDE。本操作仅更新 .m2\settings.xml 中的 <localRepository>，保留原有镜像、服务器与凭据配置。
 DeveloperRelocationSsdRecommended	Tip: build and dependency caches perform best on an SSD.	提示：依赖与编译缓存建议迁移到 SSD 以保持构建速度。
 DeveloperRelocationHddAcceptable	Tip: an SSD is faster, though an HDD is usually acceptable for large models or downloaded packages.	提示：优先选 SSD，但模型或下载包放在大容量 HDD 上也完全可用。
@@ -1091,6 +1091,8 @@ DeveloperRelocationPubName	Dart / Flutter Pub cache	Dart / Flutter Pub 缓存
 DeveloperRelocationPubDescription	Moves the Pub package cache to <Drive>:\UserProfile\AppData\Local\Pub\Cache using PUB_CACHE so Flutter and Dart projects stay usable without re-running pub get.	通过 PUB_CACHE 将 Dart / Flutter 包缓存迁移到 <盘>:\UserProfile\AppData\Local\Pub\Cache，无需重新拉取依赖。
 DeveloperRelocationUnrealEngineDdcName	Unreal Engine DerivedDataCache (DDC)	Unreal Engine 派生数据缓存（DDC）
 DeveloperRelocationUnrealEngineDdcDescription	Moves Unreal Engine's local DerivedDataCache to <Drive>:\UserProfile\AppData\Local\UnrealEngine\Common\DerivedDataCache using UE-LocalDataCachePath so projects do not need to recompile shaders from scratch.	通过 UE-LocalDataCachePath 将 Unreal Engine 本地 DerivedDataCache 迁移到 <盘>:\UserProfile\AppData\Local\UnrealEngine\Common\DerivedDataCache，避免重编耗时数小时的着色器与派生数据。
+DeveloperRelocationUnrealEngineZenName	Unreal Engine Zen storage data	Unreal Engine Zen 存储数据
+DeveloperRelocationUnrealEngineZenDescription	Moves Unreal Engine's Zen storage data (Zen\Data) to <Drive>:\UserProfile\AppData\Local\UnrealEngine\Common\Zen\Data using UE-ZenDataPath while keeping Zen\Install binaries intact.	通过 UE-ZenDataPath 将 Unreal Engine 的 Zen 存储数据（Zen\Data）迁移到 <盘>:\UserProfile\AppData\Local\UnrealEngine\Common\Zen\Data，保留 Zen\Install 可执行程序不变。
 DeveloperRelocationUvName	uv Python package cache	uv Python 包缓存
 DeveloperRelocationUvDescription	Moves uv's cache to <Drive>:\UserProfile\AppData\Local\uv\cache using UV_CACHE_DIR. Moving it onto the same drive as your Python projects also enables fast NTFS hardlinks.	通过 UV_CACHE_DIR 将 uv 包缓存迁移到 <盘>:\UserProfile\AppData\Local\uv\cache；迁至与项目相同的磁盘还可启用 NTFS 硬链接加速装包。
 DeveloperRelocationPipName	pip download & wheel cache	pip 下载与 wheel 缓存

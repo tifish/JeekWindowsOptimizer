@@ -46,6 +46,7 @@ public abstract partial class DiskSpaceRelocationItem : DiskSpaceItem
     public const string UserFolderRelocationGroup = "DiskSpaceUserFolderRelocation";
     public const string SystemRelocationGroup = "DiskSpaceSystemRelocation";
     public const string DeveloperRelocationGroup = "DiskSpaceDeveloperRelocation";
+    public const string GameEngineRelocationGroup = "DiskSpaceGameEngineRelocation";
 
     /// <summary>
     ///     Maps <paramref name="sourcePath" /> onto <paramref name="driveRoot" /> preserving its

@@ -9,7 +9,7 @@ namespace JeekWindowsOptimizer;
 internal sealed class DeveloperCachePaths
 {
     internal static readonly string[] Kinds = ["Pip", "Uv", "Npm", "Npx", "Yarn", "Bun", "Gradle", "GradleDistributions",
-        "Maven", "Cargo", "GoBuild", "GoMod", "Pub", "Playwright", "HuggingFace", "UnrealEngine", "AzureFunctionsTools",
+        "Maven", "Cargo", "GoBuild", "GoMod", "Pub", "Playwright", "HuggingFace", "AzureFunctionsTools",
         "JetBrains", "VsComponentModel", "VsCode", "PackageCache", "PackageManagers"];
     internal string User { get; }
     internal string Local { get; }
@@ -86,7 +86,6 @@ internal sealed class DeveloperCachePaths
         "Pub" => [Override("PUB_CACHE", Path.Join(Local, "Pub", "Cache"))],
         "Playwright" => _environment("PLAYWRIGHT_BROWSERS_PATH") == "0" ? [] : [Override("PLAYWRIGHT_BROWSERS_PATH", Path.Join(Local, "ms-playwright"))],
         "HuggingFace" => [HuggingFaceCache()],
-        "UnrealEngine" => [Override("UE-LocalDataCachePath", Path.Join(Local, "UnrealEngine", "Common", "DerivedDataCache")), Path.Join(Local, "UnrealEngine", "Common", "Zen", "Data")],
         "AzureFunctionsTools" => [Path.Join(Local, "AzureFunctionsTools", "Releases")],
         "JetBrains" => JetBrainsCaches(),
         "VsComponentModel" => VisualStudioCaches(),
@@ -166,8 +165,7 @@ internal sealed class DeveloperCachePaths
         }
         foreach (var root in new[] { User, Local, Roaming, Shared, Path.Join(User, ".m2"), Path.Join(User, ".cargo"),
             Path.Join(User, ".gradle"), Path.Join(User, ".bun"), Path.Join(User, "go"),
-            Path.Join(User, ".cache", "huggingface"), Path.Join(Local, "UnrealEngine"),
-            Path.Join(Local, "UnrealEngine", "Common", "Zen"), Path.Join(Local, "JetBrains") })
+            Path.Join(User, ".cache", "huggingface"), Path.Join(Local, "JetBrains") })
             if (string.Equals(full, root, StringComparison.OrdinalIgnoreCase)
                 || root.StartsWith(full + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
                 throw new IOException("Cache path overlaps a protected directory.");

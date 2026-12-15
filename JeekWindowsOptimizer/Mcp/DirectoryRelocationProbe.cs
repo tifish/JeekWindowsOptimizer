@@ -217,7 +217,7 @@ internal static partial class DirectoryRelocationProbe
             CleanupDirectory(kfSandbox);
         }
 
-        // Dedicated migrators: WSL (no junction fallback), Docker (exact + ancestor + descendant), all 14 dev caches (exact + ancestor)
+        // Dedicated migrators: WSL (no junction fallback), Docker (exact + ancestor + descendant), all 15 developer & game engine caches (exact + ancestor)
         var wsl = RelocationPathMapper.Resolve($@"{local}\Packages\Ubuntu\LocalState", "D", ctx);
         Check(wsl.Route == RelocationRouteKind.DedicatedWsl && !wsl.AllowJunctionFallback,
             "WSL distro detected as DedicatedWsl with AllowJunctionFallback=false");
@@ -234,7 +234,7 @@ internal static partial class DirectoryRelocationProbe
         Check(dockerWslAncestor.Route == RelocationRouteKind.DedicatedDocker,
             "Docker\\wsl ancestor directory detected as DedicatedDocker");
 
-        Check(DeveloperCacheRelocationStorage.Specs.Length == 14, "14 developer cache specs present");
+        Check(DeveloperCacheRelocationStorage.Specs.Length == 15, "15 dedicated cache relocation specs present");
         foreach (var spec in DeveloperCacheRelocationStorage.Specs)
         {
             var defPath = devStorage.GetDefaultLocation(spec.Kind);
@@ -243,8 +243,29 @@ internal static partial class DirectoryRelocationProbe
                 && devRoute.AllowJunctionFallback
                 && devRoute.DedicatedKind == spec.Kind
                 && devRoute.DedicatedItemNameKey == "DeveloperRelocation" + spec.Kind + "Name",
-                $"developer cache {spec.Kind} detected as DedicatedDeveloperCache with AllowJunctionFallback=true");
+                $"dedicated cache {spec.Kind} detected as DedicatedDeveloperCache with AllowJunctionFallback=true");
         }
+        // Independent UE DDC vs UE Zen dedicated routing & Zen\Install exclusion.
+        var ueDdcRoute = RelocationPathMapper.Resolve($@"{local}\UnrealEngine\Common\DerivedDataCache", "D", ctx);
+        Check(ueDdcRoute.Route == RelocationRouteKind.DedicatedDeveloperCache
+            && ueDdcRoute.DedicatedKind == "UnrealEngineDdc"
+            && ueDdcRoute.DedicatedItemNameKey == "DeveloperRelocationUnrealEngineDdcName"
+            && string.Equals(ueDdcRoute.MappedTargetPath, @"D:\UserProfile\AppData\Local\UnrealEngine\Common\DerivedDataCache", StringComparison.OrdinalIgnoreCase),
+            "UE DDC resolves to DeveloperRelocationUnrealEngineDdcName");
+        var ueZenRoute = RelocationPathMapper.Resolve($@"{local}\UnrealEngine\Common\Zen\Data", "D", ctx);
+        Check(ueZenRoute.Route == RelocationRouteKind.DedicatedDeveloperCache
+            && ueZenRoute.DedicatedKind == "UnrealEngineZen"
+            && ueZenRoute.DedicatedItemNameKey == "DeveloperRelocationUnrealEngineZenName"
+            && string.Equals(ueZenRoute.MappedTargetPath, @"D:\UserProfile\AppData\Local\UnrealEngine\Common\Zen\Data", StringComparison.OrdinalIgnoreCase),
+            "UE Zen\\Data resolves to DeveloperRelocationUnrealEngineZenName");
+        var ueZenAncestor = RelocationPathMapper.Resolve($@"{local}\UnrealEngine\Common\Zen", "D", ctx);
+        Check(ueZenAncestor.Route == RelocationRouteKind.DedicatedDeveloperCache
+            && ueZenAncestor.DedicatedKind == "UnrealEngineZen"
+            && ueZenAncestor.DedicatedItemNameKey == "DeveloperRelocationUnrealEngineZenName",
+            "UE Zen ancestor resolves to DeveloperRelocationUnrealEngineZenName");
+        var ueZenInstall = RelocationPathMapper.Resolve($@"{local}\UnrealEngine\Common\Zen\Install", "D", ctx);
+        Check(ueZenInstall.Route == RelocationRouteKind.DirectoryJunction && ueZenInstall.DedicatedKind is null,
+            "UE Zen\\Install does not falsely match UE Zen\\Data migrator");
         // P1-2: Developer cache ancestor containment (.nuget, .cache, .m2, go)
         foreach (var ancestorPath in new[] { $@"{alice}\.nuget", $@"{alice}\.cache", $@"{alice}\.m2", $@"{alice}\go" })
         {
@@ -253,7 +274,7 @@ internal static partial class DirectoryRelocationProbe
                 $"developer cache ancestor '{ancestorPath}' detected as DedicatedDeveloperCache (got {ancRoute.Route})");
         }
 
-        return "PASS path_rules: 6 user folders, KnownFolder restore plan, %USERPROFILE% subdirs, Alice2 & C:\\UserProfile boundaries, other-user/Public/Games/ProgramData, cross-drive/restore, WSL/Docker+ancestor/14 dev caches+ancestor";
+        return "PASS path_rules: 6 user folders, KnownFolder restore plan, %USERPROFILE% subdirs, Alice2 & C:\\UserProfile boundaries, other-user/Public/Games/ProgramData, cross-drive/restore, WSL/Docker+ancestor/15 dev & game-engine caches+ancestor (incl. independent UE DDC & UE Zen)";
     }
 
     // -------------------- 2. guard --------------------

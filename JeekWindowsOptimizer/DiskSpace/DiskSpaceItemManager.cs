@@ -110,7 +110,6 @@ public static class DiskSpaceItemManager
             new DeveloperCacheCleanupItem("Pub"),
             new DeveloperCacheCleanupItem("Playwright"),
             new DeveloperCacheCleanupItem("HuggingFace"),
-            new DeveloperCacheCleanupItem("UnrealEngine"),
             new DeveloperCacheCleanupItem("AzureFunctionsTools"),
             new DeveloperCacheCleanupItem("JetBrains"),
             new DeveloperCacheCleanupItem("VsComponentModel"),

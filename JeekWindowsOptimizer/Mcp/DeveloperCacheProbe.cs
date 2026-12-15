@@ -38,7 +38,6 @@ internal static class DeveloperCacheProbe
                 Write(Path.Join(local, "Microsoft", "VisualStudio", "17.0_test", "privateregistry.bin")),
                 Write(Path.Join(local, "Microsoft", "VisualStudio", "unrecognized", "ComponentModelCache", "keep")),
                 Write(Path.Join(local, "JetBrains", "Rider2025.1", "log", "keep.log")),
-                Write(Path.Join(local, "UnrealEngine", "Common", "Zen", "Install", "zenserver.exe")),
                 Write(Path.Join(local, "AzureFunctionsTools", "feed-v4.json")),
                 Write(Path.Join(shared, "Microsoft", "VisualStudio", "Packages", "_Instances", "keep")),
                 Write(Path.Join(shared, "Installer", "keep.msi")),
@@ -162,10 +161,14 @@ internal static class DeveloperCacheProbe
             };
             foreach (var kind in AiToolVersionCleanup.Kinds)
                 expectedDefaultChecked.Add("AiTool" + kind + "CleanupName");
+            Check(!DeveloperCachePaths.Kinds.Contains("UnrealEngine", StringComparer.Ordinal),
+                "UnrealEngine cleanup kind removed");
+            Check(items.All(i => !string.Equals(i.NameKey, "DeveloperUnrealEngineCleanupName", StringComparison.Ordinal)),
+                "UnrealEngine cleanup item not registered");
             Check(developer.Count == DeveloperCachePaths.Kinds.Length + 3 + AiToolVersionCleanup.Kinds.Length + 1
                 && developer.All(i => !i.HasExplicitCheckedChoice && i.IsChecked == expectedDefaultChecked.Contains(i.NameKey)),
                 "NuGet, AI tools, and Electron AI editor caches included with expected default checked states");
-            return $"PASS developer: all {DeveloperCachePaths.Kinds.Length} caches measured/cleaned in isolation; settings, Zen\\Install, HF token, sources, IDE backups and installer metadata preserved; locked files/retry, process guard, links, protected/project overrides, npm/Maven/env paths, unique rows and expected default selections";
+            return $"PASS developer: all {DeveloperCachePaths.Kinds.Length} caches measured/cleaned in isolation (UnrealEngine cleanup removed); settings, HF token, sources, IDE backups and installer metadata preserved; locked files/retry, process guard, links, protected/project overrides, npm/Maven/env paths, unique rows and expected default selections";
         }
         finally { Directory.Delete(root, recursive: true); }
     }

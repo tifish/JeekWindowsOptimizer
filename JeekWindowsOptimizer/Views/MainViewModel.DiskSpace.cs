@@ -409,6 +409,17 @@ public partial class MainViewModel
         UpdateTrackedQueueItem(null);
     }
 
+    private static int GetDiskSpaceGroupOrder(string groupNameKey) => groupNameKey switch
+    {
+        "DiskSpaceCleanup" => 0,
+        DeveloperCacheCleanupItem.DeveloperGroup => 1,
+        DiskSpaceRelocationItem.UserFolderRelocationGroup => 2,
+        DiskSpaceRelocationItem.SystemRelocationGroup => 3,
+        DiskSpaceRelocationItem.DeveloperRelocationGroup => 4,
+        DiskSpaceRelocationItem.GameEngineRelocationGroup => 5,
+        _ => int.MaxValue,
+    };
+
     internal void AddDiskSpaceItem(DiskSpaceItem item, bool insertBeforeDeveloperCaches = false)
     {
         if (!_probe && item is DiskSpaceCleanupItem cleanupItem
@@ -419,7 +430,12 @@ public partial class MainViewModel
         {
             group = new DiskSpaceGroup(item.GroupNameKey, [item]);
             group.SetTargetDriveSelectedHandler(OnDiskSpaceGroupTargetDriveSelected, BatchDiskSpaceChanges);
-            AllDiskSpaceGroups.Add(group);
+            var order = GetDiskSpaceGroupOrder(item.GroupNameKey);
+            var groupInsertIndex = 0;
+            while (groupInsertIndex < AllDiskSpaceGroups.Count
+                && GetDiskSpaceGroupOrder(AllDiskSpaceGroups[groupInsertIndex].NameKey) <= order)
+                groupInsertIndex++;
+            AllDiskSpaceGroups.Insert(groupInsertIndex, group);
         }
         else if (insertBeforeDeveloperCaches)
         {

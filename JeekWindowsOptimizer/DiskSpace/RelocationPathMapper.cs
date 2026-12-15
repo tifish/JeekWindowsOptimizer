@@ -114,7 +114,7 @@ internal sealed class RelocationPathMapperContext
 ///     Unified path mapping &amp; relocation route resolver:
 ///     1) The 6 system user folders map to &lt;TargetDrive&gt;:\UserProfile\&lt;CanonicalName&gt; via Shell redirect.
 ///     2) Other subdirectories strictly under %USERPROFILE%\ map to &lt;TargetDrive&gt;:\UserProfile\&lt;RelPath&gt;
-///        (identifying dedicated WSL/Docker/14 Developer Cache migrators; all except WSL allow Junction fallback).
+///        (identifying dedicated WSL/Docker/Developer &amp; Game Engine Cache migrators; all except WSL allow Junction fallback).
 ///     3) All other C: directories (including other users, Public, Games, Tools, ProgramData) preserve the exact
 ///        relative path structure with only the drive letter replaced.
 ///     Supports restoring to C: and cross-drive retargeting (D:\... -&gt; E:\...).
@@ -191,7 +191,7 @@ internal static class RelocationPathMapper
             ? MapPath(normalizedSource, targetDriveRoot, systemDriveRoot, userProfile)
             : null;
 
-        // 2. Check dedicated migrators (WSL -> Docker -> 14 Developer Caches).
+        // 2. Check dedicated migrators (WSL -> Docker -> Developer & Game Engine Caches).
         //    Check both the anchor path and any relocated junction target.
         var matchCandidates = normalizedJunctionTarget is not null
             ? new[] { normalizedSource, normalizedJunctionTarget }
@@ -245,7 +245,7 @@ internal static class RelocationPathMapper
             }
         }
 
-        // 2c. 14 Developer Caches: dedicated env-var/config migrator, allows Junction fallback after confirmation.
+        // 2c. Developer & Game Engine Caches: dedicated env-var/config migrator, allows Junction fallback after confirmation.
         foreach (var (kind, defPath, curPath) in ctx.DeveloperCaches)
         {
             var normDef = DirectoryJunction.NormalizeDisplayPath(defPath);

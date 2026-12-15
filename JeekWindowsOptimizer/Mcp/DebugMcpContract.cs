@@ -139,7 +139,7 @@ public static class DebugMcpContract
             new()),
         Tool("virtual_disk_migration_probe", "Test WSL orchestration and real Docker disk copy/junction/restore against isolated temporary fixtures. Does not move installed distributions or Docker data.", new()),
         Tool("wsl_native_migration_probe", "Create a random temporary WSL 2 distribution, migrate it across two NTFS drives and back, verify its exported filesystem, then unregister only that fixture. Does not move user distributions.", new()),
-        Tool("developer_cache_migration_probe", "Test dynamic discovery, native env-var/Maven relocation, internal symlink preservation, read-only files, safety guards, and rollback for developer cache relocation against isolated temporary fixtures. Does not modify real user caches or environment variables.", new()),
+        Tool("developer_cache_migration_probe", "Test dynamic discovery, native env-var/Maven relocation, internal symlink preservation, read-only files, safety guards, and rollback for developer and game engine cache relocation against isolated temporary fixtures. Does not modify real user caches or environment variables.", new()),
         Tool("disk_space_tree_scan",
             "Scan the system drive (or an explicit root) into the directory tree space index using NTFS $MFT with Win32 parallel fallback, returning engine type, elapsed time, totals, relocated directory count, and top-level directory summary.",
             new()
@@ -182,7 +182,7 @@ public static class DebugMcpContract
                 ["junction_delete_mode"] = Prop("string", "Required when deleting a junction: link_only | link_and_target."),
                 ["confirm"] = Prop("boolean", "Must be true to execute the destructive operation."),
                 ["confirm_high_risk"] = Prop("boolean", "Must be true when the path evaluates to Tier 1 HighRisk (default false)."),
-                ["allow_junction_for_dedicated"] = Prop("boolean", "Allow Junction fallback for Docker or developer cache paths instead of their dedicated migrator (default false; WSL never allows Junction)."),
+                ["allow_junction_for_dedicated"] = Prop("boolean", "Allow Junction fallback for Docker, developer cache, or game engine cache paths instead of their dedicated migrator (default false; WSL never allows Junction)."),
                 ["timeout_seconds"] = Prop("integer", "Max seconds to wait (default 1800)."),
             }, ["path", "action", "confirm"]),
         Tool("disk_space_select_subview",

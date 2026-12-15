@@ -52,7 +52,8 @@ internal sealed class DeveloperCacheRelocationStorage
         string Kind,
         string? EnvVarName,
         bool IsHeavyBuildCache,
-        string[] BusyProcesses
+        string[] BusyProcesses,
+        string GroupNameKey = DiskSpaceRelocationItem.DeveloperRelocationGroup
     );
 
     internal static readonly KindSpec[] Specs =
@@ -65,12 +66,13 @@ internal sealed class DeveloperCacheRelocationStorage
         new("GoBuild", "GOCACHE", IsHeavyBuildCache: true, ["go"]),
         new("Playwright", "PLAYWRIGHT_BROWSERS_PATH", IsHeavyBuildCache: false, ["chrome-headless-shell", "playwright"]),
         new("Pub", "PUB_CACHE", IsHeavyBuildCache: true, ["dart", "flutter"]),
-        new("UnrealEngineDdc", "UE-LocalDataCachePath", IsHeavyBuildCache: true, ["UnrealEditor", "UE4Editor", "UnrealEditor-Cmd", "zenserver"]),
         new("Uv", "UV_CACHE_DIR", IsHeavyBuildCache: true, ["uv", "uvx"]),
         new("Pip", "PIP_CACHE_DIR", IsHeavyBuildCache: false, ["pip", "python", "pythonw"]),
         new("Npm", "npm_config_cache", IsHeavyBuildCache: false, ["node"]),
         new("Yarn", "YARN_CACHE_FOLDER", IsHeavyBuildCache: false, ["node"]),
         new("Bun", "BUN_INSTALL_CACHE_DIR", IsHeavyBuildCache: true, ["bun"]),
+        new("UnrealEngineDdc", "UE-LocalDataCachePath", IsHeavyBuildCache: true, ["UnrealEditor", "UE4Editor", "UnrealEditor-Cmd"], DiskSpaceRelocationItem.GameEngineRelocationGroup),
+        new("UnrealEngineZen", "UE-ZenDataPath", IsHeavyBuildCache: true, ["UnrealEditor", "UE4Editor", "UnrealEditor-Cmd", "zenserver"], DiskSpaceRelocationItem.GameEngineRelocationGroup),
     ];
 
     internal static readonly string[] Kinds = Specs.Select(s => s.Kind).ToArray();
@@ -182,6 +184,7 @@ internal sealed class DeveloperCacheRelocationStorage
         "Playwright" => Normalize(Path.Join(Local, "ms-playwright")),
         "Pub" => Normalize(Path.Join(Local, "Pub", "Cache")),
         "UnrealEngineDdc" => Normalize(Path.Join(Local, "UnrealEngine", "Common", "DerivedDataCache")),
+        "UnrealEngineZen" => Normalize(Path.Join(Local, "UnrealEngine", "Common", "Zen", "Data")),
         "Uv" => Normalize(Path.Join(Local, "uv", "cache")),
         "Pip" => Normalize(Path.Join(Local, "pip", "Cache")),
         "Npm" => DefaultNpmLocation(),
@@ -595,7 +598,15 @@ internal sealed class DeveloperCacheRelocationStorage
                 throw new IOException(Localizer.Get("DeveloperCacheUnsafePath"));
         }
 
-        foreach (var root in new[] { User, Local, Roaming, Shared })
+        foreach (var root in new[]
+        {
+            User,
+            Local,
+            Roaming,
+            Shared,
+            Path.Join(Local, "UnrealEngine"),
+            Path.Join(Local, "UnrealEngine", "Common", "Zen"),
+        })
         {
             var normalizedRoot = Normalize(root);
             if (full.Equals(normalizedRoot, StringComparison.OrdinalIgnoreCase)

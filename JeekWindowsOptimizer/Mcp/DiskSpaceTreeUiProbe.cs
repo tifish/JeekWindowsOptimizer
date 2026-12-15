@@ -1889,9 +1889,53 @@ internal static class DiskSpaceTreeUiProbe
         Check(cleanupItemsControl.Items.Contains(gradleItem),
             "JumpDedicated(.gradle) should expose Gradle relocation card in Cleanup view");
 
+        // Verify Game Engines group (independent UE DDC & UE Zen) canonical order, expand-on-jump, and isolated highlighting.
+        var ueDdcItem = probeVm.AllRegisteredDiskSpaceItems.FirstOrDefault(i =>
+            string.Equals(i.NameKey, "DeveloperRelocationUnrealEngineDdcName", StringComparison.OrdinalIgnoreCase));
+        if (ueDdcItem is null)
+        {
+            ueDdcItem = new DeveloperCacheRelocationItem("UnrealEngineDdc");
+            probeVm.AddDiskSpaceItem(ueDdcItem);
+        }
+        var ueZenItem = probeVm.AllRegisteredDiskSpaceItems.FirstOrDefault(i =>
+            string.Equals(i.NameKey, "DeveloperRelocationUnrealEngineZenName", StringComparison.OrdinalIgnoreCase));
+        if (ueZenItem is null)
+        {
+            ueZenItem = new DeveloperCacheRelocationItem("UnrealEngineZen");
+            probeVm.AddDiskSpaceItem(ueZenItem);
+        }
+        probeVm.RefreshDisplayedDiskSpaceGroups();
+        var devGroupIdx = probeVm.DiskSpaceGroups.ToList().FindIndex(g => g.NameKey == DiskSpaceRelocationItem.DeveloperRelocationGroup);
+        var gameEngineGroupIdx = probeVm.DiskSpaceGroups.ToList().FindIndex(g => g.NameKey == DiskSpaceRelocationItem.GameEngineRelocationGroup);
+        Check(devGroupIdx >= 0 && gameEngineGroupIdx > devGroupIdx,
+            $"Game Engines group must appear after Developer Relocation group (dev={devGroupIdx}, gameEngine={gameEngineGroupIdx})");
+        var gameEngineGroup = probeVm.DiskSpaceGroups[gameEngineGroupIdx];
+        Check(gameEngineGroup.Items.Contains(ueDdcItem) && gameEngineGroup.Items.Contains(ueZenItem),
+            "Game Engines group must contain both UE DDC and UE Zen items");
+        gameEngineGroup.IsExpanded = false;
+        probeVm.DiskSpaceSubView = DiskSpaceSubViewMode.Tree;
+        await layoutProbeAsync();
+
+        await probeVm.JumpToDedicatedMigratorAsync("DeveloperRelocationUnrealEngineZenName");
+        await Dispatcher.UIThread.InvokeAsync(probeWindow.UpdateLayout, DispatcherPriority.Loaded);
+        await layoutProbeAsync();
+        Check(probeVm.DiskSpaceSubView == DiskSpaceSubViewMode.Cleanup
+            && gameEngineGroup.IsExpanded
+            && ueZenItem.IsLocatedHighlight && !ueDdcItem.IsLocatedHighlight && !gradleItem.IsLocatedHighlight
+            && cleanupItemsControl.Items.Contains(ueZenItem),
+            "JumpToDedicated(UE Zen) should expand Game Engines group and highlight only UE Zen");
+
+        await probeVm.JumpToDedicatedMigratorAsync("DeveloperRelocationUnrealEngineDdcName");
+        await Dispatcher.UIThread.InvokeAsync(probeWindow.UpdateLayout, DispatcherPriority.Loaded);
+        await layoutProbeAsync();
+        Check(ueDdcItem.IsLocatedHighlight && !ueZenItem.IsLocatedHighlight
+            && cleanupItemsControl.Items.Contains(ueDdcItem),
+            "JumpToDedicated(UE DDC) should highlight only UE DDC");
+
         // Restore tree mode & verify clean menu close and cleared highlight state.
         probeVm.ClearDiskSpaceItemHighlight();
-        Check(!gradleItem.IsLocatedHighlight && !downloadsItem.IsLocatedHighlight,
+        Check(!gradleItem.IsLocatedHighlight && !downloadsItem.IsLocatedHighlight
+            && !ueDdcItem.IsLocatedHighlight && !ueZenItem.IsLocatedHighlight,
             "ClearDiskSpaceItemHighlight should clear all highlights cleanly");
         probeVm.DiskSpaceSubView = DiskSpaceSubViewMode.Tree;
         probeWindow.CloseActiveDiskTreeMenu();

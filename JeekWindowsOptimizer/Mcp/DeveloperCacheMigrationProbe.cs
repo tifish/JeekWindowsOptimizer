@@ -293,11 +293,114 @@ internal static class DeveloperCacheMigrationProbe
             Check(rollbackThrew && env.GetUser("UV_CACHE_DIR") is null && File.Exists(uvFile) && !Directory.Exists(uvTarget),
                 "failure before config switch rolls back newly created target and preserves source");
 
-            // 7. UE-LocalDataCachePath sync with DeveloperCachePaths cleanup resolver.
-            var ueTarget = Path.Join(driveD, "UserProfile", "AppData", "Local", "UnrealEngine", "Common", "DerivedDataCache");
-            var cachePaths = new DeveloperCachePaths(user, local, roaming, shared, name => name == "UE-LocalDataCachePath" ? ueTarget : null);
-            Check(cachePaths.Resolve("UnrealEngine").Contains(ueTarget, StringComparer.OrdinalIgnoreCase),
-                "DeveloperCachePaths respects UE-LocalDataCachePath override");
+            // 7. Game Engines group: independent UnrealEngineDdc & UnrealEngineZen discovery,
+            //    scan, move, re-move, restore, Zen\Install protection, and non-interference.
+            var zenInstallExe = Write(Path.Join(local, "UnrealEngine", "Common", "Zen", "Install", "zenserver.exe"), 256);
+            var ueDdcDefault = storage.GetDefaultLocation("UnrealEngineDdc");
+            var ueZenDefault = storage.GetDefaultLocation("UnrealEngineZen");
+            Check(!storage.ShouldDiscover("UnrealEngineDdc") && !storage.ShouldDiscover("UnrealEngineZen"),
+                "UE DDC and Zen stay hidden when neither directory nor env var exists");
+
+            // Creating only DerivedDataCache discovers ONLY UnrealEngineDdc.
+            var ueDdcFile = Write(Path.Join(ueDdcDefault, "0", "0", "shader.bin"), 2048);
+            Check(storage.ShouldDiscover("UnrealEngineDdc") && !storage.ShouldDiscover("UnrealEngineZen"),
+                "creating only DerivedDataCache discovers UE DDC independently of UE Zen");
+
+            // Creating Zen\Data independently discovers UnrealEngineZen as well.
+            var ueZenFile = Write(Path.Join(ueZenDefault, "cas", "chunk.dat"), 3072);
+            Check(storage.ShouldDiscover("UnrealEngineDdc") && storage.ShouldDiscover("UnrealEngineZen"),
+                "UE DDC and UE Zen are both discovered independently");
+
+            var ueDdcItem = new DeveloperCacheRelocationItem("UnrealEngineDdc", storage);
+            var ueZenItem = new DeveloperCacheRelocationItem("UnrealEngineZen", storage);
+            await ueDdcItem.RefreshAsync();
+            await ueZenItem.RefreshAsync();
+            Check(ueDdcItem.GroupNameKey == DiskSpaceRelocationItem.GameEngineRelocationGroup
+                && ueZenItem.GroupNameKey == DiskSpaceRelocationItem.GameEngineRelocationGroup,
+                "both UE DDC and UE Zen belong to DiskSpaceGameEngineRelocation group");
+            Check(ueDdcItem.SizeBytes == 2048 && ueDdcItem.IsAtDefaultLocation
+                && ueZenItem.SizeBytes == 3072 && ueZenItem.IsAtDefaultLocation,
+                "UE DDC and UE Zen measure independent sizes at default locations");
+            var realisticStorage = new DeveloperCacheRelocationStorage(
+                user,
+                Path.Join(user, "AppData", "Local"),
+                Path.Join(user, "AppData", "Roaming"),
+                shared,
+                env,
+                _ => false
+            );
+            Check(new DeveloperCacheRelocationItem("UnrealEngineDdc", realisticStorage).GetTargetPath(driveOptionD)
+                .Equals(@"D:\UserProfile\AppData\Local\UnrealEngine\Common\DerivedDataCache", StringComparison.OrdinalIgnoreCase),
+                "UE DDC target path maps to D:\\UserProfile\\AppData\\Local\\UnrealEngine\\Common\\DerivedDataCache");
+            Check(new DeveloperCacheRelocationItem("UnrealEngineZen", realisticStorage).GetTargetPath(driveOptionD)
+                .Equals(@"D:\UserProfile\AppData\Local\UnrealEngine\Common\Zen\Data", StringComparison.OrdinalIgnoreCase),
+                "UE Zen target path maps to D:\\UserProfile\\AppData\\Local\\UnrealEngine\\Common\\Zen\\Data");
+
+            // Move UE DDC to D -> E -> restore default; verify UE Zen and Zen\Install stay untouched.
+            var ueDdcTargetD = Path.Join(driveD, "UserProfile", "AppData", "Local", "UnrealEngine", "Common", "DerivedDataCache");
+            var ueDdcTargetE = Path.Join(driveE, "UserProfile", "AppData", "Local", "UnrealEngine", "Common", "DerivedDataCache");
+            await storage.MoveAsync("UnrealEngineDdc", ueDdcDefault, ueDdcTargetD, isRestore: false, null, CancellationToken.None);
+            Check(env.GetUser("UE-LocalDataCachePath") == ueDdcTargetD
+                && env.GetUser("UE-ZenDataPath") is null
+                && File.Exists(Path.Join(ueDdcTargetD, "0", "0", "shader.bin"))
+                && !Directory.Exists(ueDdcDefault)
+                && File.Exists(ueZenFile)
+                && File.Exists(zenInstallExe),
+                "moving UE DDC updates only UE-LocalDataCachePath and leaves UE Zen and Zen\\Install untouched");
+            await storage.MoveAsync("UnrealEngineDdc", ueDdcTargetD, ueDdcTargetE, isRestore: false, null, CancellationToken.None);
+            Check(env.GetUser("UE-LocalDataCachePath") == ueDdcTargetE
+                && File.Exists(Path.Join(ueDdcTargetE, "0", "0", "shader.bin"))
+                && !Directory.Exists(ueDdcTargetD),
+                "re-moving UE DDC across drives succeeds");
+            await storage.MoveAsync("UnrealEngineDdc", ueDdcTargetE, ueDdcDefault, isRestore: true, null, CancellationToken.None);
+            Check(env.GetUser("UE-LocalDataCachePath") is null
+                && File.Exists(ueDdcFile)
+                && !Directory.Exists(ueDdcTargetE),
+                "restoring UE DDC clears UE-LocalDataCachePath and restores default files");
+
+            // Move UE Zen to D -> E -> restore default; verify UE DDC and Zen\Install stay untouched.
+            var ueZenTargetD = Path.Join(driveD, "UserProfile", "AppData", "Local", "UnrealEngine", "Common", "Zen", "Data");
+            var ueZenTargetE = Path.Join(driveE, "UserProfile", "AppData", "Local", "UnrealEngine", "Common", "Zen", "Data");
+            await storage.MoveAsync("UnrealEngineZen", ueZenDefault, ueZenTargetD, isRestore: false, null, CancellationToken.None);
+            Check(env.GetUser("UE-ZenDataPath") == ueZenTargetD
+                && env.GetUser("UE-LocalDataCachePath") is null
+                && File.Exists(Path.Join(ueZenTargetD, "cas", "chunk.dat"))
+                && !Directory.Exists(ueZenDefault)
+                && File.Exists(ueDdcFile)
+                && File.Exists(zenInstallExe),
+                "moving UE Zen updates only UE-ZenDataPath and preserves UE DDC and Zen\\Install");
+            await storage.MoveAsync("UnrealEngineZen", ueZenTargetD, ueZenTargetE, isRestore: false, null, CancellationToken.None);
+            Check(env.GetUser("UE-ZenDataPath") == ueZenTargetE
+                && File.Exists(Path.Join(ueZenTargetE, "cas", "chunk.dat"))
+                && !Directory.Exists(ueZenTargetD),
+                "re-moving UE Zen across drives succeeds");
+            await storage.MoveAsync("UnrealEngineZen", ueZenTargetE, ueZenDefault, isRestore: true, null, CancellationToken.None);
+            Check(env.GetUser("UE-ZenDataPath") is null
+                && File.Exists(ueZenFile)
+                && !Directory.Exists(ueZenTargetE)
+                && File.Exists(zenInstallExe),
+                "restoring UE Zen clears UE-ZenDataPath and keeps Zen\\Install intact");
+
+            // Safety guard: rejecting overrides pointing to UnrealEngine or UnrealEngine\Common\Zen (protects Zen\Install).
+            var rejectedZenRoot = false;
+            try { storage.ValidateLocation(Path.Join(local, "UnrealEngine", "Common", "Zen")); }
+            catch (IOException) { rejectedZenRoot = true; }
+            var rejectedUeRoot = false;
+            try { storage.ValidateLocation(Path.Join(local, "UnrealEngine")); }
+            catch (IOException) { rejectedUeRoot = true; }
+            Check(rejectedZenRoot && rejectedUeRoot,
+                "ValidateLocation rejects UnrealEngine and UnrealEngine\\Common\\Zen roots to protect Zen\\Install");
+
+            // Busy-process guard for UE Zen does not falsely block UE DDC, and vice versa.
+            Check(DeveloperCacheRelocationStorage.GetSpec("UnrealEngineZen").BusyProcesses.Contains("zenserver", StringComparer.OrdinalIgnoreCase),
+                "UnrealEngineZen guards zenserver process");
+            busyKind = "UnrealEngineZen";
+            var zenBusyRejected = false;
+            try { storage.ValidateMove("UnrealEngineZen", ueZenDefault, ueZenTargetD, isRestore: false, 3072); }
+            catch (IOException) { zenBusyRejected = true; }
+            storage.ValidateMove("UnrealEngineDdc", ueDdcDefault, ueDdcTargetD, isRestore: false, 2048);
+            busyKind = null;
+            Check(zenBusyRejected, "busy guard on UE Zen blocks UE Zen without blocking UE DDC");
 
             // 8. Group target drive selector: SSD preference for all relocation groups, single-item header hiding,
             //    saved drive precedence, bulk sync across rows, and MachineSettings roundtrip.
@@ -356,6 +459,20 @@ internal static class DeveloperCacheMigrationProbe
                 && userFolderGroup.SelectedGroupTargetDrive?.Root == @"E:\",
                 "user folder relocation group shows header controls and prefers SSD");
 
+            // Game Engines group with both UE DDC & UE Zen shows header controls and prefers SSD;
+            // single-item Game Engines group hides redundant header controls.
+            ueDdcItem.SetTargetDrives(mockDrives, preferredDriveRoot: null, preferSsd: true);
+            ueZenItem.SetTargetDrives(mockDrives, preferredDriveRoot: null, preferSsd: true);
+            var gameEngineGroup = new DiskSpaceGroup(DiskSpaceRelocationItem.GameEngineRelocationGroup, [ueDdcItem, ueZenItem]);
+            gameEngineGroup.RefreshGroupTargetDrives(preferredDriveRoot: null, preferSsd: true);
+            Check(gameEngineGroup.ShowGroupTargetDrive && gameEngineGroup.ShowGroupSelectionActions
+                && gameEngineGroup.SelectedGroupTargetDrive?.Root == @"E:\",
+                "Game Engines group with 2 items shows group target drive & selection actions and prefers SSD");
+            var singleGameEngineGroup = new DiskSpaceGroup(DiskSpaceRelocationItem.GameEngineRelocationGroup, [ueDdcItem]);
+            singleGameEngineGroup.RefreshGroupTargetDrives(preferredDriveRoot: null, preferSsd: true);
+            Check(!singleGameEngineGroup.ShowGroupTargetDrive && !singleGameEngineGroup.ShowGroupSelectionActions,
+                "single-item Game Engines group hides redundant header controls");
+
             // MachineSettings serialization roundtrip for DiskSpaceGroupTargetDrives.
             var machineSettings = new MachineSettings
             {
@@ -364,6 +481,7 @@ internal static class DeveloperCacheMigrationProbe
                     [DiskSpaceRelocationItem.UserFolderRelocationGroup] = @"D:\",
                     [DiskSpaceRelocationItem.SystemRelocationGroup] = @"E:\",
                     [DiskSpaceRelocationItem.DeveloperRelocationGroup] = @"F:\",
+                    [DiskSpaceRelocationItem.GameEngineRelocationGroup] = @"E:\",
                 },
             };
             var roundtrippedMachine = System.Text.Json.JsonSerializer.Deserialize(
@@ -372,21 +490,26 @@ internal static class DeveloperCacheMigrationProbe
             )!;
             Check(roundtrippedMachine.DiskSpaceGroupTargetDrives?[DiskSpaceRelocationItem.UserFolderRelocationGroup] == @"D:\"
                 && roundtrippedMachine.DiskSpaceGroupTargetDrives?[DiskSpaceRelocationItem.SystemRelocationGroup] == @"E:\"
-                && roundtrippedMachine.DiskSpaceGroupTargetDrives?[DiskSpaceRelocationItem.DeveloperRelocationGroup] == @"F:\",
+                && roundtrippedMachine.DiskSpaceGroupTargetDrives?[DiskSpaceRelocationItem.DeveloperRelocationGroup] == @"F:\"
+                && roundtrippedMachine.DiskSpaceGroupTargetDrives?[DiskSpaceRelocationItem.GameEngineRelocationGroup] == @"E:\",
                 "MachineSettings.DiskSpaceGroupTargetDrives JSON roundtrip");
 
-            // 9. Registration & localization verification for all relocation groups and 14 developer kinds.
+            // 9. Registration & localization verification for all relocation groups and 15 developer/game-engine kinds.
             Check(!string.IsNullOrWhiteSpace(Localizer.Get("DiskSpaceGroupTargetDrive"))
                 && Localizer.Get("DiskSpaceGroupTargetDrive") != "DiskSpaceGroupTargetDrive",
                 "group target drive label localized");
             Check(!string.IsNullOrWhiteSpace(Localizer.Get("DiskSpaceGroupTargetDriveTooltip"))
                 && Localizer.Get("DiskSpaceGroupTargetDriveTooltip") != "DiskSpaceGroupTargetDriveTooltip",
                 "group target drive tooltip localized");
+            Check(!string.IsNullOrWhiteSpace(Localizer.Get("GameEngineRelocationEnvNotice"))
+                && Localizer.Get("GameEngineRelocationEnvNotice") != "GameEngineRelocationEnvNotice",
+                "game engine relocation notice localized");
             foreach (var groupKey in new[]
             {
                 DiskSpaceRelocationItem.UserFolderRelocationGroup,
                 DiskSpaceRelocationItem.SystemRelocationGroup,
                 DiskSpaceRelocationItem.DeveloperRelocationGroup,
+                DiskSpaceRelocationItem.GameEngineRelocationGroup,
             })
             {
                 Check(!string.IsNullOrWhiteSpace(Localizer.Get(groupKey)) && Localizer.Get(groupKey) != groupKey,
@@ -404,8 +527,10 @@ internal static class DeveloperCacheMigrationProbe
             var created = DiskSpaceItemManager.CreateItems();
             Check(created.Select(i => i.NameKey).Distinct(StringComparer.Ordinal).Count() == created.Count,
                 "no duplicate NameKey across all DiskSpace items");
+            Check(created.All(i => !string.Equals(i.NameKey, "DeveloperUnrealEngineCleanupName", StringComparison.Ordinal)),
+                "UE cleanup item removed from DiskSpaceItemManager");
 
-            return $"PASS developer_migration: all {DeveloperCacheRelocationStorage.Kinds.Length} relocation specs verified (dynamic discovery, disabled-env skip, NuGet move/re-move/restore, GoMod read-only files, HuggingFace internal symlink preservation & external symlink rejection, Maven XML namespace/credentials preservation, busy-process & occupied-target guards, pre-switch rollback, UE-LocalDataCachePath sync, group target drive selector/SSD default/MachineSettings persistence, localization & registration)";
+            return $"PASS developer_migration: all {DeveloperCacheRelocationStorage.Kinds.Length} relocation specs verified (dynamic discovery, disabled-env skip, NuGet move/re-move/restore, GoMod read-only files, HuggingFace internal symlink preservation & external symlink rejection, Maven XML namespace/credentials preservation, busy-process & occupied-target guards, pre-switch rollback, independent UE DDC & UE Zen in Game Engines group with Zen\\Install guard, group target drive selector/SSD default/MachineSettings persistence, localization & registration)";
         }
         finally
         {
