@@ -3,6 +3,13 @@ setlocal
 cd /d "%~dp0"
 
 rem Release Native AOT publish into publish\. Strips PDBs/LIBs and copies Data/Tools.
+where vswhere.exe >nul 2>&1
+if errorlevel 1 (
+    if exist "%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" (
+        set "PATH=%ProgramFiles(x86)%\Microsoft Visual Studio\Installer;%PATH%"
+    )
+)
+
 rd /s /q "publish" 2>nul
 
 dotnet publish JeekWindowsOptimizer\JeekWindowsOptimizer.csproj -c Release -r win-x64 -o publish
