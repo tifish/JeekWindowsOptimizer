@@ -30,8 +30,15 @@ public sealed class DasEdrItem : OptimizationItem
         );
     }
 
+    public override void PrepareForSafeModeReboot()
+    {
+        DasEdrCleaner.RemoveSafeBootKeys();
+    }
+
     protected override async Task<bool> IsOptimizedChanging(bool value)
     {
+        ClearDeferredSafeModeFlags();
+
         if (!value)
             return false;
 
@@ -43,9 +50,12 @@ public sealed class DasEdrItem : OptimizationItem
 
         if (cleanup.IsFullyCleaned)
         {
-            if (isSafeMode && !InBatching)
+            if (isSafeMode)
             {
-                await PromptReturnToNormalModeAsync();
+                if (InBatching)
+                    ShouldReturnToNormalMode = true;
+                else
+                    await PromptReturnToNormalModeAsync();
             }
             else
             {
@@ -57,8 +67,15 @@ public sealed class DasEdrItem : OptimizationItem
 
         var details = BuildFailureDetails(cleanup.Remaining);
 
-        if (!isSafeMode && !InBatching)
+        if (!isSafeMode)
         {
+            if (InBatching)
+            {
+                ShouldRebootToSafeMode = true;
+                SafeModeRebootReason = $"[{Name}]{details}";
+                return false;
+            }
+
             var choice = await ShowMessageBoxAsync(
                 Localizer.Get("DasSafeModePrompt") + details,
                 ButtonEnum.YesNo,
@@ -93,13 +110,10 @@ public sealed class DasEdrItem : OptimizationItem
                 }
             }
         }
-        else
+        else if (!InBatching)
         {
-            var baseMessage = isSafeMode
-                ? Localizer.Get("DasSafeModeDeleteFailedHint")
-                : string.Format(Localizer.Get("PleaseUninstallDriver"), Name);
             await ShowMessageBoxAsync(
-                baseMessage + details,
+                Localizer.Get("DasSafeModeDeleteFailedHint") + details,
                 ButtonEnum.Ok,
                 Icon.Info
             );

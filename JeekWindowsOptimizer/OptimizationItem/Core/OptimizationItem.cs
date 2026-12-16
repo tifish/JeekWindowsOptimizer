@@ -5,6 +5,7 @@ using Avalonia.Controls.ApplicationLifetimes;
 using CommunityToolkit.Mvvm.ComponentModel;
 using DotNetRun;
 using Jeek.Avalonia.Localization;
+using JeekTools;
 using MsBox.Avalonia;
 using MsBox.Avalonia.Dto;
 using MsBox.Avalonia.Enums;
@@ -274,6 +275,163 @@ public abstract partial class OptimizationItem : ObservableObject
     public bool ShouldUpdateGroupPolicy { get; set; }
     public bool ShouldReboot { get; set; }
     public bool ShouldRestartExplorer { get; set; }
+    public bool ShouldRebootToSafeMode { get; protected set; }
+    public string SafeModeRebootReason { get; protected set; } = "";
+    public bool ShouldReturnToNormalMode { get; protected set; }
+
+    public virtual void PrepareForSafeModeReboot() { }
+
+    public void ClearDeferredSafeModeFlags()
+    {
+        ShouldRebootToSafeMode = false;
+        SafeModeRebootReason = "";
+        ShouldReturnToNormalMode = false;
+    }
+
+    public static async Task PromptRebootToSafeModeAsync(IReadOnlyList<OptimizationItem> items)
+    {
+        if (items.Count == 0)
+            return;
+
+        var details = string.Join(
+            "\n\n",
+            items.Select(i =>
+                string.IsNullOrWhiteSpace(i.SafeModeRebootReason)
+                    ? $"• {i.Name}"
+                    : i.SafeModeRebootReason
+            )
+        );
+
+        var choice = await OptimizationExecutionScheduler.RunAsync(
+            OptimizationExecutionAffinity.Ui,
+            () =>
+                MessageBoxManager
+                    .GetMessageBoxStandard(
+                        new MessageBoxStandardParams
+                        {
+                            ContentTitle = MessageTitle,
+                            ContentMessage = Localizer.Get("BatchSafeModePrompt") + "\n\n" + details,
+                            ButtonDefinitions = ButtonEnum.YesNo,
+                            Icon = Icon.Question,
+                            WindowStartupLocation = WindowStartupLocation.CenterScreen,
+                            Topmost = true,
+                            FontFamily = Localizer.Get("DefaultFontName"),
+                        }
+                    )
+                    .ShowAsync()
+        );
+
+        if (choice != ButtonResult.Yes)
+            return;
+
+        var (configured, bcdDetail) = await OptimizationExecutionScheduler.RunAsync(
+            OptimizationExecutionAffinity.ExclusiveBackground,
+            () =>
+            {
+                foreach (var item in items)
+                    item.PrepareForSafeModeReboot();
+
+                var ok = SafeModeBootHelper.TrySetBootToSafeMode(out var detail);
+                return (ok, detail);
+            }
+        );
+
+        if (configured)
+        {
+            EnvironmentHelper.RebootSystem();
+        }
+        else
+        {
+            await OptimizationExecutionScheduler.RunAsync(
+                OptimizationExecutionAffinity.Ui,
+                () =>
+                    MessageBoxManager
+                        .GetMessageBoxStandard(
+                            new MessageBoxStandardParams
+                            {
+                                ContentTitle = MessageTitle,
+                                ContentMessage = string.Format(
+                                    Localizer.Get("YunTianSafeModeConfigFailed"),
+                                    bcdDetail
+                                ),
+                                ButtonDefinitions = ButtonEnum.Ok,
+                                Icon = Icon.Error,
+                                WindowStartupLocation = WindowStartupLocation.CenterScreen,
+                                Topmost = true,
+                                FontFamily = Localizer.Get("DefaultFontName"),
+                            }
+                        )
+                        .ShowAsync()
+            );
+        }
+    }
+
+    public static async Task PromptReturnToNormalModeAsync(IReadOnlyList<OptimizationItem> items)
+    {
+        if (items.Count == 0)
+            return;
+
+        var names = string.Join("\n", items.Select(i => $"  • {i.Name}"));
+        var choice = await OptimizationExecutionScheduler.RunAsync(
+            OptimizationExecutionAffinity.Ui,
+            () =>
+                MessageBoxManager
+                    .GetMessageBoxStandard(
+                        new MessageBoxStandardParams
+                        {
+                            ContentTitle = MessageTitle,
+                            ContentMessage = Localizer.Get("BatchSafeModeCleanedPrompt") + "\n\n" + names,
+                            ButtonDefinitions = ButtonEnum.YesNo,
+                            Icon = Icon.Success,
+                            WindowStartupLocation = WindowStartupLocation.CenterScreen,
+                            Topmost = true,
+                            FontFamily = Localizer.Get("DefaultFontName"),
+                        }
+                    )
+                    .ShowAsync()
+        );
+
+        if (choice != ButtonResult.Yes)
+            return;
+
+        var (restored, bcdDetail) = await OptimizationExecutionScheduler.RunAsync(
+            OptimizationExecutionAffinity.ExclusiveBackground,
+            () =>
+            {
+                var ok = SafeModeBootHelper.TrySetBootToNormalMode(out var detail);
+                return (ok, detail);
+            }
+        );
+
+        if (restored)
+        {
+            EnvironmentHelper.RebootSystem();
+        }
+        else
+        {
+            await OptimizationExecutionScheduler.RunAsync(
+                OptimizationExecutionAffinity.Ui,
+                () =>
+                    MessageBoxManager
+                        .GetMessageBoxStandard(
+                            new MessageBoxStandardParams
+                            {
+                                ContentTitle = MessageTitle,
+                                ContentMessage = string.Format(
+                                    Localizer.Get("YunTianNormalModeConfigFailed"),
+                                    bcdDetail
+                                ),
+                                ButtonDefinitions = ButtonEnum.Ok,
+                                Icon = Icon.Error,
+                                WindowStartupLocation = WindowStartupLocation.CenterScreen,
+                                Topmost = true,
+                                FontFamily = Localizer.Get("DefaultFontName"),
+                            }
+                        )
+                        .ShowAsync()
+            );
+        }
+    }
 
     public void NotifyLanguageChanged()
     {

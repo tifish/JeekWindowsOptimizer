@@ -265,6 +265,8 @@ DASEDRDescription	Detects MingYu / DAS EDR drivers, services, ShellExt DLLs, Win
 DasSafeModePrompt	Some DAS EDR components are protected and could not be removed in normal mode. Please save and close your work. Would you like to reboot into Safe Mode to remove the remaining artifacts?	部分明御 EDR 组件受自保护或文件锁定限制，无法在常规模式下直接删除。请先保存并关闭工作中的程序，是否立即重启进入安全模式以彻底清除以下残留？
 DasSafeModeCleanedPrompt	DAS EDR has been completely removed in Safe Mode. Would you like to restore normal Windows startup and reboot now?	明御 EDR 已在安全模式下彻底清除。是否恢复 Windows 正常启动并立即重启？
 DasSafeModeDeleteFailedHint	Some DAS EDR files or services still could not be removed in Safe Mode (a file may still be locked by a running process or the Windows Management Instrumentation service). Remaining items:	部分明御 EDR 文件或服务在安全模式下仍未能删除（可能被某个进程或 Windows Management Instrumentation 服务锁定）。剩余项：
+BatchSafeModePrompt	All other optimizations have finished, but the following protected items could not be fully removed in normal mode. Please save and close your work. Would you like to reboot into Safe Mode to remove them?	其余优化项已全部执行完成，但以下受保护项在常规模式下未能彻底清除。请先保存并关闭工作中的程序，是否立即重启进入安全模式以完成清理？
+BatchSafeModeCleanedPrompt	All selected optimizations have finished and the following items were completely removed in Safe Mode. Would you like to restore normal Windows startup and reboot now?	所选优化项已全部执行完成，以下项目已在安全模式下彻底清除。是否恢复 Windows 正常启动并立即重启？
 RisingAntivirusName	Uninstall Rising Antivirus	卸载瑞星杀毒
 RisingAntivirusDescription	Detected by known drivers or services. Third-party antivirus hooks every file read/write and noticeably slows app launches and builds; Windows Defender already covers baseline protection.	通过已知驱动或服务检测。第三方杀毒会拦截每次文件读写，明显拖慢应用启动与编译；卸载后可显著恢复响应速度。
 TencentPCManagerName	Uninstall Tencent PC Manager	卸载腾讯电脑管家

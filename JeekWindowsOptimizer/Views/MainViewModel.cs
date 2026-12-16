@@ -1398,6 +1398,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
             var shouldUpdateGroupPolicy = false;
             var shouldReboot = false;
             var shouldRestartExplorer = false;
+            var safeModeItems = new List<OptimizationItem>();
+            var returnToNormalModeItems = new List<OptimizationItem>();
 
             foreach (var item in itemsToOptimize)
             {
@@ -1416,6 +1418,10 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 shouldUpdateGroupPolicy |= item.ShouldUpdateGroupPolicy;
                 shouldReboot |= item.ShouldReboot;
                 shouldRestartExplorer |= item.ShouldRestartExplorer;
+                if (item.ShouldRebootToSafeMode)
+                    safeModeItems.Add(item);
+                if (item.ShouldReturnToNormalMode)
+                    returnToNormalModeItems.Add(item);
             }
 
             SetStatus("PostOptimizationProcessing");
@@ -1426,7 +1432,19 @@ public partial class MainViewModel : ObservableObject, IDisposable
             if (shouldRestartExplorer)
                 await OptimizationItem.RestartExplorer();
 
-            if (shouldReboot)
+            if (safeModeItems.Count > 0)
+            {
+                await OptimizationItem.PromptRebootToSafeModeAsync(safeModeItems);
+                foreach (var item in safeModeItems)
+                    item.ClearDeferredSafeModeFlags();
+            }
+            else if (returnToNormalModeItems.Count > 0)
+            {
+                await OptimizationItem.PromptReturnToNormalModeAsync(returnToNormalModeItems);
+                foreach (var item in returnToNormalModeItems)
+                    item.ClearDeferredSafeModeFlags();
+            }
+            else if (shouldReboot)
                 await OptimizationItem.PromptReboot();
         }
         finally

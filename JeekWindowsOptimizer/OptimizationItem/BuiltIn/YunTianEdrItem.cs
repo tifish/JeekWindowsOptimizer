@@ -30,8 +30,15 @@ public sealed class YunTianEdrItem : OptimizationItem
         );
     }
 
+    public override void PrepareForSafeModeReboot()
+    {
+        YunTianEdrCleaner.RemoveSafeBootKeys();
+    }
+
     protected override async Task<bool> IsOptimizedChanging(bool value)
     {
+        ClearDeferredSafeModeFlags();
+
         if (!value)
             return false;
 
@@ -43,9 +50,12 @@ public sealed class YunTianEdrItem : OptimizationItem
 
         if (cleanup.IsFullyCleaned)
         {
-            if (isSafeMode && !InBatching)
+            if (isSafeMode)
             {
-                await PromptReturnToNormalModeAsync();
+                if (InBatching)
+                    ShouldReturnToNormalMode = true;
+                else
+                    await PromptReturnToNormalModeAsync();
             }
             else
             {
@@ -57,8 +67,15 @@ public sealed class YunTianEdrItem : OptimizationItem
 
         var details = BuildFailureDetails(cleanup.Remaining);
 
-        if (!isSafeMode && !InBatching)
+        if (!isSafeMode)
         {
+            if (InBatching)
+            {
+                ShouldRebootToSafeMode = true;
+                SafeModeRebootReason = $"[{Name}]{details}";
+                return false;
+            }
+
             var choice = await ShowMessageBoxAsync(
                 Localizer.Get("YunTianSafeModePrompt") + details,
                 ButtonEnum.YesNo,
@@ -93,7 +110,7 @@ public sealed class YunTianEdrItem : OptimizationItem
                 }
             }
         }
-        else
+        else if (!InBatching)
         {
             await ShowMessageBoxAsync(
                 string.Format(Localizer.Get("PleaseUninstallDriver"), Name) + details,
