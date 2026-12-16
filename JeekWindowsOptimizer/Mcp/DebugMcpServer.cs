@@ -178,6 +178,17 @@ internal static class DebugMcpServer
         host.AddTool("service_item_probe", ServiceItemProbeAsync);
         host.AddTool("service_delete", ServiceDeleteAsync);
         host.AddTool("driver_remove_probe", DriverRemoveProbeAsync);
+        host.AddTool("yuntian_edr_status", async _ =>
+        {
+            var task = await OnUiAsync(() => YunTianEdrProbe.RunStatusAsync(RequireMainVm()));
+            return ToolText(await task);
+        });
+        host.AddTool("yuntian_edr_probe", async _ =>
+        {
+            var task = await OnUiAsync(() => YunTianEdrProbe.RunProbeAsync(RequireMainVm()));
+            var text = await task;
+            return ToolText(text, isError: !text.Contains("RESULT: PASS", StringComparison.Ordinal));
+        });
         host.AddTool("group_navigation_probe", async _ =>
         {
             var task = await OnUiAsync(() => GroupNavigationProbe.RunAsync(

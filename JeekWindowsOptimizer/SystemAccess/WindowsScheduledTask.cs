@@ -251,6 +251,67 @@ public static partial class WindowsScheduledTask
         return normalized.StartsWith('\\') ? normalized : "\\" + normalized;
     }
 
+    public static List<(string TaskPath, string Xml)> EnumerateAllTasksWithXml()
+    {
+        var results = new List<(string TaskPath, string Xml)>();
+        try
+        {
+            using var scope = CreateConnectedService();
+            var rootHr = scope.Service.GetFolder("\\", out var rootFolder);
+            if (rootHr < 0 || rootFolder is null)
+                return results;
+
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            CollectFolderTasksWithXml(rootFolder, results, seen, depth: 0);
+        }
+        catch (Exception ex)
+        {
+            Log.ZLogWarning(ex, $"Failed to enumerate scheduled tasks with XML.");
+        }
+
+        return results;
+    }
+
+    private static void CollectFolderTasksWithXml(
+        ITaskFolder folder,
+        List<(string TaskPath, string Xml)> results,
+        HashSet<string> seen,
+        int depth
+    )
+    {
+        if (depth > 12)
+            return;
+
+        if (folder.GetTasks(1, out var tasks) >= 0 && tasks is not null && tasks.get_Count(out var count) >= 0)
+        {
+            for (var i = 1; i <= count; i++)
+            {
+                if (tasks.get_Item(RawVariant.FromInt32(i), out var task) < 0 || task is null)
+                    continue;
+
+                if (task.get_Path(out var taskPath) < 0 || string.IsNullOrWhiteSpace(taskPath))
+                    continue;
+
+                if (!seen.Add(taskPath))
+                    continue;
+
+                if (task.get_Xml(out var xml) >= 0 && !string.IsNullOrEmpty(xml))
+                    results.Add((taskPath, xml));
+            }
+        }
+
+        if (folder.GetFolders(0, out var folders) >= 0 && folders is not null && folders.get_Count(out var folderCount) >= 0)
+        {
+            for (var i = 1; i <= folderCount; i++)
+            {
+                if (folders.get_Item(RawVariant.FromInt32(i), out var child) < 0 || child is null)
+                    continue;
+
+                CollectFolderTasksWithXml(child, results, seen, depth + 1);
+            }
+        }
+    }
+
     public static bool Exists(string fullTaskPath)
     {
         return TryGetTask(fullTaskPath, out _);

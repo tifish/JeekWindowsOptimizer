@@ -42,28 +42,6 @@ ThirdParty	DASEDR	Antivirus	Driver	C:\windows\SYSTEM32\drivers\nfw_*.sys
 	DASEDR		Service	DASAgent
 	DASEDR		Service	dasnfw
 	DASEDR		Service	AgentService
-ThirdParty	YunTianEDR	Antivirus	Driver	C:\Windows\sedisk.sys
-	YunTianEDR		Driver	C:\Windows\SYSTEM32\ProcMon.sys
-	YunTianEDR		Driver	C:\windows\SYSTEM32\vgwdrv.sys
-	YunTianEDR		Driver	C:\Windows\SYSTEM32\ytdisk.sys
-	YunTianEDR		Driver	C:\windows\SYSTEM32\YtMiniFilter.sys
-	YunTianEDR		Driver	C:\Windows\SYSTEM32\drivers\ProcMon.sys
-	YunTianEDR		Driver	C:\windows\SYSTEM32\drivers\vgwdrv.sys
-	YunTianEDR		Driver	C:\Windows\SYSTEM32\drivers\ytdisk.sys
-	YunTianEDR		Driver	C:\windows\SYSTEM32\drivers\YtMiniFilter.sys
-	YunTianEDR		Driver	C:\Windows\SysWOW64\ProcMon.sys
-	YunTianEDR		Driver	C:\windows\SysWOW64\vgwdrv.sys
-	YunTianEDR		Driver	C:\Windows\SysWOW64\ytdisk.sys
-	YunTianEDR		Driver	C:\windows\SysWOW64\YtMiniFilter.sys
-	YunTianEDR		Driver	C:\Windows\SysWOW64\drivers\ProcMon.sys
-	YunTianEDR		Driver	C:\windows\SysWOW64\drivers\vgwdrv.sys
-	YunTianEDR		Driver	C:\Windows\SysWOW64\drivers\ytdisk.sys
-	YunTianEDR		Driver	C:\windows\SysWOW64\drivers\YtMiniFilter.sys
-	YunTianEDR		Driver	C:\windows\SysWOW64\MANC.exe
-	YunTianEDR		Driver	C:\windows\SysWOW64\msres
-	YunTianEDR		Service	YtSvc
-	YunTianEDR		Service	YtMiniFilter
-	YunTianEDR		Service	MANC
 ThirdParty	RisingAntivirus	Antivirus	Driver	C:\WINDOWS\system32\drivers\esmshield.sys
 	RisingAntivirus		Driver	C:\Program Files (x86)\Rising\REC\ep\hookesm.sys
 	RisingAntivirus		Driver	C:\Program Files (x86)\Rising\REC\xav\rsutils.sys
