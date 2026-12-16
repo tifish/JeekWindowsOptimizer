@@ -1,3 +1,4 @@
+using System.IO.Enumeration;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.Marshalling;
 using System.Security.AccessControl;
@@ -40,6 +41,214 @@ public static partial class WindowsScheduledTask
         NotFound,
         AccessDenied,
         Failed,
+    }
+
+    public static bool IsWildcardPattern(string taskPath) =>
+        !string.IsNullOrWhiteSpace(taskPath) && taskPath.IndexOfAny(['*', '?']) >= 0;
+
+    public static List<string> FindMatchingTasks(string taskPathPattern)
+    {
+        var results = new List<string>();
+        if (string.IsNullOrWhiteSpace(taskPathPattern))
+            return results;
+
+        var normalized = NormalizeTaskPath(taskPathPattern);
+        if (!IsWildcardPattern(normalized))
+        {
+            if (Exists(normalized))
+                results.Add(normalized);
+            return results;
+        }
+
+        var segments = normalized.Split('\\', StringSplitOptions.RemoveEmptyEntries);
+        if (segments.Length == 0)
+            return results;
+
+        // Walk starting from the longest literal folder prefix so we never scan the whole tree.
+        var prefixCount = 0;
+        while (
+            prefixCount < segments.Length - 1
+            && segments[prefixCount] != "**"
+            && !IsWildcardPattern(segments[prefixCount])
+        )
+        {
+            prefixCount++;
+        }
+
+        var prefixPath = prefixCount == 0
+            ? "\\"
+            : "\\" + string.Join('\\', segments[..prefixCount]);
+
+        try
+        {
+            using var scope = CreateConnectedService();
+            var folderHr = scope.Service.GetFolder(prefixPath, out var startFolder);
+            if (IsMissingHr(folderHr) || startFolder is null)
+                return results;
+            if (folderHr < 0)
+                Marshal.ThrowExceptionForHR(folderHr);
+
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            MatchFolderSegments(startFolder, segments, prefixCount, results, seen, depth: 0);
+        }
+        catch (Exception ex) when (IsTaskMissing(ex))
+        {
+            return results;
+        }
+        catch (Exception ex)
+        {
+            Log.ZLogWarning(ex, $"Failed to enumerate scheduled tasks matching {taskPathPattern}");
+        }
+
+        return results;
+    }
+
+    internal static bool MatchesTaskPathPattern(string fullTaskPath, string pattern)
+    {
+        if (string.IsNullOrWhiteSpace(fullTaskPath) || string.IsNullOrWhiteSpace(pattern))
+            return false;
+
+        var pathSegments = NormalizeTaskPath(fullTaskPath)
+            .Split('\\', StringSplitOptions.RemoveEmptyEntries);
+        var patternSegments = NormalizeTaskPath(pattern)
+            .Split('\\', StringSplitOptions.RemoveEmptyEntries);
+
+        if (pathSegments.Length == 0 || patternSegments.Length == 0)
+            return false;
+
+        return MatchSegments(pathSegments, 0, patternSegments, 0);
+    }
+
+    private static bool MatchSegments(
+        string[] pathSegments,
+        int pathIndex,
+        string[] patternSegments,
+        int patternIndex
+    )
+    {
+        while (patternIndex < patternSegments.Length)
+        {
+            var pat = patternSegments[patternIndex];
+            if (pat == "**")
+            {
+                // "**" matches zero or more intermediate folder segments (not the final task name).
+                if (patternIndex == patternSegments.Length - 1)
+                    return false;
+
+                for (var nextPath = pathIndex; nextPath < pathSegments.Length; nextPath++)
+                {
+                    if (MatchSegments(pathSegments, nextPath, patternSegments, patternIndex + 1))
+                        return true;
+                }
+
+                return false;
+            }
+
+            if (pathIndex >= pathSegments.Length)
+                return false;
+
+            // Keep folder segments aligned with folder segments and the last segment with the task name.
+            var patIsLast = patternIndex == patternSegments.Length - 1;
+            var pathIsLast = pathIndex == pathSegments.Length - 1;
+            if (patIsLast != pathIsLast)
+                return false;
+
+            if (!FileSystemName.MatchesSimpleExpression(pat, pathSegments[pathIndex], ignoreCase: true))
+                return false;
+
+            pathIndex++;
+            patternIndex++;
+        }
+
+        return pathIndex == pathSegments.Length;
+    }
+
+    private static void MatchFolderSegments(
+        ITaskFolder folder,
+        string[] segments,
+        int segIndex,
+        List<string> results,
+        HashSet<string> seen,
+        int depth
+    )
+    {
+        if (depth > 12 || segIndex >= segments.Length)
+            return;
+
+        var currentSeg = segments[segIndex];
+        if (segIndex == segments.Length - 1)
+        {
+            if (folder.GetTasks(1, out var tasks) < 0 || tasks is null || tasks.get_Count(out var count) < 0)
+                return;
+
+            for (var i = 1; i <= count; i++)
+            {
+                if (tasks.get_Item(RawVariant.FromInt32(i), out var task) < 0 || task is null)
+                    continue;
+
+                if (task.get_Name(out var taskName) < 0 || string.IsNullOrEmpty(taskName))
+                    continue;
+
+                if (!FileSystemName.MatchesSimpleExpression(currentSeg, taskName, ignoreCase: true))
+                    continue;
+
+                if (task.get_Path(out var taskPath) < 0 || string.IsNullOrWhiteSpace(taskPath))
+                    continue;
+
+                if (seen.Add(taskPath))
+                    results.Add(taskPath);
+            }
+
+            return;
+        }
+
+        if (currentSeg == "**")
+        {
+            // Zero-level match: apply the remaining pattern directly in the current folder.
+            MatchFolderSegments(folder, segments, segIndex + 1, results, seen, depth);
+
+            // Recursive match: descend into all immediate subfolders while keeping "**" active.
+            if (folder.GetFolders(0, out var subFolders) < 0 || subFolders is null || subFolders.get_Count(out var count) < 0)
+                return;
+
+            for (var i = 1; i <= count; i++)
+            {
+                if (subFolders.get_Item(RawVariant.FromInt32(i), out var child) < 0 || child is null)
+                    continue;
+
+                MatchFolderSegments(child, segments, segIndex, results, seen, depth + 1);
+            }
+
+            return;
+        }
+
+        if (!IsWildcardPattern(currentSeg))
+        {
+            if (folder.GetFolder(currentSeg, out var directChild) >= 0 && directChild is not null)
+                MatchFolderSegments(directChild, segments, segIndex + 1, results, seen, depth + 1);
+            return;
+        }
+
+        if (folder.GetFolders(0, out var folders) < 0 || folders is null || folders.get_Count(out var folderCount) < 0)
+            return;
+
+        for (var i = 1; i <= folderCount; i++)
+        {
+            if (folders.get_Item(RawVariant.FromInt32(i), out var child) < 0 || child is null)
+                continue;
+
+            if (child.get_Name(out var childName) < 0 || string.IsNullOrEmpty(childName))
+                continue;
+
+            if (FileSystemName.MatchesSimpleExpression(currentSeg, childName, ignoreCase: true))
+                MatchFolderSegments(child, segments, segIndex + 1, results, seen, depth + 1);
+        }
+    }
+
+    private static string NormalizeTaskPath(string path)
+    {
+        var normalized = path.Replace('/', '\\').Trim();
+        return normalized.StartsWith('\\') ? normalized : "\\" + normalized;
     }
 
     public static bool Exists(string fullTaskPath)
@@ -186,12 +395,7 @@ public static partial class WindowsScheduledTask
     {
         using var scope = CreateConnectedService();
         SplitTaskPath(fullTaskPath, out var folderPath, out var taskName);
-        var folderHr = scope.Service.GetFolder(folderPath, out var folder);
-        if (folderHr < 0 || folder is null)
-        {
-            Marshal.ThrowExceptionForHR(folderHr < 0 ? folderHr : unchecked((int)0x80004005));
-            return;
-        }
+        var folder = EnsureFolder(scope.Service, folderPath);
 
         // TASK_CREATE_OR_UPDATE = 6, TASK_LOGON_INTERACTIVE_TOKEN = 3.
         var regHr = folder.RegisterTask(
@@ -206,6 +410,63 @@ public static partial class WindowsScheduledTask
         );
         if (regHr < 0)
             Marshal.ThrowExceptionForHR(regHr);
+    }
+
+    internal static bool TryDeleteFolder(string fullFolderPath)
+    {
+        if (string.IsNullOrWhiteSpace(fullFolderPath))
+            return false;
+
+        try
+        {
+            using var scope = CreateConnectedService();
+            SplitTaskPath(fullFolderPath.TrimEnd('\\'), out var parentPath, out var folderName);
+            if (string.IsNullOrWhiteSpace(folderName))
+                return false;
+
+            var parentHr = scope.Service.GetFolder(parentPath, out var parent);
+            if (IsMissingHr(parentHr) || parent is null)
+                return true;
+            if (parentHr < 0)
+                return false;
+
+            var delHr = parent.DeleteFolder(folderName, 0);
+            return delHr >= 0 || IsMissingHr(delHr);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static ITaskFolder EnsureFolder(ITaskService service, string folderPath)
+    {
+        var folderHr = service.GetFolder(folderPath, out var existing);
+        if (folderHr >= 0 && existing is not null)
+            return existing;
+
+        var rootHr = service.GetFolder("\\", out var current);
+        if (rootHr < 0 || current is null)
+            throw Marshal.GetExceptionForHR(rootHr < 0 ? rootHr : unchecked((int)0x80004005))
+                ?? new COMException("Failed to open Task Scheduler root folder.", rootHr);
+
+        foreach (var segment in folderPath.Split('\\', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var nextHr = current.GetFolder(segment, out var next);
+            if (nextHr >= 0 && next is not null)
+            {
+                current = next;
+                continue;
+            }
+
+            var createHr = current.CreateFolder(segment, default, out var created);
+            if (createHr < 0 || created is null)
+                throw Marshal.GetExceptionForHR(createHr < 0 ? createHr : unchecked((int)0x80004005))
+                    ?? new COMException($"Failed to create Task Scheduler folder '{segment}'.", createHr);
+            current = created;
+        }
+
+        return current;
     }
 
     internal readonly struct ComServiceScope(ITaskService service, bool shouldUninitializeCom) : IDisposable
@@ -293,7 +554,10 @@ public static partial class WindowsScheduledTask
                 if (ace is not CommonAce common)
                     continue;
 
-                if (!principal.IsInRole(common.SecurityIdentifier))
+                var matchesCurrentUser =
+                    (identity.User is not null && identity.User.Equals(common.SecurityIdentifier))
+                    || principal.IsInRole(common.SecurityIdentifier);
+                if (!matchesCurrentUser)
                     continue;
 
                 // Only write/modify rights (never read/execute bits like FRFX).

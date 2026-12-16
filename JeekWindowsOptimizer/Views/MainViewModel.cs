@@ -743,10 +743,14 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 // move it to Personal rather than hiding it (supports plugged-in laptop / UPS desktop use).
                 // AC-only power plan tweaks and wired Ethernet power saving are shown for all PCs.
                 var hasBattery = await batteryCheck;
-                var hasPhysicalWiredEthernet = await OptimizationExecutionScheduler.RunAsync(
-                    OptimizationExecutionAffinity.Background,
-                    () => EthernetPowerManagement.HasPhysicalWiredAdapters()
-                );
+                var (hasPhysicalWiredEthernet, hasTunablePhysicalNetworkAdapters) =
+                    await OptimizationExecutionScheduler.RunAsync(
+                        OptimizationExecutionAffinity.Background,
+                        () => (
+                            EthernetPowerManagement.HasPhysicalWiredAdapters(),
+                            NetworkAdapterLatencyManagement.HasTunablePhysicalAdapters()
+                        )
+                    );
 
                 foreach (var item in RegistryItemManager.Items)
                 {
@@ -771,6 +775,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 AddOptimizationItem(new BestPerformancePowerModeItem());
                 foreach (var item in PowerPlanSettingItem.CreateAcOptimizationItems())
                     AddOptimizationItem(item);
+                if (hasTunablePhysicalNetworkAdapters)
+                    AddOptimizationItem(new OptimizeNetworkAdapterLatencyItem());
                 if (hasPhysicalWiredEthernet)
                     AddOptimizationItem(new DisableEthernetPowerSavingItem());
                 AddOptimizationItem(new SetIdleTimeItem());
@@ -973,6 +979,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         "Kernel" => 10,
         "Storage" => 20,
         "Power" => 30,
+        "Network" => 35,
         "Performance" => 40,
         "UpdatesAndMaintenance" => 50,
         "Security" => 60,

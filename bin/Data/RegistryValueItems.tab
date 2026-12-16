@@ -166,3 +166,6 @@ Software	DisableOfficeTelemetry		HKEY_CURRENT_USER\Software\Policies\Microsoft\O
 	DisableOfficeTelemetry		HKEY_CURRENT_USER\Software\Microsoft\Office\Common\ClientTelemetry	DisableTelemetry	int	0	1	TRUE				
 	DisableOfficeTelemetry		HKEY_CURRENT_USER\Software\Policies\Microsoft\Office\16.0\osm	Enablelogging	int	1	0	TRUE				
 	DisableOfficeTelemetry		HKEY_CURRENT_USER\Software\Policies\Microsoft\Office\16.0\osm	EnableUpload	int	1	0	TRUE				
+Network	DisableNetworkThrottling		HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile	NetworkThrottlingIndex	int	10	-1	FALSE			TRUE	
+Storage	DisablePrefetcher		HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management\PrefetchParameters	EnablePrefetcher	int	3	0	FALSE			TRUE	
+Kernel	DisablePagingExecutive	Personal	HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management	DisablePagingExecutive	int	0	1	FALSE			TRUE	

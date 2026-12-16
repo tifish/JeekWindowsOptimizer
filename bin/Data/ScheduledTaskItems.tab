@@ -19,3 +19,4 @@ ScheduledTasks	DisableOfficeTelemetryTasks		\Microsoft\Office\Office Telemetry A
 	DisableOfficeTelemetryTasks		\Microsoft\Office\Office Telemetry Agent FallBack2016	true
 	DisableOfficeTelemetryTasks		\Microsoft\Office\Office Telemetry Agent LogOn	true
 	DisableOfficeTelemetryTasks		\Microsoft\Office\Office Telemetry Agent LogOn2016	true
+ScheduledTasks	DisableActionCenterDeferralTask		\SoftLanding\**\ActionCenterDeferralTask*	true

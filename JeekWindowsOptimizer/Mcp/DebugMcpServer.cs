@@ -159,6 +159,21 @@ internal static class DebugMcpServer
             var text = await task;
             return ToolText(text, isError: !text.Contains("RESULT: PASS", StringComparison.Ordinal));
         });
+        host.AddTool("network_performance_status", async _ =>
+        {
+            var task = await OnUiAsync(() => NetworkAndPerformanceProbe.DescribeStatusAsync(RequireMainVm()));
+            return ToolText(await task);
+        });
+        host.AddTool("network_performance_probe", async args =>
+        {
+            var includeLive = args["include_live_toggle"]?.GetValue<bool>() ?? false;
+            var includeLiveNic = args["include_live_nic_toggle"]?.GetValue<bool>() ?? false;
+            var task = await OnUiAsync(() =>
+                NetworkAndPerformanceProbe.RunProbeAsync(RequireMainVm(), includeLive, includeLiveNic)
+            );
+            var text = await task;
+            return ToolText(text, isError: !text.Contains("RESULT: PASS", StringComparison.Ordinal));
+        });
         host.AddTool("service_probe", ServiceProbeAsync);
         host.AddTool("service_delete", ServiceDeleteAsync);
         host.AddTool("driver_remove_probe", DriverRemoveProbeAsync);

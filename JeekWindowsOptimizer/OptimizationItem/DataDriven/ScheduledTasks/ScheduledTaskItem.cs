@@ -6,7 +6,10 @@ public class ScheduledTaskItem : OptimizationItem
     public override string NameKey { get; }
     public override string DescriptionKey { get; }
 
-    private readonly List<TaskEntry> _tasks = [];
+    private readonly List<TaskPatternEntry> _entries = [];
+    private readonly Dictionary<string, TaskState> _taskStates = new(
+        StringComparer.OrdinalIgnoreCase
+    );
 
     public ScheduledTaskItem(
         string groupNameKey,
@@ -23,18 +26,29 @@ public class ScheduledTaskItem : OptimizationItem
 
     public void AddTask(string taskPath, bool defaultEnabled)
     {
-        _tasks.Add(new TaskEntry(taskPath, defaultEnabled));
+        _entries.Add(
+            new TaskPatternEntry(
+                taskPath,
+                defaultEnabled,
+                WindowsScheduledTask.IsWildcardPattern(taskPath)
+            )
+        );
     }
 
     /// <summary>
-    /// Returns true if at least one configured task exists on this machine.
+    /// Returns true if at least one configured task (literal or wildcard-matched) exists on this machine.
     /// </summary>
     public Task<bool> AnyTaskExists()
     {
         return OptimizationExecutionScheduler.RunAsync(
             OptimizationExecutionAffinity.Background,
-            () => _tasks.Any(t => WindowsScheduledTask.Exists(t.TaskPath))
+            () => ResolveExistingTasks().Count > 0
         );
+    }
+
+    internal IReadOnlyList<string> GetResolvedTaskPaths()
+    {
+        return ResolveExistingTasks().Select(t => t.TaskPath).ToList();
     }
 
     public override async Task Initialize()
@@ -43,12 +57,13 @@ public class ScheduledTaskItem : OptimizationItem
             OptimizationExecutionAffinity.Background,
             () =>
             {
-                var manageable = GetManageableTasks();
+                var existing = ResolveExistingTasks();
+                var manageable = FilterManageableTasks(existing);
                 if (manageable.Count == 0)
                 {
                     // Only missing/protected tasks: treat as already optimized so the item
                     // does not stick as permanently "not optimized".
-                    return _tasks.Any(t => WindowsScheduledTask.Exists(t.TaskPath));
+                    return existing.Count > 0;
                 }
 
                 var allDisabled = true;
@@ -78,7 +93,7 @@ public class ScheduledTaskItem : OptimizationItem
             OptimizationExecutionAffinity.Background,
             () =>
             {
-                var manageable = GetManageableTasks();
+                var manageable = FilterManageableTasks(ResolveExistingTasks());
                 if (manageable.Count == 0)
                     return false;
 
@@ -124,7 +139,7 @@ public class ScheduledTaskItem : OptimizationItem
                 }
 
                 // Re-evaluate after possible Unmanageable markings.
-                manageable = GetManageableTasks();
+                manageable = FilterManageableTasks(ResolveExistingTasks());
                 if (manageable.Count == 0)
                     return false;
 
@@ -141,17 +156,54 @@ public class ScheduledTaskItem : OptimizationItem
         );
     }
 
-    private List<TaskEntry> GetManageableTasks()
+    private List<TaskState> ResolveExistingTasks()
     {
-        var list = new List<TaskEntry>();
-        foreach (var task in _tasks)
+        var resolved = new List<TaskState>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var entry in _entries)
+        {
+            if (entry.IsPattern)
+            {
+                foreach (var concretePath in WindowsScheduledTask.FindMatchingTasks(entry.TaskPath))
+                {
+                    if (seen.Add(concretePath))
+                        resolved.Add(GetOrCreateState(concretePath, entry.DefaultEnabled));
+                }
+            }
+            else if (
+                WindowsScheduledTask.Exists(entry.TaskPath)
+                && seen.Add(entry.TaskPath)
+            )
+            {
+                resolved.Add(GetOrCreateState(entry.TaskPath, entry.DefaultEnabled));
+            }
+        }
+
+        return resolved;
+    }
+
+    private TaskState GetOrCreateState(string concreteTaskPath, bool defaultEnabled)
+    {
+        if (!_taskStates.TryGetValue(concreteTaskPath, out var state))
+        {
+            state = new TaskState(concreteTaskPath, defaultEnabled);
+            _taskStates[concreteTaskPath] = state;
+        }
+
+        return state;
+    }
+
+    private static List<TaskState> FilterManageableTasks(List<TaskState> existing)
+    {
+        var list = new List<TaskState>();
+        foreach (var task in existing)
         {
             if (task.Unmanageable)
                 continue;
-            if (!WindowsScheduledTask.Exists(task.TaskPath))
-                continue;
 
-            // Some system tasks (e.g. SdbinstMergeDbTask) deny writes even to admins.
+            // Some system tasks (e.g. SdbinstMergeDbTask or other users' SoftLanding tasks)
+            // deny writes even to admins.
             if (!WindowsScheduledTask.CanModify(task.TaskPath))
             {
                 task.Unmanageable = true;
@@ -164,7 +216,13 @@ public class ScheduledTaskItem : OptimizationItem
         return list;
     }
 
-    private sealed class TaskEntry(string taskPath, bool defaultEnabled)
+    private readonly record struct TaskPatternEntry(
+        string TaskPath,
+        bool DefaultEnabled,
+        bool IsPattern
+    );
+
+    private sealed class TaskState(string taskPath, bool defaultEnabled)
     {
         public string TaskPath { get; } = taskPath;
         public bool DefaultEnabled { get; } = defaultEnabled;

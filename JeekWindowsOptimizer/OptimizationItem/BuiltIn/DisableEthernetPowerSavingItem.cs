@@ -2,7 +2,7 @@ namespace JeekWindowsOptimizer;
 
 public sealed class DisableEthernetPowerSavingItem : OptimizationItem
 {
-    public override string GroupNameKey => "Power";
+    public override string GroupNameKey => "Network";
     public override string NameKey => "DisableEthernetPowerSavingName";
     public override string DescriptionKey => "DisableEthernetPowerSavingDescription";
 

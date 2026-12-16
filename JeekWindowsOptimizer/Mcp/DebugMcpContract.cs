@@ -120,6 +120,16 @@ public static class DebugMcpContract
             {
                 ["include_live_toggle"] = Prop("boolean", "Also toggle the 4 live NTFS items and restore exact original registry values (default false)."),
             }),
+        Tool("network_performance_status",
+            "Read the network/memory/prefetch/ActionCenterDeferralTask optimization items along with live registry values, matched SoftLanding tasks, and tunable physical NIC low-latency parameters.",
+            new()),
+        Tool("network_performance_probe",
+            "Run isolated regression checks for NetworkThrottlingIndex (0xFFFFFFFF), EnablePrefetcher, DisablePagingExecutive, wildcard ActionCenterDeferralTask + SDDL, and NetworkAdapterLatencyManagement. Optionally run live toggles and restore exact original state.",
+            new()
+            {
+                ["include_live_toggle"] = Prop("boolean", "Also toggle live NetworkThrottling, Prefetcher, DisablePagingExecutive, and ActionCenterDeferralTask items and restore exact original state (default false)."),
+                ["include_live_nic_toggle"] = Prop("boolean", "Also toggle live OptimizeNetworkAdapterLatencyItem (causes 1-2s network reinit) and restore exact original NIC values (default false)."),
+            }),
         Tool("service_probe",
             "Report whether a Windows service exists and its start mode.",
             new() { ["name"] = Prop("string", "Service name.") }, ["name"]),
