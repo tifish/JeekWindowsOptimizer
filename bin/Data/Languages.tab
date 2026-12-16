@@ -634,7 +634,17 @@ DiskSpaceMovedRebootRequired	Set to {0} (takes effect after reboot)	已设为 {0
 DiskSpaceNoTargetDrive	No other NTFS drive available	没有其他可用的 NTFS 磁盘
 DiskSpaceDriveLabel	{0} ({1}, {2} free)	{0}（{1}，可用 {2}）
 DiskSpaceMoveConfirmTitle	Confirm relocation	确认迁移
-DiskSpaceMoveConfirmMessage	Move "{0}" ({3})\nfrom: {1}\nto: {2}\nContinue?	将把“{0}”（{3}）\n从：{1}\n迁移到：{2}\n是否继续？
+DiskSpaceMoveConfirmSubtitle	Data will be moved to the target location. Review the paths and notes below before continuing.	数据将迁移至目标位置，请核对以下路径与注意事项。
+DiskSpaceRestoreDefaultConfirmSubtitle	The item will be moved back to its default Windows location. Review the paths before continuing.	将把该项目迁回 Windows 默认位置，请核对路径后再继续。
+DiskSpaceMoveConfirmCaptionSingle	Est. moved · 1 item	预计迁移 · 共 1 项
+DiskSpaceMoveConfirmCaptionPlural	Est. moved · {0} items	预计迁移 · 共 {0} 项
+DiskSpaceRestoreConfirmCaptionSingle	Est. restored · 1 item	预计迁回 · 共 1 项
+DiskSpaceMoveConfirmCautionBannerSingle	Includes 1 item that needs attention (pinned at the top). Review its note before moving.	包含 1 项需谨慎确认的项目（已置顶标出），迁移前请留意其说明。
+DiskSpaceMoveConfirmCautionBannerPlural	Includes {0} items that need attention (pinned at the top). Review their notes before moving.	包含 {0} 项需谨慎确认的项目（已置顶标出），迁移前请留意各项说明。
+DiskSpaceMoveConfirmRebootHintSingle	Takes effect after reboot	迁移后需重启生效
+DiskSpaceMoveConfirmRebootHintPlural	Some items take effect after reboot	部分项目需重启后生效
+DiskSpaceMoveConfirmStart	Start relocation	开始迁移
+DiskSpaceRestoreConfirmStart	Restore default	恢复默认位置
 RecycleBinCleanupName	Recycle Bin	回收站
 RecycleBinCleanupDescription	Permanently empties deleted files from the Recycle Bin on all drives. Check that you don't need to restore any deleted files first.	永久清空所有磁盘回收站中的文件。清理前请确认其中没有需要还原的误删文件。
 TempFilesCleanupName	Temporary files	系统与用户临时文件
@@ -688,12 +698,9 @@ MoveCheckedDiskSpaceItems	Move checked	迁移选中项
 DiskSpaceMoveSummary	checked to move: {0}	已选迁移 {0}
 DiskSpaceRestoreDefault	Restore default	恢复默认位置
 DiskSpaceRestoreDefaultConfirmTitle	Restore default location	确认恢复默认位置
-DiskSpaceRestoreDefaultConfirmMessage	Move "{0}" ({3})\nfrom: {1}\nback to: {2}\nContinue?	将把“{0}”（{3}）\n从：{1}\n迁回：{2}\n是否继续？
 DiskSpaceRestoringItem	Restoring: {0}…	正在迁回默认位置：{0}…
 DiskSpaceNoItemsCheckedToMove	No relocation items are checked.	请先勾选要迁移的项目。
 DiskSpaceBatchMoveConfirmTitle	Confirm batch relocation	确认批量迁移
-DiskSpaceBatchMoveConfirmMessage	Move {0} item(s) totaling {1}:\n{2}\nContinue?	即将迁移 {0} 项，共 {1}：\n{2}\n是否继续？
-DiskSpaceBatchMoveLine	{0}: {1} → {2} ({3})	{0}：{1} → {2}（{3}）
 DiskSpaceBatchMoveInsufficientSpace	Not enough free space on {0}: {1} needed, {2} available.	{0} 可用空间不足：需要 {1}，当前仅剩 {2}。
 PagingFileDefaultLocation	Automatically managed (system drive)	自动管理（系统盘）
 DriveTypeSsd	SSD	固态硬盘

@@ -277,12 +277,20 @@ public static class DebugMcpContract
             }),
         Tool("disk_space_cleanup_probe",
             "Run isolated cleanup regression checks in the app. Does not clean user data.",
-            new() { ["scenario"] = Prop("string", "Scenario: accuracy | fast_file_ops | browser | nuget | user_dumps | queue | pause | progress | exit_guard | shadows | hibernation | drivers | graphics | installer_baseline | lcu | developer | ai_tools | app_caches | pnpm | selection | services | disk_cleanup | previous_installation | mft | large_size | confirm_dialog.") }),
+            new() { ["scenario"] = Prop("string", "Scenario: accuracy | fast_file_ops | browser | nuget | user_dumps | queue | pause | progress | exit_guard | shadows | hibernation | drivers | graphics | installer_baseline | lcu | developer | ai_tools | app_caches | pnpm | selection | services | disk_cleanup | previous_installation | mft | large_size | confirm_dialog | move_confirm_dialog.") }),
         Tool("disk_space_clean_confirm_preview",
             "Render the Disk Space cleanup confirmation dialog to PNG and return layout metrics without cleaning anything or persisting theme/language overrides.",
             new()
             {
                 ["scenario"] = Prop("string", "Scenario: single | single_caution | routine_many | mixed_caution | current_checked (default mixed_caution)."),
+                ["theme"] = Prop("string", "Optional temporary theme override: dark | light."),
+                ["language"] = Prop("string", "Optional temporary language override: zh | en."),
+            }),
+        Tool("disk_space_move_confirm_preview",
+            "Render the Disk Space relocation confirmation dialog to PNG and return layout metrics without moving anything or persisting theme/language overrides.",
+            new()
+            {
+                ["scenario"] = Prop("string", "Scenario: single | single_caution | single_restore | batch_many | batch_caution (default batch_caution)."),
                 ["theme"] = Prop("string", "Optional temporary theme override: dark | light."),
                 ["language"] = Prop("string", "Optional temporary language override: zh | en."),
             }),

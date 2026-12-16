@@ -790,6 +790,24 @@ public partial class MainViewModel
         return results.Sum(result => result.FreedBytes);
     }
 
+    private static async Task<bool> ShowDiskSpaceMoveConfirmDialogAsync(
+        DiskSpaceMoveConfirmViewModel viewModel)
+    {
+        var owner =
+            (Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)
+                ?.MainWindow;
+        var dialog = new DiskSpaceMoveConfirmWindow(viewModel);
+        if (owner is { IsVisible: true })
+            return await dialog.ShowDialog<bool>(owner);
+
+        dialog.WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        dialog.Topmost = true;
+        var closed = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        dialog.Closed += (_, _) => closed.TrySetResult(dialog.Confirmed);
+        dialog.Show();
+        return await closed.Task;
+    }
+
     private static async Task<bool> ShowDiskSpaceCleanConfirmDialogAsync(
         IReadOnlyList<DiskSpaceCleanupItem> targets)
     {
@@ -928,28 +946,11 @@ public partial class MainViewModel
         if (drive is null || !CanMoveDiskSpaceItem(item))
             return false;
 
-        var target = item.GetTargetPath(drive);
         if (confirm)
         {
-            var message = string.Format(
-                Localizer.Get("DiskSpaceMoveConfirmMessage"),
-                item.Name,
-                item.CurrentLocation,
-                target,
-                item.SizeText
-            );
-            if (item.MoveNotice.Length > 0)
-                message += "\n\n" + item.MoveNotice;
-            if (item.TargetHasContent(drive))
-                message += "\n" + Localizer.Get("DiskSpaceMoveTargetExistsNote");
-
-            var result = await ShowMessageDialogAsync(
-                Localizer.Get("DiskSpaceMoveConfirmTitle"),
-                message,
-                ButtonEnum.YesNo,
-                MsBox.Avalonia.Enums.Icon.Question
-            );
-            if (result != ButtonResult.Yes)
+            var confirmed = await ShowDiskSpaceMoveConfirmDialogAsync(
+                new DiskSpaceMoveConfirmViewModel([(item, drive)]));
+            if (!confirmed)
                 return false;
         }
 
@@ -1022,37 +1023,9 @@ public partial class MainViewModel
 
         if (confirm)
         {
-            var lines = string.Join(
-                "\n",
-                moves.Select(m =>
-                    string.Format(
-                        Localizer.Get("DiskSpaceBatchMoveLine"),
-                        m.Item.Name,
-                        m.Item.CurrentLocation,
-                        m.Item.GetTargetPath(m.Drive),
-                        m.Item.SizeText
-                    )
-                )
-            );
-            var message = string.Format(
-                Localizer.Get("DiskSpaceBatchMoveConfirmMessage"),
-                moves.Count,
-                ByteSize.Format(moves.Sum(m => m.Item.SizeBytes ?? 0)),
-                lines
-            );
-            if (moves.Any(m => m.Item.TargetHasContent(m.Drive)))
-                message += "\n" + Localizer.Get("DiskSpaceMoveTargetExistsNote");
-            var notices = string.Join("\n", moves.Select(m => m.Item.MoveNotice).Where(n => n.Length > 0).Distinct());
-            if (notices.Length > 0)
-                message += "\n\n" + notices;
-
-            var result = await ShowMessageDialogAsync(
-                Localizer.Get("DiskSpaceBatchMoveConfirmTitle"),
-                message,
-                ButtonEnum.YesNo,
-                MsBox.Avalonia.Enums.Icon.Question
-            );
-            if (result != ButtonResult.Yes)
+            var confirmed = await ShowDiskSpaceMoveConfirmDialogAsync(
+                new DiskSpaceMoveConfirmViewModel(moves));
+            if (!confirmed)
                 return (0, 0);
         }
 
@@ -1127,15 +1100,9 @@ public partial class MainViewModel
             return false;
         if (confirm)
         {
-            var message = string.Format(Localizer.Get("DiskSpaceRestoreDefaultConfirmMessage"),
-                item.Name, item.CurrentLocation, item.DefaultLocationText, item.SizeText);
-            if (item.MoveNotice.Length > 0)
-                message += "\n\n" + item.MoveNotice;
-            var result = await ShowMessageDialogAsync(
-                Localizer.Get("DiskSpaceRestoreDefaultConfirmTitle"),
-                message,
-                ButtonEnum.YesNo, MsBox.Avalonia.Enums.Icon.Question);
-            if (result != ButtonResult.Yes)
+            var confirmed = await ShowDiskSpaceMoveConfirmDialogAsync(
+                DiskSpaceMoveConfirmViewModel.ForRestore(item));
+            if (!confirmed)
                 return false;
         }
         if (!CanRestoreDiskSpaceItem(item))

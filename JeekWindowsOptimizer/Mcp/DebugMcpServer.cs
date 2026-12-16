@@ -248,11 +248,14 @@ internal static class DebugMcpServer
                     RequireMainWindow(), RequireMainVm())),
                 "confirm_dialog" => await await OnUiAsync(() => DiskSpaceCleanConfirmProbe.RunAsync(
                     RequireDesktop(), RequireMainWindow(), RequireMainVm())),
+                "move_confirm_dialog" => await await OnUiAsync(() => DiskSpaceMoveConfirmProbe.RunAsync(
+                    RequireDesktop(), RequireMainWindow(), RequireMainVm())),
                 _ => await DiskSpaceCleanupProbe.RunAsync(scenario),
             };
             return ToolText(text);
         });
         host.AddTool("disk_space_clean_confirm_preview", DiskSpaceCleanConfirmPreviewAsync);
+        host.AddTool("disk_space_move_confirm_preview", DiskSpaceMoveConfirmPreviewAsync);
         host.AddTool("disk_space_cleanup_control", DiskSpaceCleanupControlAsync);
         host.AddTool("startup_items", StartupItemsAsync);
         host.AddTool("startup_scan", StartupScanAsync);
@@ -613,6 +616,32 @@ internal static class DebugMcpServer
                 {
                     ["type"] = "text",
                     ["text"] = $"Main window screenshot, {pixelSize.Width}x{pixelSize.Height}px.",
+                },
+                new JsonObject
+                {
+                    ["type"] = "image",
+                    ["data"] = Convert.ToBase64String(bytes),
+                    ["mimeType"] = "image/png",
+                }),
+        };
+    }
+
+    private static async Task<JsonObject> DiskSpaceMoveConfirmPreviewAsync(JsonObject args)
+    {
+        var scenario = args["scenario"]?.GetValue<string>()?.Trim().ToLowerInvariant() ?? "batch_caution";
+        var themeArg = args["theme"]?.GetValue<string>()?.Trim().ToLowerInvariant();
+        var langArg = args["language"]?.GetValue<string>()?.Trim().ToLowerInvariant();
+
+        var (bytes, _, summary) = await await OnUiAsync(() =>
+            DiskSpaceMoveConfirmProbe.RenderPreviewAsync(scenario, themeArg, langArg));
+
+        return new JsonObject
+        {
+            ["content"] = new JsonArray(
+                new JsonObject
+                {
+                    ["type"] = "text",
+                    ["text"] = summary,
                 },
                 new JsonObject
                 {
