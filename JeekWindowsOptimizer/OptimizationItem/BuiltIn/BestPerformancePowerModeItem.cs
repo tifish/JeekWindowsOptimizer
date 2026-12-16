@@ -11,7 +11,7 @@ public class BestPerformancePowerModeItem : OptimizationItem
     public const string ActiveOverlayAcValueName = "ActiveOverlayAcPowerScheme";
     public const string ActiveOverlayDcValueName = "ActiveOverlayDcPowerScheme";
 
-    public override string GroupNameKey => "System";
+    public override string GroupNameKey => "Power";
     public override string NameKey => "BestPerformancePowerModeName";
     public override string DescriptionKey => "BestPerformancePowerModeDescription";
 

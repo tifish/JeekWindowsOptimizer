@@ -14,7 +14,7 @@ public class DisableWindowsDefenderPUAProtectionItem : OptimizationItem
     private const string LegacyPolicyKeyPath = @"SOFTWARE\Policies\Microsoft\Windows Defender\MpEngine";
     private const string LocalKeyPath = @"SOFTWARE\Microsoft\Windows Defender";
 
-    public override string GroupNameKey => "System";
+    public override string GroupNameKey => "WindowsSecurity";
     public override string NameKey => "DisableWindowsDefenderPUAProtectionName";
 
     public override string DescriptionKey => "DisableWindowsDefenderPUAProtectionDescription";

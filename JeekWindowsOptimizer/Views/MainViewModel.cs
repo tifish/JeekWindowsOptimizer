@@ -966,6 +966,31 @@ public partial class MainViewModel : ObservableObject, IDisposable
         _uncheckedOptimizationItemsDirty = false;
     }
 
+    internal static int GetOptimizationGroupOrder(string groupNameKey) => groupNameKey switch
+    {
+        "WindowsSecurity" => 0,
+        "ThirdParty" => 1,
+        "Kernel" => 10,
+        "Storage" => 20,
+        "Power" => 30,
+        "Performance" => 40,
+        "UpdatesAndMaintenance" => 50,
+        "Security" => 60,
+        "Privacy" => 70,
+        "AdsAndTips" => 80,
+        "AI" => 90,
+        "Display" => 100,
+        "Interaction" => 110,
+        "Explorer" => 120,
+        "Taskbar" => 130,
+        "StartMenu" => 140,
+        "Software" => 150,
+        "Services" => 160,
+        "ScheduledTasks" => 170,
+        "Uninstall" => 180,
+        _ => int.MaxValue,
+    };
+
     private void AddOptimizationItem(OptimizationItem item)
     {
         var groups = item.Category switch
@@ -990,7 +1015,16 @@ public partial class MainViewModel : ObservableObject, IDisposable
         if (isNewGroup)
         {
             var newGroup = new OptimizationGroup(item.GroupNameKey, [item]);
-            groups.Add(newGroup);
+            var order = GetOptimizationGroupOrder(item.GroupNameKey);
+            var insertIndex = 0;
+            while (
+                insertIndex < groups.Count
+                && GetOptimizationGroupOrder(groups[insertIndex].NameKey) <= order
+            )
+            {
+                insertIndex++;
+            }
+            groups.Insert(insertIndex, newGroup);
         }
 
         if (_suppressOptimizationRefresh)

@@ -4,7 +4,7 @@ namespace JeekWindowsOptimizer;
 
 public class SetIdleTimeItem : OptimizationItem
 {
-    public override string GroupNameKey => "System";
+    public override string GroupNameKey => "Power";
     public override string NameKey => "SetIdleTimeName";
     public override string DescriptionKey => "SetIdleTimeDescription";
 

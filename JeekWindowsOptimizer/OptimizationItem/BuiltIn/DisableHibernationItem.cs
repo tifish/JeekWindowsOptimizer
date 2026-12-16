@@ -5,7 +5,7 @@ namespace JeekWindowsOptimizer;
 
 public class DisableHibernationItem : OptimizationItem
 {
-    public override string GroupNameKey => "System";
+    public override string GroupNameKey => "Power";
     public override string NameKey => "DisableHibernationName";
     public override string DescriptionKey => "DisableHibernationDescription";
 

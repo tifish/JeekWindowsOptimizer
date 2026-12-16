@@ -7,7 +7,7 @@ public sealed class PowerPlanSettingItem : OptimizationItem
 
     public IReadOnlyList<PowerPlanSettingSpec> Specs { get; }
 
-    public override string GroupNameKey => "System";
+    public override string GroupNameKey => "Power";
     public override string NameKey => _nameKey;
     public override string DescriptionKey => _descriptionKey;
 

@@ -4,7 +4,7 @@ namespace JeekWindowsOptimizer;
 
 public class DisableSystemSoundsItem : OptimizationItem
 {
-    public override string GroupNameKey => "System";
+    public override string GroupNameKey => "Interaction";
     public override string NameKey => "DisableSystemSoundsName";
     public override string DescriptionKey => "DisableSystemSoundsDescription";
 

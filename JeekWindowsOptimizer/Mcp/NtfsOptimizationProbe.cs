@@ -72,8 +72,8 @@ internal static class NtfsOptimizationProbe
         {
             var match = items.FirstOrDefault(x => x.Item.NameKey == key);
             Check(
-                match.Item is not null && match.Item.GroupNameKey == "Kernel",
-                $"item {key} registered under Kernel group"
+                match.Item is not null && match.Item.GroupNameKey == "Storage",
+                $"item {key} registered under Storage group"
             );
         }
 

@@ -93,7 +93,7 @@ internal static class DefenderTamperProbe
                 params OptimizationRegistryValue[] values
             )
             {
-                var item = new DefenderTamperProtectedRegistryItem("System", nameKey, descriptionKey)
+                var item = new DefenderTamperProtectedRegistryItem("WindowsSecurity", nameKey, descriptionKey)
                 {
                     Category = OptimizationItemCategory.Antivirus,
                     ShouldTurnOffTamperProtection = true,

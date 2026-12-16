@@ -2,7 +2,7 @@ namespace JeekWindowsOptimizer;
 
 public class EnableTimeSynchronizationItem : OptimizationItem
 {
-    public override string GroupNameKey => "System";
+    public override string GroupNameKey => "UpdatesAndMaintenance";
     public override string NameKey => "EnableTimeSynchronizationName";
     public override string DescriptionKey => "EnableTimeSynchronizationDescription";
 

@@ -28,7 +28,7 @@ public class DisableNtfsLastAccessUpdateItem : OptimizationItem
     /// <summary>System managed default style (DisableLastAccess = 2).</summary>
     internal const int UnoptimizedValue = FlagsInitializedBit | SystemManagedBit; // 0x80000002
 
-    public override string GroupNameKey => "Kernel";
+    public override string GroupNameKey => "Storage";
     public override string NameKey => "DisableNtfsLastAccessUpdateName";
     public override string DescriptionKey => "DisableNtfsLastAccessUpdateDescription";
 

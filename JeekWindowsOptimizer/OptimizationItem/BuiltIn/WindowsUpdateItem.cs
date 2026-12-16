@@ -4,7 +4,7 @@ namespace JeekWindowsOptimizer;
 
 public class WindowsUpdateItem : OptimizationItem
 {
-    public override string GroupNameKey => "Security";
+    public override string GroupNameKey => "UpdatesAndMaintenance";
     public override string NameKey => "WindowsUpdateName";
 
     public override string DescriptionKey => "WindowsUpdateDescription";

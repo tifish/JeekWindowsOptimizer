@@ -67,17 +67,24 @@ PersonalDescription	Useful optimizations that depend on personal habits or hardw
 Optimized	Optimized	已优化
 NotOptimized	Not optimized	未优化
 Uninstall	Uninstall	卸载
+WindowsSecurity	Windows Security	Windows 安全
 Kernel	Kernel	内核
+Power	Power	电源
+Performance	Performance & Gaming	性能与游戏
+UpdatesAndMaintenance	Updates & Maintenance	更新与维护
 System	System	系统
 ThirdParty	Third-party security	第三方安全软件
 Services	Services	服务
 ScheduledTasks	Scheduled Tasks	计划任务
 Display	Display	显示
+Interaction	Desktop & Input	桌面与交互
 Explorer	Explorer	文件资源管理器
 Taskbar	Taskbar	任务栏
 StartMenu	Start Menu	开始菜单
 Security	Security	安全
-Privacy	Privacy	隐私
+Privacy	Privacy & Telemetry	隐私与遥测
+AdsAndTips	Ads & Tips	广告与推广
+AI	AI Features	AI 功能
 Software	Software	软件
 UninstallOneDriveName	Uninstall OneDrive	卸载 OneDrive
 UninstallOneDriveDescription	Removes the built-in OneDrive client to stop background syncing, tray prompts, and shell hooks. Does not delete files already in the cloud, and you can still access OneDrive via a browser or reinstall it anytime.\nEffective immediately.	移除自带 OneDrive 客户端，停止后台同步、托盘提示与资源管理器注入。不会删除云端已有文件，仍可随时通过网页访问或重新安装。\n立即生效。

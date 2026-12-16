@@ -4,7 +4,7 @@ namespace JeekWindowsOptimizer;
 
 public class WindowsActivatorItem : OptimizationItem
 {
-    public override string GroupNameKey => "System";
+    public override string GroupNameKey => "UpdatesAndMaintenance";
     public override string NameKey => "WindowsActivatorName";
 
     public override string DescriptionKey => "WindowsActivatorDescription";

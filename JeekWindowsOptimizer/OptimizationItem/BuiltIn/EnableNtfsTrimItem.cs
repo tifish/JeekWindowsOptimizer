@@ -15,7 +15,7 @@ public sealed class EnableNtfsTrimItem : OptimizationItem
     internal const string DisableDeleteNotificationValueName = "DisableDeleteNotification";
     internal const string LegacyDisableDeleteNotifyValueName = "DisableDeleteNotify";
 
-    public override string GroupNameKey => "Kernel";
+    public override string GroupNameKey => "Storage";
     public override string NameKey => "EnableNtfsTrimName";
     public override string DescriptionKey => "EnableNtfsTrimDescription";
 

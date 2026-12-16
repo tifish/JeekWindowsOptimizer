@@ -8,6 +8,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using Jeek.Avalonia.Localization;
 using JeekTools;
 using JeekWindowsOptimizer.Startup;
 using Microsoft.Extensions.Logging;
@@ -94,6 +95,11 @@ internal static class DebugMcpServer
             return ToolText(text, isError: !text.Contains("RESULT: PASS", StringComparison.Ordinal));
         });
         host.AddTool("optimization_items", OptimizationItemsAsync);
+        host.AddTool("optimization_groups_probe", async _ =>
+        {
+            var text = await OnUiAsync(VerifyOptimizationGroups);
+            return ToolText(text, isError: !text.Contains("RESULT: PASS", StringComparison.Ordinal));
+        });
         host.AddTool("catalog_reload_probe", async _ =>
         {
             var task = await OnUiAsync(VerifyCatalogReloadAsync);
@@ -744,7 +750,7 @@ internal static class DebugMcpServer
                     if (items.Count == 0)
                         continue;
 
-                    sb.AppendLine($"[{name}] {group.NameKey} ({items.Count})");
+                    sb.AppendLine($"[{name}] {group.NameKey} ({group.Name}, {items.Count})");
                     foreach (var item in items)
                         sb.AppendLine(
                             $"  optimized={item.IsOptimized} checked={item.IsChecked}"
@@ -759,6 +765,83 @@ internal static class DebugMcpServer
         });
 
         return ToolText(text);
+    }
+
+    private static string VerifyOptimizationGroups()
+    {
+        var vm = RequireMainVm();
+        var langPath = Path.Join(AppPaths.ProgramDir, @"Data\Languages.tab");
+        var translations = new Dictionary<string, (string En, string Zh)>(StringComparer.Ordinal);
+        foreach (var line in File.ReadLines(langPath).Skip(1))
+        {
+            var cols = line.Split('\t');
+            if (cols.Length >= 3 && cols[0].Length > 0)
+                translations[cols[0]] = (cols[1], cols[2]);
+        }
+
+        var categories = new (string Name, List<OptimizationGroup> Groups)[]
+        {
+            ("Optimizing", vm.OptimizingGroups),
+            ("Antivirus", vm.AntivirusGroups),
+            ("Personal", vm.PersonalGroups),
+        };
+
+        var sb = new StringBuilder();
+        var failures = new List<string>();
+        var seenItemKeys = new HashSet<string>(StringComparer.Ordinal);
+        var totalItems = 0;
+
+        foreach (var (categoryName, groups) in categories)
+        {
+            var categoryTotal = groups.Sum(g => g.Items.Count);
+            sb.AppendLine($"[{categoryName}] groups={groups.Count} items={categoryTotal}");
+
+            var previousOrder = int.MinValue;
+            foreach (var group in groups)
+            {
+                var order = MainViewModel.GetOptimizationGroupOrder(group.NameKey);
+                if (order == int.MaxValue)
+                    failures.Add($"{categoryName}/{group.NameKey}: missing explicit group order");
+                if (order <= previousOrder)
+                    failures.Add($"{categoryName}/{group.NameKey}: out of canonical order ({order} after {previousOrder})");
+                previousOrder = order;
+
+                if (string.Equals(group.NameKey, "System", StringComparison.Ordinal))
+                    failures.Add($"{categoryName}: legacy catch-all group 'System' still present");
+
+                if (!translations.TryGetValue(group.NameKey, out var lang)
+                    || string.IsNullOrWhiteSpace(lang.En)
+                    || string.IsNullOrWhiteSpace(lang.Zh)
+                    || (string.Equals(lang.En, group.NameKey, StringComparison.Ordinal) && group.NameKey.Length > 10))
+                {
+                    failures.Add($"{categoryName}/{group.NameKey}: missing EN/ZH localization in Languages.tab");
+                }
+
+                var activeName = Localizer.Get(group.NameKey);
+                if (string.IsNullOrWhiteSpace(activeName) || activeName != group.Name)
+                    failures.Add($"{categoryName}/{group.NameKey}: active localized name mismatch ('{activeName}' vs '{group.Name}')");
+
+                foreach (var item in group.Items)
+                {
+                    totalItems++;
+                    if (!seenItemKeys.Add(item.NameKey))
+                        failures.Add($"duplicate item NameKey: {item.NameKey}");
+                }
+
+                sb.AppendLine(
+                    $"  {group.NameKey} ({lang.Zh} / {lang.En}): {group.Items.Count}"
+                );
+            }
+        }
+
+        sb.AppendLine();
+        sb.AppendLine($"totalItems={totalItems} uniqueItemKeys={seenItemKeys.Count}");
+        sb.AppendLine(
+            failures.Count == 0
+                ? "RESULT: PASS"
+                : $"RESULT: FAIL ({failures.Count} failure(s): {string.Join("; ", failures)})"
+        );
+        return sb.ToString();
     }
 
     private static async Task<JsonObject> ServiceProbeAsync(JsonObject args)
