@@ -401,6 +401,12 @@ public static class DebugMcpContract
                 + "Scheduled Task, Service, orphaned Boot/System drivers inside/outside System32\\drivers, PPL/AccessDenied/1072 diagnostics, Explorer/IE extensions, existing-file safety guard, and ViewModel). "
                 + "Cleans up all scratch fixtures and never touches real user startup entries or the decision ledger.",
             new()),
+        Tool("startup_clean_missing_probe",
+            "Run isolated checks for one-click cleanup of missing startup entries: command/path resolution and anti-false-positive rules "
+                + "(quotes, spaces, env vars, PATHEXT, PATH, launchers, .lnk shortcuts, UWP/Store, URI/shell commands, UNC, device paths), "
+                + "end-to-end HKCU scratch detection and batch cleanup, mixed outcome summaries, and confirmation dialog layout/interaction across light/dark themes and EN/ZH locales. "
+                + "Cleans up all scratch fixtures and never touches real user startup entries.",
+            new()),
         Tool("startup_enforce",
             "Turn off every entry that is denied but still runs, without the GUI confirmation. "
                 + "Changes the system; debug surface only.",

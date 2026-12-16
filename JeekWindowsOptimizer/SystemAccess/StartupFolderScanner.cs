@@ -41,11 +41,12 @@ public static class StartupFolderScanner
                     var imagePath = file;
 
                     if (Path.GetExtension(file).Equals(".lnk", StringComparison.OrdinalIgnoreCase)
-                        && ShellLinkResolver.TryResolve(file, out var target, out var arguments))
+                        && ShellLinkResolver.TryResolve(file, out var target, out var arguments, out var workingDirectory))
                     {
                         command = arguments.Length > 0 ? $"\"{target}\" {arguments}" : target;
                         var extracted = StartupIdentity.ExtractImagePath(command);
                         imagePath = extracted.Length > 0 ? extracted : target;
+                        imagePath = ResolveAgainstWorkingDirectory(imagePath, workingDirectory);
                     }
 
                     entries.Add(
@@ -117,6 +118,30 @@ public static class StartupFolderScanner
             Log.ZLogWarning(ex, $"Failed to resolve the {valueName} shell folder");
             StartupScanIssues.Report($@"{hive}\{UserShellFoldersPath}\{valueName}", ex);
             return null;
+        }
+    }
+
+    private static string ResolveAgainstWorkingDirectory(string image, string workingDirectory)
+    {
+        try
+        {
+            if (image.Length == 0 || workingDirectory.Length == 0)
+                return image;
+
+            var expandedImage = Environment.ExpandEnvironmentVariables(image.Trim('"'));
+            if (Path.IsPathRooted(expandedImage) || StartupIdentity.IsUriOrShellCommand(expandedImage))
+                return image;
+
+            var expandedDir = Environment.ExpandEnvironmentVariables(workingDirectory.Trim('"'));
+            if (expandedDir.Length == 0)
+                return image;
+
+            var combined = Path.Combine(expandedDir, expandedImage);
+            return File.Exists(combined) ? combined : image;
+        }
+        catch
+        {
+            return image;
         }
     }
 

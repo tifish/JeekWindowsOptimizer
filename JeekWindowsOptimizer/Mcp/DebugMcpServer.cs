@@ -279,6 +279,12 @@ internal static class DebugMcpServer
             var text = await task;
             return ToolText(text, isError: !text.TrimEnd().EndsWith("All checks passed.", StringComparison.Ordinal));
         });
+        host.AddTool("startup_clean_missing_probe", async _ =>
+        {
+            var task = await OnUiAsync(StartupCleanMissingProbe.RunAsync);
+            var text = await task;
+            return ToolText(text, isError: !text.TrimEnd().EndsWith("All checks passed.", StringComparison.Ordinal));
+        });
         host.AddTool("startup_enforce", StartupEnforceAsync);
         host.AddTool("startup_baseline", StartupBaselineAsync);
         host.AddTool("startup_ledger", StartupLedgerAsync);
@@ -2546,13 +2552,14 @@ internal static class DebugMcpServer
         sb.AppendLine($"baselinePending={vm.IsStartupBaselinePending}");
         sb.AppendLine($"ledgerEntries={StartupDecisionStore.Count} epoch={StartupDecisionStore.Epoch} "
             + $"writesBlocked={StartupDecisionStore.IsPoisoned}");
-        sb.AppendLine($"summary={vm.StartupSummaryText}");
+        sb.AppendLine($"summary={vm.StartupSummaryText} (orphaned={vm.StartupOrphanedCount}, deletableOrphaned={vm.StartupDeletableOrphanedCount})");
         if (vm.HasStartupWarning)
             sb.AppendLine($"warning={vm.StartupWarningText}");
         sb.AppendLine($"diagnostics={vm.StartupDiagnosticsText}");
         sb.AppendLine($"filters: showWindows={vm.ShowWindowsStartupEntries} "
             + $"hideMicrosoft={vm.HideMicrosoftStartupEntries} "
             + $"onlyPending={vm.ShowOnlyPendingStartupItems} "
+            + $"onlyOrphaned={vm.ShowOnlyOrphanedStartupItems} "
             + $"autoEnforce={vm.AutoEnforceStartupDecisions}");
         sb.AppendLine();
 

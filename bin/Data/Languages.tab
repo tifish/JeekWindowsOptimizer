@@ -1035,6 +1035,27 @@ ShowAllItems	Show all items	显示全部项目
 StartupStatTotal	Total	总计
 StartupStatPending	Pending	待决定
 StartupStatEnforce	Denied · Running	已禁止但运行
+StartupStatMissing	Missing file	文件不存在
+StartupShowOnlyMissing	Missing file only	仅缺失文件
+StartupShowOnlyMissingHint	Show only startup entries whose target file no longer exists	仅显示目标文件已不存在的启动项
+StartupCleanMissing	Clean missing	清理不存在的项目
+StartupCleanMissingCount	Clean missing ({0})	清理不存在的项目 ({0})
+StartupCleanMissingHint	Remove all deletable startup entries whose target files no longer exist	一键清理所有可删除且目标文件已不存在的启动项
+StartupCleanMissingEmptyHint	No deletable missing-file startup entries found	当前没有可清理的失效启动项
+StartupCleanMissingConfirmTitle	Clean up missing startup entries	清理不存在的启动项
+StartupCleanMissingConfirmSubtitle	The following startup registrations point to files that no longer exist and will be permanently removed.	以下启动项指向的目标文件已不存在，确认后将永久移除这些失效注册。
+StartupCleanMissingConfirmCaptionSingle	entry to remove	项待清理
+StartupCleanMissingConfirmCaptionPlural	entries to remove	项待清理
+StartupCleanMissingConfirmCautionBannerSingle	1 item is a boot/system driver under System32\drivers\. Review carefully before removing.	有 1 项位于 System32\drivers\ 下的开机/系统驱动，请仔细核对后再清理。
+StartupCleanMissingConfirmCautionBannerPlural	{0} items are boot/system drivers under System32\drivers\. Review carefully before removing.	有 {0} 项位于 System32\drivers\ 下的开机/系统驱动，请仔细核对后再清理。
+StartupCleanMissingConfirmDriverNote	High risk: Boot/system driver in System32\drivers\ (Start: {0}, Group: {1}). Only remove if confirmed leftover.	高风险：位于 System32\drivers\ 的开机/系统驱动（Start：{0}，Group：{1}），请仅在确认是残留项时清理。
+StartupCleanMissingConfirmLocationLabel	Source: 	来源：
+StartupCleanMissingConfirmMissingPathLabel	Missing file: 	缺失路径：
+StartupCleanMissingConfirmFooterHint	Each target file is re-checked before removal.	清理前会再次核验目标文件是否缺失。
+StartupCleanMissingConfirmStart	Clean up	确认清理
+StartupCleanMissingResult	Cleaned up {0} missing startup entry(ies); {1} failed.	已清理 {0} 个不存在的启动项，失败 {1} 个。
+StartupCleanMissingResultWithReboot	Cleaned up {0} missing startup entry(ies) ({1} pending reboot); {2} failed.	已清理 {0} 个不存在的启动项（其中 {1} 个重启后生效），失败 {2} 个。
+StartupCleanMissingStatusDone	Cleaned {0} missing startup entries ({1} failed)	已清理 {0} 个不存在的启动项（失败 {1} 个）
 StartupDelete	Delete	删除
 StartupDeleteHint	Delete this startup entry because its target file is missing	目标文件已不存在，可直接删除此启动项
 StartupDeleteConfirm	Delete the startup entry "{0}"?\n\nLocation: {1}\nMissing file: {2}\n\nThis permanently removes the startup registration.	确定删除启动项“{0}”吗？\n\n位置：{1}\n缺失文件：{2}\n\n此操作会永久移除该启动项注册。

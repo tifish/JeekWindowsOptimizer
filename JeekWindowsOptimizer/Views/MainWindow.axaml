@@ -2763,6 +2763,12 @@
                                             <TextBlock FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource DangerForegroundBrush}" Text="{Binding StartupNeedsEnforcementCount}" />
                                         </StackPanel>
                                     </Border>
+                                    <Border Classes="status-pill status-warning" IsVisible="{Binding HasStartupOrphaned}">
+                                        <StackPanel Orientation="Horizontal" Spacing="4">
+                                            <TextBlock FontSize="11.5" Foreground="{DynamicResource WarningForegroundBrush}" Text="{l:Localize StartupStatMissing}" />
+                                            <TextBlock FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource WarningForegroundBrush}" Text="{Binding StartupOrphanedCount}" />
+                                        </StackPanel>
+                                    </Border>
                                 </StackPanel>
                                 <TextBlock
                                     FontSize="12.5"
@@ -2851,11 +2857,30 @@
                                     <TextBlock VerticalAlignment="Center" Text="{l:Localize StartupRescan}" />
                                 </StackPanel>
                             </Button>
+                            <Button
+                                x:Name="CleanOrphanedStartupItemsButton"
+                                Margin="0,0,8,4"
+                                Classes="group-toolbar"
+                                Command="{Binding CleanOrphanedStartupItemsCommand}"
+                                ToolTip.Tip="{Binding CleanOrphanedStartupItemsToolTip}"
+                                ToolTip.ShowOnDisabled="True">
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <TextBlock Classes="glyph" FontSize="12.5" Text="&#xE74D;" />
+                                    <TextBlock VerticalAlignment="Center" Text="{Binding CleanOrphanedStartupItemsButtonText}" />
+                                </StackPanel>
+                            </Button>
                             <ToggleButton
                                 Margin="0,0,6,4"
                                 Classes="filter-pill"
                                 IsChecked="{Binding ShowOnlyPendingStartupItems, Mode=TwoWay}"
                                 Content="{l:Localize StartupShowOnlyPending}" />
+                            <ToggleButton
+                                x:Name="ShowOnlyOrphanedStartupItemsToggle"
+                                Margin="0,0,6,4"
+                                Classes="filter-pill"
+                                IsChecked="{Binding ShowOnlyOrphanedStartupItems, Mode=TwoWay}"
+                                Content="{l:Localize StartupShowOnlyMissing}"
+                                ToolTip.Tip="{l:Localize StartupShowOnlyMissingHint}" />
                             <ToggleButton
                                 Margin="0,0,6,4"
                                 Classes="filter-pill"

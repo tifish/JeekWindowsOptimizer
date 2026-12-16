@@ -1,14 +1,26 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Jeek.Avalonia.Localization;
 using JeekTools;
 using JeekWindowsOptimizer.Startup;
+using JeekWindowsOptimizer.Views;
 using Microsoft.Extensions.Logging;
 using MsBox.Avalonia.Enums;
 using ZLogger;
 
 namespace JeekWindowsOptimizer;
+
+public readonly record struct StartupBatchCleanResult(
+    bool Confirmed,
+    int TotalCount,
+    int SucceededCount,
+    int PendingRebootCount,
+    int FailedCount
+);
 
 /// <summary>
 ///     Startup tab: an allow-list over everything that runs at startup, whether that is a Run key,
@@ -49,6 +61,7 @@ public partial class MainViewModel
     [NotifyCanExecuteChangedFor(nameof(ScanStartupCommand))]
     [NotifyCanExecuteChangedFor(nameof(EnforceStartupDecisionsCommand))]
     [NotifyCanExecuteChangedFor(nameof(AcceptStartupBaselineCommand))]
+    [NotifyCanExecuteChangedFor(nameof(CleanOrphanedStartupItemsCommand))]
     public partial bool IsStartupBusy { get; set; }
 
     [ObservableProperty]
@@ -57,6 +70,7 @@ public partial class MainViewModel
     [NotifyCanExecuteChangedFor(nameof(ScanStartupCommand))]
     [NotifyCanExecuteChangedFor(nameof(EnforceStartupDecisionsCommand))]
     [NotifyCanExecuteChangedFor(nameof(AcceptStartupBaselineCommand))]
+    [NotifyCanExecuteChangedFor(nameof(CleanOrphanedStartupItemsCommand))]
     public partial bool IsStartupScanning { get; private set; }
 
     [ObservableProperty]
@@ -74,9 +88,32 @@ public partial class MainViewModel
     [NotifyPropertyChangedFor(nameof(HasStartupNeedsEnforcement))]
     public partial int StartupNeedsEnforcementCount { get; private set; }
 
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasStartupOrphaned))]
+    public partial int StartupOrphanedCount { get; private set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasStartupDeletableOrphaned))]
+    [NotifyPropertyChangedFor(nameof(CleanOrphanedStartupItemsButtonText))]
+    [NotifyPropertyChangedFor(nameof(CleanOrphanedStartupItemsToolTip))]
+    [NotifyCanExecuteChangedFor(nameof(CleanOrphanedStartupItemsCommand))]
+    public partial int StartupDeletableOrphanedCount { get; private set; }
+
     public bool HasStartupPending => StartupPendingCount > 0;
     public bool HasStartupNeedsEnforcement => StartupNeedsEnforcementCount > 0;
+    public bool HasStartupOrphaned => StartupOrphanedCount > 0;
+    public bool HasStartupDeletableOrphaned => StartupDeletableOrphanedCount > 0;
     public string StartupTabPendingBadge => StartupPendingCount > 0 ? StartupPendingCount.ToString() : "";
+
+    public string CleanOrphanedStartupItemsButtonText =>
+        StartupDeletableOrphanedCount > 0
+            ? string.Format(Localizer.Get("StartupCleanMissingCount"), StartupDeletableOrphanedCount)
+            : Localizer.Get("StartupCleanMissing");
+
+    public string CleanOrphanedStartupItemsToolTip =>
+        Localizer.Get(StartupDeletableOrphanedCount > 0
+            ? "StartupCleanMissingHint"
+            : "StartupCleanMissingEmptyHint");
 
     /// <summary>
     ///     Every problem the tab knows about, with paths and error codes: an unreadable or unsaved
@@ -111,6 +148,7 @@ public partial class MainViewModel
     [NotifyCanExecuteChangedFor(nameof(ScanStartupCommand))]
     [NotifyCanExecuteChangedFor(nameof(EnforceStartupDecisionsCommand))]
     [NotifyCanExecuteChangedFor(nameof(AcceptStartupBaselineCommand))]
+    [NotifyCanExecuteChangedFor(nameof(CleanOrphanedStartupItemsCommand))]
     public partial int StartupApplyingCount { get; private set; }
 
     public bool IsStartupActive => IsStartupBusy || IsStartupScanning || StartupApplyingCount > 0;
@@ -127,6 +165,9 @@ public partial class MainViewModel
 
     [ObservableProperty]
     public partial bool ShowOnlyPendingStartupItems { get; set; }
+
+    [ObservableProperty]
+    public partial bool ShowOnlyOrphanedStartupItems { get; set; }
 
     [ObservableProperty]
     public partial bool AutoEnforceStartupDecisions { get; set; }
@@ -156,6 +197,15 @@ public partial class MainViewModel
         if (_isLoadingStartupSettings)
             return;
         AppSettingsStore.SetShowOnlyPendingStartupItems(value);
+        RefreshDisplayedStartupGroups();
+        if (StartupScannedOnce)
+            UpdateStartupSummary();
+    }
+
+    partial void OnShowOnlyOrphanedStartupItemsChanged(bool value)
+    {
+        if (_isLoadingStartupSettings)
+            return;
         RefreshDisplayedStartupGroups();
         if (StartupScannedOnce)
             UpdateStartupSummary();
@@ -206,6 +256,9 @@ public partial class MainViewModel
             return false;
 
         if (ShowOnlyPendingStartupItems && !item.IsPending)
+            return false;
+
+        if (ShowOnlyOrphanedStartupItems && !item.IsOrphaned)
             return false;
 
         if (searchTerms is null || searchTerms.Length == 0)
@@ -354,7 +407,7 @@ public partial class MainViewModel
         SetStatus("StartupScanFinished", visible.Count, visible.Count(item => item.IsPending));
     }
 
-    private void RebuildStartupGroups(List<StartupItem> items)
+    internal void RebuildStartupGroups(List<StartupItem> items)
     {
         AllStartupGroups.Clear();
 
@@ -394,15 +447,19 @@ public partial class MainViewModel
         OnPropertyChanged(nameof(IsNoSearchResultsVisible));
     }
 
-    private void UpdateStartupSummary()
+    internal void UpdateStartupSummary()
     {
         var visible = VisibleStartupItems.ToList();
         var pending = visible.Count(item => item.IsPending);
         var notApplied = visible.Count(item => item.NeedsEnforcement);
+        var orphanedVisible = visible.Count(item => item.IsOrphaned);
+        var deletableOrphaned = StartupItems.Count(item => item.CanDelete);
 
         StartupTotalCount = visible.Count;
         StartupPendingCount = pending;
         StartupNeedsEnforcementCount = notApplied;
+        StartupOrphanedCount = orphanedVisible;
+        StartupDeletableOrphanedCount = deletableOrphaned;
 
         StartupSummaryText = string.Format(
             Localizer.Get("StartupSummary"),
@@ -433,6 +490,9 @@ public partial class MainViewModel
 
         EnforceStartupDecisionsCommand.NotifyCanExecuteChanged();
         AcceptStartupBaselineCommand.NotifyCanExecuteChanged();
+        CleanOrphanedStartupItemsCommand.NotifyCanExecuteChanged();
+        OnPropertyChanged(nameof(CleanOrphanedStartupItemsButtonText));
+        OnPropertyChanged(nameof(CleanOrphanedStartupItemsToolTip));
     }
 
     private string ComposeStartupWarning()
@@ -791,8 +851,157 @@ public partial class MainViewModel
     internal Func<StartupItem, StartupDeleteResult> StartupDeleteHandler { get; init; } =
         StartupToggle.Delete;
 
+    internal Func<IReadOnlyList<StartupItem>, Task<bool>> StartupCleanOrphanedConfirmHandler { get; init; } =
+        ShowStartupCleanOrphanedConfirmDialogAsync;
+
     internal Func<StartupItem, StartupRunOnceResult> StartupRunOnceHandler { get; init; } =
         StartupToggle.RunOnceAndDelete;
+
+    private bool CanCleanOrphanedStartupItems =>
+        !IsStartupActive && StartupDeletableOrphanedCount > 0;
+
+    [RelayCommand(CanExecute = nameof(CanCleanOrphanedStartupItems))]
+    private Task CleanOrphanedStartupItems() =>
+        CleanOrphanedStartupItemsAsync(confirm: true, showResultDialog: true);
+
+    internal async Task<StartupBatchCleanResult> CleanOrphanedStartupItemsAsync(
+        bool confirm = true,
+        bool showResultDialog = true
+    )
+    {
+        if (IsStartupActive)
+            return new StartupBatchCleanResult(false, 0, 0, 0, 0);
+
+        var candidates = StartupItems.Where(item => item.CanDeleteNow).ToList();
+        if (candidates.Count == 0)
+            return new StartupBatchCleanResult(false, 0, 0, 0, 0);
+
+        if (confirm)
+        {
+            var confirmed = await StartupCleanOrphanedConfirmHandler(candidates);
+            if (!confirmed)
+                return new StartupBatchCleanResult(false, candidates.Count, 0, 0, 0);
+
+            if (IsStartupActive)
+                return new StartupBatchCleanResult(false, candidates.Count, 0, 0, 0);
+
+            candidates = candidates.Where(item => item.CanDeleteNow).ToList();
+            if (candidates.Count == 0)
+                return new StartupBatchCleanResult(false, 0, 0, 0, 0);
+        }
+
+        IsStartupBusy = true;
+        var succeeded = 0;
+        var pendingReboot = 0;
+        var failed = 0;
+
+        try
+        {
+            foreach (var item in candidates)
+            {
+                item.ClearError();
+                item.WarningMessage = null;
+                item.IsDeleting = true;
+                item.IsApplying = true;
+                StartupApplyingCount++;
+                try
+                {
+                    var result = await Task.Run(() => StartupDeleteHandler(item));
+                    if (result.Succeeded)
+                    {
+                        succeeded++;
+                        if (result.PendingReboot)
+                        {
+                            pendingReboot++;
+                            item.WarningMessage = string.IsNullOrWhiteSpace(result.Warning)
+                                ? Localizer.Get("StartupDeletePendingRebootWarning")
+                                : result.Warning;
+                            StartupLog.ZLogInformation(
+                                $"Batch-clean marked orphaned startup entry {item.Name} ({item.Kind}) for deletion on reboot at {item.Location}: {result.Warning}"
+                            );
+                        }
+                        else
+                        {
+                            RemoveStartupItemFromGroups(item);
+                            StartupLog.ZLogInformation(
+                                $"Batch-clean deleted orphaned startup entry {item.Name} ({item.Kind}) at {item.Location}"
+                            );
+                        }
+                    }
+                    else
+                    {
+                        failed++;
+                        item.SetError("StartupDeleteFailed", result.Error, StartupItemDetails(item));
+                        StartupLog.ZLogWarning(
+                            $"Batch-clean failed to delete orphaned startup entry {item.Name} ({item.Kind}): {result.Error}"
+                        );
+                    }
+                }
+                finally
+                {
+                    item.IsDeleting = false;
+                    item.IsApplying = false;
+                    StartupApplyingCount--;
+                }
+            }
+
+            RefreshDisplayedStartupGroups();
+            UpdateStartupSummary();
+
+            SetStatus("StartupCleanMissingStatusDone", succeeded, failed);
+
+            if (showResultDialog)
+            {
+                var message = pendingReboot > 0
+                    ? string.Format(
+                        Localizer.Get("StartupCleanMissingResultWithReboot"),
+                        succeeded,
+                        pendingReboot,
+                        failed
+                    )
+                    : string.Format(
+                        Localizer.Get("StartupCleanMissingResult"),
+                        succeeded,
+                        failed
+                    );
+
+                await ShowMessageDialogAsync(
+                    Localizer.Get("Startup"),
+                    message,
+                    ButtonEnum.Ok,
+                    failed > 0
+                        ? MsBox.Avalonia.Enums.Icon.Warning
+                        : MsBox.Avalonia.Enums.Icon.Success
+                );
+            }
+
+            return new StartupBatchCleanResult(true, candidates.Count, succeeded, pendingReboot, failed);
+        }
+        finally
+        {
+            IsStartupBusy = false;
+            UpdateStartupSummary();
+        }
+    }
+
+    private static async Task<bool> ShowStartupCleanOrphanedConfirmDialogAsync(
+        IReadOnlyList<StartupItem> targets
+    )
+    {
+        var owner =
+            (Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)
+                ?.MainWindow;
+        var dialog = new StartupCleanOrphanedConfirmWindow(new StartupCleanOrphanedConfirmViewModel(targets));
+        if (owner is { IsVisible: true })
+            return await dialog.ShowDialog<bool>(owner);
+
+        dialog.WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        dialog.Topmost = true;
+        var closed = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        dialog.Closed += (_, _) => closed.TrySetResult(dialog.Confirmed);
+        dialog.Show();
+        return await closed.Task;
+    }
 
     private bool _startupNeedsExplorerRestart;
 
