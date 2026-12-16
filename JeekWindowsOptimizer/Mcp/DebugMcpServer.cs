@@ -141,6 +141,18 @@ internal static class DebugMcpServer
             var text = await task;
             return ToolText(text, isError: !text.Contains("RESULT: PASS", StringComparison.Ordinal));
         });
+        host.AddTool("ntfs_optimization_status", async _ =>
+        {
+            var task = await OnUiAsync(() => NtfsOptimizationProbe.DescribeStatusAsync(RequireMainVm()));
+            return ToolText(await task);
+        });
+        host.AddTool("ntfs_optimization_probe", async args =>
+        {
+            var includeLive = args["include_live_toggle"]?.GetValue<bool>() ?? false;
+            var task = await OnUiAsync(() => NtfsOptimizationProbe.RunProbeAsync(RequireMainVm(), includeLive));
+            var text = await task;
+            return ToolText(text, isError: !text.Contains("RESULT: PASS", StringComparison.Ordinal));
+        });
         host.AddTool("service_probe", ServiceProbeAsync);
         host.AddTool("service_delete", ServiceDeleteAsync);
         host.AddTool("driver_remove_probe", DriverRemoveProbeAsync);

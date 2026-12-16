@@ -1,32 +1,32 @@
-using DotNetRun;
+using Microsoft.Win32;
 
 namespace JeekWindowsOptimizer;
 
 /// <summary>
-/// Disables NTFS LastAccessTime updates.
+/// Disables NTFS LastAccessTime updates (<c>DisableLastAccess = 1</c>).
 /// On Windows 10 1803+, <c>NtfsDisableLastAccessUpdate</c> is a bitfield:
 /// bit0 = disable updates, bit1 = system managed, bit31 = flags initialized.
 /// Writing plain <c>1</c> is rewritten at boot to system-managed
 /// <c>0x80000003</c>, so status checks that require exact <c>1</c> fail after reboot.
-/// We write <c>0x80000001</c> (user managed, disabled, flags initialized) so the
-/// setting persists, and treat any value with the disable bit set as optimized.
+/// We apply <c>fsutil behavior set disableLastAccess 1</c> (writing <c>0x80000001</c>:
+/// user managed, disabled, flags initialized, effective immediately) with a direct
+/// registry fallback, and verify the low two bits equal <c>1</c> (DisableLastAccess = 1).
 /// </summary>
 public class DisableNtfsLastAccessUpdateItem : OptimizationItem
 {
+    internal const string FileSystemSubKeyPath = @"SYSTEM\CurrentControlSet\Control\FileSystem";
+    internal const string ValueName = "NtfsDisableLastAccessUpdate";
+
     private const int DisableBit = 0x1;
     private const int SystemManagedBit = 0x2;
+    private const int ModeMask = DisableBit | SystemManagedBit;
     private const int FlagsInitializedBit = unchecked((int)0x80000000);
 
-    /// <summary>User managed, Last Access updates disabled, flags initialized.</summary>
-    private const int OptimizedValue = FlagsInitializedBit | DisableBit; // 0x80000001
+    /// <summary>User managed, Last Access updates disabled, flags initialized (DisableLastAccess = 1).</summary>
+    internal const int OptimizedValue = FlagsInitializedBit | DisableBit; // 0x80000001
 
-    /// <summary>System managed default style (Windows may still decide based on volume size).</summary>
-    private const int UnoptimizedValue = FlagsInitializedBit | SystemManagedBit; // 0x80000002
-
-    private readonly RegistryValue _value = new(
-        @"HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\FileSystem",
-        "NtfsDisableLastAccessUpdate"
-    );
+    /// <summary>System managed default style (DisableLastAccess = 2).</summary>
+    internal const int UnoptimizedValue = FlagsInitializedBit | SystemManagedBit; // 0x80000002
 
     public override string GroupNameKey => "Kernel";
     public override string NameKey => "DisableNtfsLastAccessUpdateName";
@@ -36,7 +36,7 @@ public class DisableNtfsLastAccessUpdateItem : OptimizationItem
     {
         IsOptimized = await OptimizationExecutionScheduler.RunAsync(
             OptimizationExecutionAffinity.Background,
-            IsLastAccessDisabled
+            () => IsLastAccessDisabled(Registry.LocalMachine, FileSystemSubKeyPath)
         );
     }
 
@@ -46,16 +46,29 @@ public class DisableNtfsLastAccessUpdateItem : OptimizationItem
             OptimizationExecutionAffinity.Background,
             () =>
             {
-                _value.SetValue(value ? OptimizedValue : UnoptimizedValue);
-                return IsLastAccessDisabled() == value;
+                var fsutilSucceeded = EnableNtfsTrimItem.TryRunFsutil(
+                    value ? "behavior set disableLastAccess 1" : "behavior set disableLastAccess 2"
+                );
+                if (!fsutilSucceeded)
+                    ApplyRegistryState(Registry.LocalMachine, FileSystemSubKeyPath, value);
+
+                return IsLastAccessDisabled(Registry.LocalMachine, FileSystemSubKeyPath) == value;
             }
         );
     }
 
-    private bool IsLastAccessDisabled()
+    internal static bool IsLastAccessDisabled(RegistryKey root, string subKeyPath)
     {
-        // Missing value → default treated as enabled (not optimized).
-        var current = _value.GetValue(0);
-        return (current & DisableBit) != 0;
+        using var key = root.OpenSubKey(subKeyPath, writable: false);
+        if (key?.GetValue(ValueName) is not int current)
+            return false;
+
+        return (current & ModeMask) == DisableBit;
+    }
+
+    internal static void ApplyRegistryState(RegistryKey root, string subKeyPath, bool disabled)
+    {
+        using var key = root.CreateSubKey(subKeyPath, writable: true);
+        key?.SetValue(ValueName, disabled ? OptimizedValue : UnoptimizedValue, RegistryValueKind.DWord);
     }
 }

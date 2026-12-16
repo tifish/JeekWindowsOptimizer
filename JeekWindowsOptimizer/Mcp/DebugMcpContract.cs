@@ -108,6 +108,15 @@ public static class DebugMcpContract
         Tool("vbs_probe",
             "Run isolated regression checks for DisableVbsItem registration, BCD parsing, missing launch option runtime checks, and HKCU/mock-BCD optimize/revert behavior without modifying real VBS or BCD settings.",
             new()),
+        Tool("ntfs_optimization_status",
+            "Read the 4 NTFS optimization items (DisableLastAccess, 8.3 short names, TRIM, metadata cache) along with their raw FileSystem registry values and fsutil behavior query output.",
+            new()),
+        Tool("ntfs_optimization_probe",
+            "Run isolated HKCU regression checks for NTFS optimization items. With include_live_toggle=true, toggles all 4 live NTFS items and restores exact original registry state.",
+            new()
+            {
+                ["include_live_toggle"] = Prop("boolean", "Also toggle the 4 live NTFS items and restore exact original registry values (default false)."),
+            }),
         Tool("service_probe",
             "Report whether a Windows service exists and its start mode.",
             new() { ["name"] = Prop("string", "Service name.") }, ["name"]),

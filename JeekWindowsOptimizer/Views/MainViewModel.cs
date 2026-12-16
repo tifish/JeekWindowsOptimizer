@@ -778,6 +778,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 AddOptimizationItem(new DisableSystemSoundsItem());
                 AddOptimizationItem(new DisableHibernationItem());
                 AddOptimizationItem(new DisableNtfsLastAccessUpdateItem());
+                AddOptimizationItem(new EnableNtfsTrimItem());
                 AddOptimizationItem(new DisableVbsItem());
                 AddOptimizationItem(new DisableSearchHistoryItem());
 
