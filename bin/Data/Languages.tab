@@ -291,12 +291,6 @@ TrendMicroAntivirusName	Uninstall Trend Micro	卸载趋势科技
 TrendMicroAntivirusDescription	Detected by known drivers or services. Real-time monitoring drivers noticeably slow file access and app startup; uninstalling improves responsiveness.	通过已知驱动或服务检测。实时监控驱动会明显拖慢文件访问和应用启动，卸载后可恢复系统流畅度。
 AviraAntivirusName	Uninstall Avira	卸载 Avira
 AviraAntivirusDescription	Detected by known drivers or services. Background guards and promotional popups consume resources and slow file I/O; uninstalling keeps Windows cleaner and snappier.	通过已知驱动或服务检测。后台监控和推广弹窗会占用资源并拖慢文件访问，卸载后系统更干净流畅。
-Security2345Name	Uninstall 2345 Security	卸载 2345 安全卫士
-Security2345Description	Detected by known drivers or services. Heavy background hooks and ad popups noticeably degrade performance and user experience; strongly recommended to remove.	通过已知驱动或服务检测。后台驻留拦截与弹窗广告会严重影响系统性能和使用体验，强烈建议卸载。
-BaiduAntivirusName	Uninstall Baidu Antivirus / Guard	卸载百度杀毒/卫士
-BaiduAntivirusDescription	Detected by known drivers or services. Legacy filter drivers and background services slow file I/O and offer little value on modern Windows; safe to remove.	通过已知驱动或服务检测。老旧过滤驱动与后台服务会拖慢文件读写且在现代系统上意义不大，建议卸载。
-QiAnXinTianqingName	Uninstall QiAnXin Tianqing	卸载奇安信天擎
-QiAnXinTianqingDescription	Detected by known drivers or services. Enterprise endpoint security hooks file and network activity heavily, noticeably slowing the PC. Check company policy before removing on a managed work PC.	通过已知驱动或服务检测。企业终端安全会深度拦截文件和网络活动，明显拖慢性能；若为公司受管电脑，卸载前请确认合规要求。
 UseWindowsTerminalName	Use Windows Terminal as default console	将 Windows Terminal 设为默认终端
 UseWindowsTerminalDescription	Replaces the legacy Console Host with Microsoft's modern GPU-accelerated Windows Terminal supporting tabs, UTF-8, smooth scrolling, and themes. Fully compatible with cmd and PowerShell with practically zero downside.\nEffective immediately.	用微软现代 GPU 加速的 Windows Terminal 替代老旧控制台，支持多标签、UTF-8、流畅滚动与配色，完全兼容 cmd/PowerShell，几乎零代价。\n立即生效。
 WindowsTerminalUseNewWindowName	Open Windows Terminal in a new window by default	打开 Windows Terminal 时默认新建窗口

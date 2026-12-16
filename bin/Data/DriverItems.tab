@@ -9,7 +9,6 @@ ThirdParty	KingsoftAntivirus	Antivirus	Driver	C:\WINDOWS\system32\Drivers\KAVBoo
 	KingsoftAntivirus		Service	KSafeSvc
 	KingsoftAntivirus		Service	kxescore
 	KingsoftAntivirus		Service	KWatchSvc
-	KingsoftAntivirus		Service	KSDE1.0.0.1003
 ThirdParty	HuoRongSecurity	Antivirus	Driver	C:\WINDOWS\system32\DRIVERS\hrdevmon.sys
 	HuoRongSecurity		Driver	C:\WINDOWS\system32\DRIVERS\hrwfpdrv.sys
 	HuoRongSecurity		Driver	C:\WINDOWS\system32\DRIVERS\sysdiag.sys
@@ -43,13 +42,14 @@ ThirdParty	TencentPCManager	Antivirus	Driver	C:\WINDOWS\system32\drivers\qmbsecx
 	TencentPCManager		Driver	C:\WINDOWS\system32\Drivers\TAOAcceleratorEx64_ev.sys
 	TencentPCManager		Driver	C:\WINDOWS\system32\Drivers\TAOKernelEx64_ev.sys
 	TencentPCManager		Driver	C:\WINDOWS\system32\Drivers\TFsFltX64_ev.sys
+	TencentPCManager		Driver	C:\WINDOWS\system32\Drivers\TFsFlt.sys
 	TencentPCManager		Driver	C:\WINDOWS\system32\Drivers\QQSysMonX64_EV.sys
+	TencentPCManager		Driver	C:\WINDOWS\system32\Drivers\QQSysMonX64.sys
 	TencentPCManager		Driver	C:\Program Files (x86)\Tencent\QQPCMgr
 	TencentPCManager		Driver	C:\Program Files\Tencent\QQPCMgr
 	TencentPCManager		Service	QQPCRTP
 	TencentPCManager		Service	QQPCTRV
 	TencentPCManager		Service	QQPCMgrUpdateSvc
-	TencentPCManager		Service	QPCore
 ThirdParty	KasperskyAntivirus	Antivirus	Driver	C:\WINDOWS\system32\drivers\klif.sys
 	KasperskyAntivirus		Driver	C:\WINDOWS\system32\drivers\klflt.sys
 	KasperskyAntivirus		Driver	C:\WINDOWS\system32\drivers\klim6.sys
@@ -57,7 +57,6 @@ ThirdParty	KasperskyAntivirus	Antivirus	Driver	C:\WINDOWS\system32\drivers\klif.
 	KasperskyAntivirus		Driver	C:\WINDOWS\system32\drivers\klbackupflt.sys
 	KasperskyAntivirus		Driver	C:\Program Files (x86)\Kaspersky Lab
 	KasperskyAntivirus		Driver	C:\Program Files\Kaspersky Lab
-	KasperskyAntivirus		Service	AVP
 	KasperskyAntivirus		Service	klnagent
 	KasperskyAntivirus		Service	klif
 ThirdParty	AvastAntivirus	Antivirus	Driver	C:\WINDOWS\system32\drivers\aswSnx.sys
@@ -81,7 +80,6 @@ ThirdParty	AvgAntivirus	Antivirus	Driver	C:\WINDOWS\system32\drivers\avgidsdrive
 	AvgAntivirus		Service	AVGSvc
 ThirdParty	BitdefenderAntivirus	Antivirus	Driver	C:\WINDOWS\system32\drivers\bdsvm.sys
 	BitdefenderAntivirus		Driver	C:\WINDOWS\system32\drivers\bdselfpr.sys
-	BitdefenderAntivirus		Driver	C:\WINDOWS\system32\drivers\atc.sys
 	BitdefenderAntivirus		Driver	C:\WINDOWS\system32\drivers\gzflt.sys
 	BitdefenderAntivirus		Driver	C:\Program Files\Bitdefender
 	BitdefenderAntivirus		Driver	C:\Program Files\Bitdefender Agent
@@ -110,6 +108,7 @@ ThirdParty	McAfeeAntivirus	Antivirus	Driver	C:\WINDOWS\system32\drivers\mfehidk.
 	McAfeeAntivirus		Service	mfefire
 ThirdParty	NortonAntivirus	Antivirus	Driver	C:\WINDOWS\system32\drivers\BHDrvx64.sys
 	NortonAntivirus		Driver	C:\WINDOWS\system32\drivers\SYMEFASI64.sys
+	NortonAntivirus		Driver	C:\WINDOWS\system32\drivers\SymEFASI.sys
 	NortonAntivirus		Driver	C:\WINDOWS\system32\drivers\SYMEVENT64x86.sys
 	NortonAntivirus		Driver	C:\WINDOWS\system32\drivers\SymDS64.sys
 	NortonAntivirus		Driver	C:\Program Files\Norton
@@ -118,7 +117,6 @@ ThirdParty	NortonAntivirus	Antivirus	Driver	C:\WINDOWS\system32\drivers\BHDrvx64
 	NortonAntivirus		Service	Norton Security
 	NortonAntivirus		Service	NortonSecurity
 	NortonAntivirus		Service	ccSvcHst
-	NortonAntivirus		Service	NS
 ThirdParty	MalwarebytesAntivirus	Antivirus	Driver	C:\WINDOWS\system32\drivers\mbam.sys
 	MalwarebytesAntivirus		Driver	C:\WINDOWS\system32\drivers\MBAMSwissArmy.sys
 	MalwarebytesAntivirus		Driver	C:\WINDOWS\system32\drivers\mbamchameleon.sys
@@ -128,7 +126,8 @@ ThirdParty	MalwarebytesAntivirus	Antivirus	Driver	C:\WINDOWS\system32\drivers\mb
 	MalwarebytesAntivirus		Service	MBAMService
 	MalwarebytesAntivirus		Service	MBAMProtection
 	MalwarebytesAntivirus		Service	MBAMWebProtection
-ThirdParty	TrendMicroAntivirus	Antivirus	Driver	C:\WINDOWS\system32\drivers\tmcomm.sys
+ThirdParty	TrendMicroAntivirus	Antivirus	Driver	C:\WINDOWS\system32\drivers\tmpreflt.sys
+	TrendMicroAntivirus		Driver	C:\WINDOWS\system32\drivers\tmcomm.sys
 	TrendMicroAntivirus		Driver	C:\WINDOWS\system32\drivers\tmevtmgr.sys
 	TrendMicroAntivirus		Driver	C:\WINDOWS\system32\drivers\tmactmon.sys
 	TrendMicroAntivirus		Driver	C:\WINDOWS\system32\drivers\tmebc64.sys
@@ -146,25 +145,3 @@ ThirdParty	AviraAntivirus	Antivirus	Driver	C:\WINDOWS\system32\drivers\avipbb.sy
 	AviraAntivirus		Service	Avira.ServiceHost
 	AviraAntivirus		Service	AntiVirService
 	AviraAntivirus		Service	Avira.ShadowCopyService
-ThirdParty	Security2345	Antivirus	Driver	C:\WINDOWS\system32\drivers\2345NetFirewall.sys
-	Security2345		Driver	C:\WINDOWS\system32\drivers\2345FsFlt.sys
-	Security2345		Driver	C:\Program Files (x86)\2345Soft\2345PCSafe
-	Security2345		Driver	C:\Program Files\2345Soft\2345PCSafe
-	Security2345		Service	2345SafeSvc
-	Security2345		Service	2345SafeTray
-	Security2345		Service	2345ScoutSvc
-ThirdParty	BaiduAntivirus	Antivirus	Driver	C:\WINDOWS\system32\drivers\BDsdKit.sys
-	BaiduAntivirus		Driver	C:\WINDOWS\system32\drivers\BDFileDefend.sys
-	BaiduAntivirus		Driver	C:\Program Files (x86)\Baidu\BaiduSd
-	BaiduAntivirus		Driver	C:\Program Files\Baidu\BaiduSd
-	BaiduAntivirus		Driver	C:\Program Files (x86)\Baidu\BaiduAn
-	BaiduAntivirus		Service	BaiduSdSvc
-	BaiduAntivirus		Service	BaiduAnSvc
-	BaiduAntivirus		Service	BDProtect
-ThirdParty	QiAnXinTianqing	Antivirus	Driver	C:\WINDOWS\system32\drivers\qax*.sys
-	QiAnXinTianqing		Driver	C:\Program Files (x86)\QiAnXin
-	QiAnXinTianqing		Driver	C:\Program Files\QiAnXin
-	QiAnXinTianqing		Service	QAXEntClient
-	QiAnXinTianqing		Service	QAXSafe
-	QiAnXinTianqing		Service	QaxFwFilter
-	QiAnXinTianqing		Service	qaxnetmon
