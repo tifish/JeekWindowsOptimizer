@@ -762,6 +762,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 foreach (var item in DriverItemManager.Items)
                     AddOptimizationItem(item);
 
+                AddOptimizationItem(new DasEdrItem());
                 AddOptimizationItem(new YunTianEdrItem());
                 AddOptimizationItem(new DisableWindowsDefenderPUAProtectionItem());
                 foreach (var item in VisualEffectItem.CreateItems())

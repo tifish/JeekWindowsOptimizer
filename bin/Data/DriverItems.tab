@@ -32,16 +32,6 @@ ThirdParty	360Antivirus	Antivirus	Driver	C:\WINDOWS\system32\DRIVERS\360AvFlt.sy
 	360Antivirus		Service	360sd
 	360Antivirus		Service	QHActiveDefense
 	360Antivirus		Service	QHSafeMainSvc
-ThirdParty	DASEDR	Antivirus	Driver	C:\windows\SYSTEM32\drivers\nfw_*.sys
-	DASEDR		Driver	C:\windows\SYSTEM32\drivers\sysmon?.sys
-	DASEDR		Driver	C:\windows\SYSTEM32\drivers\dasnfw.sys
-	DASEDR		Driver	C:\Windows\ShellExt.dll
-	DASEDR		Driver	C:\Windows\ShellExt.dll.bak
-	DASEDR		Driver	C:\Windows\dasec
-	DASEDR		Driver	C:\Program Files (x86)\DBAppSecurity
-	DASEDR		Service	DASAgent
-	DASEDR		Service	dasnfw
-	DASEDR		Service	AgentService
 ThirdParty	RisingAntivirus	Antivirus	Driver	C:\WINDOWS\system32\drivers\esmshield.sys
 	RisingAntivirus		Driver	C:\Program Files (x86)\Rising\REC\ep\hookesm.sys
 	RisingAntivirus		Driver	C:\Program Files (x86)\Rising\REC\xav\rsutils.sys

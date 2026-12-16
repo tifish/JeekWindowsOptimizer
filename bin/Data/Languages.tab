@@ -261,7 +261,10 @@ HuoRongSecurityDescription	Detected by known drivers or services. Third-party fi
 360AntivirusName	Uninstall 360 Security / Antivirus	卸载 360 安全卫士/杀毒
 360AntivirusDescription	Detected by known drivers or services. Heavy kernel hooks, background scans, and frequent popups noticeably slow down disk I/O and startup; Windows Defender already covers baseline protection.	通过已知驱动或服务检测。常驻内核拦截、后台扫描与弹窗会明显拖慢磁盘 I/O 和开机速度；卸载后系统更清爽流畅。
 DASEDRName	Uninstall DAS EDR	卸载明御终端安全及防病毒系统
-DASEDRDescription	Detected by known drivers or services. Enterprise EDR hooks file and process activity continuously, causing heavy CPU and disk overhead. Check company policy before removing on a managed work PC.	通过已知驱动或服务检测。企业 EDR 会持续拦截文件与进程活动，显著占用 CPU 和磁盘；若为公司受管电脑，卸载前请确认合规要求。
+DASEDRDescription	Detects MingYu / DAS EDR drivers, services, ShellExt DLLs, Windows\dasec, and DBAppSecurity folders. Supports automatic Safe Mode switching (stopping Winmgmt in Safe Mode to unlock Windows\dasec) and restoring normal startup after cleanup. Check company policy before removing on a managed work PC.	检测明御（DAS EDR）驱动、服务、ShellExt.dll、Windows\dasec 及 DBAppSecurity 目录。支持常规模式清理失败时自动重启进入安全模式（在安全模式下先停止 Winmgmt 解除 Windows\dasec 锁定）并在清理完成后恢复正常启动；若为公司受管电脑，卸载前请确认合规要求。
+DasSafeModePrompt	Some DAS EDR components are protected and could not be removed in normal mode. Please save and close your work. Would you like to reboot into Safe Mode to remove the remaining artifacts?	部分明御 EDR 组件受自保护或文件锁定限制，无法在常规模式下直接删除。请先保存并关闭工作中的程序，是否立即重启进入安全模式以彻底清除以下残留？
+DasSafeModeCleanedPrompt	DAS EDR has been completely removed in Safe Mode. Would you like to restore normal Windows startup and reboot now?	明御 EDR 已在安全模式下彻底清除。是否恢复 Windows 正常启动并立即重启？
+DasSafeModeDeleteFailedHint	Some DAS EDR files or services still could not be removed in Safe Mode (a file may still be locked by a running process or the Windows Management Instrumentation service). Remaining items:	部分明御 EDR 文件或服务在安全模式下仍未能删除（可能被某个进程或 Windows Management Instrumentation 服务锁定）。剩余项：
 RisingAntivirusName	Uninstall Rising Antivirus	卸载瑞星杀毒
 RisingAntivirusDescription	Detected by known drivers or services. Third-party antivirus hooks every file read/write and noticeably slows app launches and builds; Windows Defender already covers baseline protection.	通过已知驱动或服务检测。第三方杀毒会拦截每次文件读写，明显拖慢应用启动与编译；卸载后可显著恢复响应速度。
 TencentPCManagerName	Uninstall Tencent PC Manager	卸载腾讯电脑管家

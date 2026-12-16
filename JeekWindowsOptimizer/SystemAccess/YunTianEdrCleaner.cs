@@ -405,94 +405,14 @@ internal static partial class YunTianEdrCleaner
     public static void RemoveSafeBootKeys(YunTianEnvironment? env = null)
     {
         env ??= new YunTianEnvironment();
-        var lm = env.EffectiveLocalMachine;
-        foreach (var branch in new[] { "Minimal", "Network" })
-        {
-            var parentPath = $@"SYSTEM\CurrentControlSet\Control\SafeBoot\{branch}";
-            try
-            {
-                using var parent = lm.OpenSubKey(parentPath, writable: true);
-                if (parent is null)
-                    continue;
-
-                foreach (var svc in SafeBootServiceNames)
-                {
-                    try
-                    {
-                        parent.DeleteSubKeyTree(svc, throwOnMissingSubKey: false);
-                    }
-                    catch (Exception ex)
-                    {
-                        Log.ZLogWarning(ex, $"Failed to delete SafeBoot key '{parentPath}\\{svc}'.");
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                Log.ZLogWarning(ex, $"Failed to open SafeBoot key '{parentPath}' for cleanup.");
-            }
-        }
+        SafeModeBootHelper.RemoveSafeBootServiceKeys(env.EffectiveLocalMachine, SafeBootServiceNames);
     }
 
-    public static bool TrySetBootToSafeMode(out string detail)
-    {
-        var (exitCode, output) = RunBcdEdit("/set {current} safeboot Minimal");
-        detail = output.Trim();
-        return exitCode == 0;
-    }
+    public static bool TrySetBootToSafeMode(out string detail) =>
+        SafeModeBootHelper.TrySetBootToSafeMode(out detail);
 
-    public static bool TrySetBootToNormalMode(out string detail)
-    {
-        var (exitCode, output) = RunBcdEdit("/deletevalue {current} safeboot");
-        detail = output.Trim();
-        // Exit code 0 means removed; if safeboot wasn't present, verify via /enum {current}.
-        if (exitCode == 0)
-            return true;
-
-        var (enumCode, enumOutput) = RunBcdEdit("/enum {current}");
-        if (enumCode == 0 && !enumOutput.Contains("safeboot", StringComparison.OrdinalIgnoreCase))
-            return true;
-
-        return false;
-    }
-
-    private static (int ExitCode, string Output) RunBcdEdit(string arguments)
-    {
-        try
-        {
-            var bcdEditPath = Path.Join(Environment.SystemDirectory, "bcdedit.exe");
-            using var process = Process.Start(
-                new ProcessStartInfo(bcdEditPath, arguments)
-                {
-                    UseShellExecute = false,
-                    CreateNoWindow = true,
-                    RedirectStandardOutput = true,
-                    RedirectStandardError = true,
-                }
-            );
-            if (process is null)
-                return (-1, "Failed to start bcdedit.exe.");
-
-            var stdoutTask = process.StandardOutput.ReadToEndAsync();
-            var stderrTask = process.StandardError.ReadToEndAsync();
-            if (!process.WaitForExit(15_000))
-            {
-                try
-                {
-                    process.Kill(entireProcessTree: true);
-                }
-                catch { }
-                return (-1, "bcdedit.exe timed out.");
-            }
-
-            var combined = (stdoutTask.GetAwaiter().GetResult() + "\n" + stderrTask.GetAwaiter().GetResult()).Trim();
-            return (process.ExitCode, combined);
-        }
-        catch (Exception ex)
-        {
-            return (-1, ex.Message);
-        }
-    }
+    public static bool TrySetBootToNormalMode(out string detail) =>
+        SafeModeBootHelper.TrySetBootToNormalMode(out detail);
 
     private static void DetectRunningProcesses(YunTianEnvironment env, YunTianDetectionReport report)
     {
@@ -751,6 +671,7 @@ internal static partial class YunTianEdrCleaner
 
         var candidates = new[]
         {
+            ProcessPathGuard.NormalizePath(Path.Join(windowsDir, "ProcMon.sys"), windowsDir),
             ProcessPathGuard.NormalizePath(Path.Join(windowsDir, "System32", "ProcMon.sys"), windowsDir),
             ProcessPathGuard.NormalizePath(Path.Join(windowsDir, "System32", "drivers", "ProcMon.sys"), windowsDir),
             ProcessPathGuard.NormalizePath(Path.Join(windowsDir, "SysWOW64", "ProcMon.sys"), windowsDir),
@@ -1536,6 +1457,7 @@ internal static partial class YunTianEdrCleaner
                 Path.Join(sys32Drivers, "sedisk.sys"),
                 Path.Join(sysWow64, "sedisk.sys"),
                 Path.Join(sysWow64Drivers, "sedisk.sys"),
+                Path.Join(winDir, "vgwdrv.sys"),
                 Path.Join(sys32, "vgwdrv.sys"),
                 Path.Join(sys32Drivers, "vgwdrv.sys"),
                 Path.Join(sysWow64, "vgwdrv.sys"),
@@ -1549,7 +1471,7 @@ internal static partial class YunTianEdrCleaner
                 AddIfExists(f);
 
             // Wildcards for ytdisk*.sys and *YtMiniFilter*.sys (covers timestamp-prefixed e.g. "(2020-6-17-16-42-27)YtMiniFilter.sys").
-            foreach (var dir in new[] { sys32, sys32Drivers, sysWow64, sysWow64Drivers })
+            foreach (var dir in new[] { winDir, sys32, sys32Drivers, sysWow64, sysWow64Drivers })
             {
                 AddMatchingFiles(dir, "ytdisk*.sys", _ => true, seen, report);
                 AddMatchingFiles(dir, "*YtMiniFilter*.sys", _ => true, seen, report);
@@ -1666,6 +1588,7 @@ internal static partial class YunTianEdrCleaner
 
     private static string[] GetLegacyProcMonPaths(string winDir) =>
     [
+        Path.Join(winDir, "ProcMon.sys"),
         Path.Join(winDir, "System32", "ProcMon.sys"),
         Path.Join(winDir, "System32", "drivers", "ProcMon.sys"),
         Path.Join(winDir, "SysWOW64", "ProcMon.sys"),
