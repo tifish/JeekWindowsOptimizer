@@ -175,6 +175,7 @@ internal static class DebugMcpServer
             return ToolText(text, isError: !text.Contains("RESULT: PASS", StringComparison.Ordinal));
         });
         host.AddTool("service_probe", ServiceProbeAsync);
+        host.AddTool("service_item_probe", ServiceItemProbeAsync);
         host.AddTool("service_delete", ServiceDeleteAsync);
         host.AddTool("driver_remove_probe", DriverRemoveProbeAsync);
         host.AddTool("group_navigation_probe", async _ =>
@@ -886,6 +887,144 @@ internal static class DebugMcpServer
                 return ToolText($"name={name}\nexists={exists}\nstartMode={startMode}");
             }
         );
+    }
+
+    private static async Task<JsonObject> ServiceItemProbeAsync(JsonObject args)
+    {
+        var nameKey = args["name_key"]?.GetValue<string>();
+        if (string.IsNullOrWhiteSpace(nameKey))
+            return ToolText("name_key is required.", isError: true);
+
+        var includeLiveToggle = args["include_live_toggle"]?.GetValue<bool>() ?? false;
+
+        var found = await OnUiAsync(() =>
+        {
+            var vm = RequireMainVm();
+            var categories = new (string Name, List<OptimizationGroup> Groups)[]
+            {
+                ("Optimizing", vm.OptimizingGroups),
+                ("Antivirus", vm.AntivirusGroups),
+                ("Personal", vm.PersonalGroups),
+            };
+            foreach (var (categoryName, groups) in categories)
+            {
+                foreach (var group in groups)
+                {
+                    foreach (var item in group.Items)
+                    {
+                        if (item is ServiceItem serviceItem
+                            && string.Equals(item.NameKey, nameKey, StringComparison.Ordinal))
+                        {
+                            return (Category: categoryName, Item: serviceItem);
+                        }
+                    }
+                }
+            }
+            return ((string Category, ServiceItem Item)?)null;
+        });
+
+        if (found is null)
+            return ToolText($"ServiceItem '{nameKey}' not found.\nRESULT: FAIL", isError: true);
+
+        var (category, item) = found.Value;
+        var sb = new StringBuilder();
+        var failures = new List<string>();
+
+        sb.AppendLine($"category={category}");
+        sb.AppendLine($"group={item.GroupNameKey}");
+        sb.AppendLine($"nameKey={item.NameKey}");
+        sb.AppendLine($"name={item.Name}");
+        sb.AppendLine($"servicePattern={item.ServicePattern}");
+        sb.AppendLine($"defaultStartMode={item.DefaultStartMode}");
+        sb.AppendLine($"targetStartMode={item.TargetStartMode}");
+
+        var (exists, initialStartMode) = await OptimizationExecutionScheduler.RunAsync(
+            OptimizationExecutionAffinity.Background,
+            () =>
+            {
+                var svc = new WindowsService(item.ServicePattern);
+                var ex = svc.Exists();
+                WindowsService.StartMode? mode = ex ? svc.GetStartMode() : null;
+                return (ex, mode);
+            }
+        );
+
+        var initialOptimized = await OnUiAsync(() => item.IsOptimized);
+        var initialChecked = await OnUiAsync(() => item.IsChecked);
+        sb.AppendLine($"exists={exists}");
+        sb.AppendLine($"initialStartMode={initialStartMode?.ToString() ?? "n/a"}");
+        sb.AppendLine($"initialOptimized={initialOptimized}");
+        sb.AppendLine($"initialChecked={initialChecked}");
+
+        if (!exists || initialStartMode is null)
+        {
+            failures.Add($"service '{item.ServicePattern}' does not exist");
+        }
+        else if (includeLiveToggle)
+        {
+            var targetState = !initialOptimized;
+            try
+            {
+                await OnUiAsync(() => item.SetIsOptimized(targetState)).Unwrap();
+                var afterToggleOptimized = await OnUiAsync(() => item.IsOptimized);
+                var afterToggleMode = await OptimizationExecutionScheduler.RunAsync(
+                    OptimizationExecutionAffinity.Background,
+                    () => new WindowsService(item.ServicePattern).GetStartMode()
+                );
+                sb.AppendLine($"afterToggleOptimized={afterToggleOptimized}");
+                sb.AppendLine($"afterToggleStartMode={afterToggleMode}");
+
+                if (afterToggleOptimized != targetState)
+                    failures.Add($"afterToggleOptimized={afterToggleOptimized}, expected {targetState}");
+                if (targetState && afterToggleMode < item.TargetStartMode)
+                    failures.Add($"afterToggleStartMode={afterToggleMode}, expected >= {item.TargetStartMode}");
+                if (!targetState && afterToggleMode != item.DefaultStartMode && afterToggleMode != initialStartMode.Value)
+                    failures.Add($"afterToggleStartMode={afterToggleMode}, unexpected revert mode");
+
+                await OnUiAsync(() => item.SetIsOptimized(initialOptimized)).Unwrap();
+                var afterRevertOptimized = await OnUiAsync(() => item.IsOptimized);
+                var afterRevertMode = await OptimizationExecutionScheduler.RunAsync(
+                    OptimizationExecutionAffinity.Background,
+                    () => new WindowsService(item.ServicePattern).GetStartMode()
+                );
+                sb.AppendLine($"afterRevertOptimized={afterRevertOptimized}");
+                sb.AppendLine($"afterRevertStartMode={afterRevertMode}");
+
+                if (afterRevertOptimized != initialOptimized)
+                    failures.Add($"afterRevertOptimized={afterRevertOptimized}, expected {initialOptimized}");
+                if (afterRevertMode != initialStartMode.Value)
+                    failures.Add($"afterRevertStartMode={afterRevertMode}, expected {initialStartMode.Value}");
+            }
+            catch (Exception ex)
+            {
+                failures.Add($"live toggle threw: {ex.Message}");
+            }
+            finally
+            {
+                await OptimizationExecutionScheduler.RunAsync(
+                    OptimizationExecutionAffinity.ExclusiveBackground,
+                    () =>
+                    {
+                        var svc = new WindowsService(item.ServicePattern);
+                        if (svc.Exists() && svc.GetStartMode() != initialStartMode.Value)
+                        {
+                            svc.SetStartMode(initialStartMode.Value);
+                            if (initialStartMode.Value == WindowsService.StartMode.Automatic)
+                                svc.Start();
+                        }
+                    }
+                );
+                await OnUiAsync(() => item.Initialize()).Unwrap();
+            }
+        }
+
+        sb.AppendLine(
+            failures.Count == 0
+                ? "RESULT: PASS"
+                : $"RESULT: FAIL ({failures.Count} failure(s): {string.Join("; ", failures)})"
+        );
+        var text = sb.ToString();
+        return ToolText(text, isError: failures.Count > 0);
     }
 
     private static async Task<JsonObject> ServiceDeleteAsync(JsonObject args)

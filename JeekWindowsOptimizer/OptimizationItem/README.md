@@ -50,7 +50,7 @@ UI 只绑定分组、名称、描述、勾选状态和优化状态，不直接�
 数据驱动项适合结构固定、只需配置参数的优化：
 
 - `RegistryItem`：修改一个或多个注册表值。
-- `ServiceItem`：禁用或恢复 Windows 服务；服务名以 `*` 结尾时按前缀匹配（如 `CDPUserSvc*`）。
+- `ServiceItem`：将 Windows 服务切换为目标启动类型（如 `Disabled` 或 `Manual`）并停止或恢复；服务名以 `*` 结尾时按前缀匹配（如 `CDPUserSvc*`）。
 - `ScheduledTaskItem`：禁用或恢复一个或多个计划任务（`bin\Data\ScheduledTaskItems.tab`）。
 - `DriverItem`：按驱动路径或 Windows 服务检测第三方杀软/EDR；优化时尝试删除特征文件/目录，失败时引导用户手动卸载。
 - `MicrosoftStoreItem`：卸载指定 Microsoft Store 包。

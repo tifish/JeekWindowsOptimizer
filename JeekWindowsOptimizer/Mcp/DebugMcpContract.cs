@@ -133,6 +133,13 @@ public static class DebugMcpContract
         Tool("service_probe",
             "Report whether a Windows service exists and its start mode.",
             new() { ["name"] = Prop("string", "Service name.") }, ["name"]),
+        Tool("service_item_probe",
+            "Inspect a registered ServiceItem (category, group, target/default start modes, live service start mode) and optionally run a live toggle and exact revert.",
+            new()
+            {
+                ["name_key"] = Prop("string", "Optimization item NameKey, e.g. SetHyperVVmmsServiceManualName."),
+                ["include_live_toggle"] = Prop("boolean", "Toggle the ServiceItem live and verify exact restoration of original start mode (default false)."),
+            }, ["name_key"]),
         Tool("service_delete",
             "Stop and remove a Windows service via WindowsService.Delete(). Destructive; debug surface only.",
             new() { ["name"] = Prop("string", "Service name.") }, ["name"]),

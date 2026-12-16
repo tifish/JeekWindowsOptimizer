@@ -9,9 +9,14 @@ public class ServiceItem : OptimizationItem
     private readonly string _servicePattern;
     private readonly bool _isPrefix;
     private readonly WindowsService.StartMode _defaultStartMode;
+    private readonly WindowsService.StartMode _targetStartMode;
     private readonly Dictionary<string, WindowsService.StartMode> _restoreStartModes = new(
         StringComparer.OrdinalIgnoreCase
     );
+
+    public string ServicePattern => _servicePattern;
+    public WindowsService.StartMode DefaultStartMode => _defaultStartMode;
+    public WindowsService.StartMode TargetStartMode => _targetStartMode;
 
     public ServiceItem(
         string groupNameKey,
@@ -19,7 +24,8 @@ public class ServiceItem : OptimizationItem
         string descriptionKey,
         OptimizationItemCategory category,
         string serviceName,
-        WindowsService.StartMode defaultStartMode
+        WindowsService.StartMode defaultStartMode,
+        WindowsService.StartMode targetStartMode = WindowsService.StartMode.Disabled
     )
     {
         GroupNameKey = groupNameKey;
@@ -30,7 +36,11 @@ public class ServiceItem : OptimizationItem
         _isPrefix = serviceName.EndsWith('*');
         _servicePattern = _isPrefix ? serviceName[..^1] : serviceName;
         _defaultStartMode = defaultStartMode;
+        _targetStartMode = targetStartMode;
     }
+
+    private bool IsOptimizedStartMode(WindowsService.StartMode startMode) =>
+        startMode >= _targetStartMode;
 
     private List<string> ResolveServiceNames()
     {
@@ -66,7 +76,7 @@ public class ServiceItem : OptimizationItem
                     return false;
 
                 var anyExisting = false;
-                var allDisabled = true;
+                var allOptimized = true;
                 foreach (var name in names)
                 {
                     var service = new WindowsService(name);
@@ -75,19 +85,19 @@ public class ServiceItem : OptimizationItem
 
                     anyExisting = true;
                     var startMode = service.GetStartMode();
-                    if (startMode == WindowsService.StartMode.Disabled)
+                    if (IsOptimizedStartMode(startMode))
                     {
                         if (!_restoreStartModes.ContainsKey(name))
                             _restoreStartModes[name] = _defaultStartMode;
                     }
                     else
                     {
-                        allDisabled = false;
+                        allOptimized = false;
                         _restoreStartModes[name] = startMode;
                     }
                 }
 
-                return anyExisting && allDisabled;
+                return anyExisting && allOptimized;
             }
         );
     }
@@ -114,11 +124,11 @@ public class ServiceItem : OptimizationItem
                     if (value)
                     {
                         var current = service.GetStartMode();
-                        if (current != WindowsService.StartMode.Disabled)
+                        if (!IsOptimizedStartMode(current))
                             _restoreStartModes[name] = current;
 
                         service.Stop(); // best-effort: the service may already be stopped
-                        if (!service.SetStartMode(WindowsService.StartMode.Disabled))
+                        if (current < _targetStartMode && !service.SetStartMode(_targetStartMode))
                             ok = false;
                     }
                     else

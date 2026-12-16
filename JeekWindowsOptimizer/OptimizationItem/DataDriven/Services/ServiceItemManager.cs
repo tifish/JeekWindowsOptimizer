@@ -15,9 +15,9 @@ public static class ServiceItemManager
         var candidates = new List<ServiceItem>();
         foreach (var row in tabFile.Rows.Skip(1))
         {
-            if (row.Count != 5)
+            if (row.Count != 6)
                 throw new InvalidDataException(
-                    $"ServiceItems.tab: expected 5 columns but got {row.Count} in row: {string.Join('\t', row)}"
+                    $"ServiceItems.tab: expected 6 columns but got {row.Count} in row: {string.Join('\t', row)}"
                 );
 
             var groupNameKey = row[0];
@@ -30,6 +30,10 @@ public static class ServiceItemManager
                 throw new InvalidDataException(
                     $"ServiceItems.tab: invalid DefaultStartMode '{row[4]}' for service '{serviceName}'"
                 );
+            if (!Enum.TryParse(row[5], true, out WindowsService.StartMode targetStartMode))
+                throw new InvalidDataException(
+                    $"ServiceItems.tab: invalid TargetStartMode '{row[5]}' for service '{serviceName}'"
+                );
 
             var item = new ServiceItem(
                 groupNameKey,
@@ -37,7 +41,8 @@ public static class ServiceItemManager
                 descriptionKey,
                 category,
                 serviceName,
-                defaultStartMode
+                defaultStartMode,
+                targetStartMode
             );
 
             candidates.Add(item);
