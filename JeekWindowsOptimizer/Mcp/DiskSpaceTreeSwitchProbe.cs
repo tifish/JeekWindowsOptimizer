@@ -79,7 +79,8 @@ internal static class DiskSpaceTreeSwitchProbe
         bool waitForTreeReady,
         int monitorMs,
         int timeoutSeconds,
-        bool clearTrace
+        bool clearTrace,
+        string? driveArg = null
     )
     {
         if (clearTrace)
@@ -152,8 +153,15 @@ internal static class DiskSpaceTreeSwitchProbe
                 {
                     var sw = Stopwatch.StartNew();
                     var vm = getVm();
-                    vm.SelectedTabIndex = MainViewModel.DiskSpaceTabIndex;
-                    vm.DiskSpaceSubView = Views.DiskSpaceSubViewMode.Tree;
+                    if (!string.IsNullOrWhiteSpace(driveArg))
+                    {
+                        vm.SelectDiskTreeDrive(driveArg, autoScanIfFirstVisit: true);
+                    }
+                    else
+                    {
+                        vm.SelectedTabIndex = MainViewModel.DiskSpaceTabIndex;
+                        vm.DiskSpaceSubView = Views.DiskSpaceSubViewMode.Tree;
+                    }
                     sw.Stop();
                     return sw.Elapsed.TotalMilliseconds;
                 });
@@ -209,7 +217,8 @@ internal static class DiskSpaceTreeSwitchProbe
                 vm.IsDiskSpaceScanning,
                 vm.IsBusy,
                 Rows: vm.DiskTreeRows.Count,
-                Drives: vm.AnalyzableDrives.Count,
+                Drives: vm.DiskTreeDriveTabs.Count,
+                ActiveDrive: vm.ActiveDiskTreeDrive?.DriveRoot ?? "",
                 Relocated: vm.DiskTreeRelocatedCount
             );
         });
@@ -228,7 +237,7 @@ internal static class DiskSpaceTreeSwitchProbe
         var stallsJson = new JsonArray();
         foreach (var s in stallCopy.OrderByDescending(x => x.DispatchDelayMs).Take(25))
         {
-            stallsJson.Add(new JsonObject
+            stallsJson.Add((JsonNode)new JsonObject
             {
                 ["tMs"] = s.ProcessMs,
                 ["delayMs"] = s.DispatchDelayMs,
@@ -248,7 +257,7 @@ internal static class DiskSpaceTreeSwitchProbe
             };
             if (!string.IsNullOrEmpty(p.Detail))
                 obj["detail"] = p.Detail;
-            phasesJson.Add(obj);
+            phasesJson.Add((JsonNode)obj);
         }
 
         return new JsonObject
@@ -268,6 +277,7 @@ internal static class DiskSpaceTreeSwitchProbe
             ["isStartupBusy"] = finalState.IsBusy,
             ["treeRows"] = finalState.Rows,
             ["analyzableDrives"] = finalState.Drives,
+            ["activeDrive"] = finalState.ActiveDrive,
             ["relocatedCount"] = finalState.Relocated,
             ["topStalls"] = stallsJson,
             ["phases"] = phasesJson,

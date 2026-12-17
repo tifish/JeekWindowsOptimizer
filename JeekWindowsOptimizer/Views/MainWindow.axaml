@@ -1411,84 +1411,10 @@
                         <!-- Left Rail: Space Analysis Mode -->
                         <Grid
                             x:Name="DiskTreeSidebar"
-                            RowDefinitions="Auto,Auto,Auto,Auto,*"
+                            RowDefinitions="Auto,Auto,*"
                             IsVisible="{Binding IsDiskSpaceTreeMode}">
-                            <!-- Drives Switcher -->
-                            <StackPanel Grid.Row="0" Spacing="2">
-                                <Grid ColumnDefinitions="*,Auto" Margin="10,0,2,6">
-                                    <TextBlock
-                                        Grid.Column="0"
-                                        VerticalAlignment="Center"
-                                        FontSize="11.5"
-                                        FontWeight="SemiBold"
-                                        Foreground="{DynamicResource TertiaryTextBrush}"
-                                        Text="{l:Localize DiskTreeDrivesTitle}" />
-                                    <Button
-                                        x:Name="DiskTreeRefreshDrivesButton"
-                                        Grid.Column="1"
-                                        Classes="drive-refresh-btn"
-                                        Command="{Binding RefreshAnalyzableDrivesCommand}"
-                                        ToolTip.Tip="{l:Localize DiskTreeRefreshDrivesTooltip}">
-                                        <TextBlock Classes="glyph" FontSize="11" Text="&#xE72C;" />
-                                    </Button>
-                                </Grid>
-                                <ScrollViewer
-                                    MaxHeight="152"
-                                    HorizontalScrollBarVisibility="Disabled"
-                                    VerticalScrollBarVisibility="Auto">
-                                    <ItemsControl
-                                        x:Name="DiskTreeDriveList"
-                                        ItemsSource="{Binding AnalyzableDrives}">
-                                        <ItemsControl.ItemTemplate>
-                                            <DataTemplate x:DataType="v:AnalyzableDriveOption">
-                                                <Button
-                                                    Classes="drive-nav-item"
-                                                    Classes.current="{Binding IsCurrentDrive}"
-                                                    Classes.window-open="{Binding IsWindowOpen}"
-                                                    ToolTip.Tip="{Binding TooltipText}"
-                                                    Command="{Binding $parent[Window].((local:MainViewModel)DataContext).OpenAnalyzableDriveCommand}"
-                                                    CommandParameter="{Binding Root}">
-                                                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
-                                                        <TextBlock
-                                                            Grid.Column="0"
-                                                            Classes="glyph"
-                                                            FontSize="13.5"
-                                                            Foreground="{DynamicResource AccentBrush}"
-                                                            Text="{Binding IconGlyph}" />
-                                                        <StackPanel Grid.Column="1" Spacing="1" VerticalAlignment="Center">
-                                                            <TextBlock
-                                                                Classes="drive-nav-title"
-                                                                FontSize="12.5"
-                                                                Text="{Binding DisplayTitle}"
-                                                                TextTrimming="CharacterEllipsis" />
-                                                            <TextBlock
-                                                                FontSize="10.5"
-                                                                Foreground="{DynamicResource SecondaryTextBrush}"
-                                                                Text="{Binding CapacitySummary}"
-                                                                TextTrimming="CharacterEllipsis" />
-                                                        </StackPanel>
-                                                        <TextBlock
-                                                            Grid.Column="2"
-                                                            Classes="glyph drive-nav-ext"
-                                                            FontSize="11"
-                                                            Text="&#xE8A7;"
-                                                            IsVisible="{Binding ShowExternalWindowGlyph}" />
-                                                    </Grid>
-                                                </Button>
-                                            </DataTemplate>
-                                        </ItemsControl.ItemTemplate>
-                                    </ItemsControl>
-                                </ScrollViewer>
-                            </StackPanel>
-
-                            <Border
-                                Grid.Row="1"
-                                Height="1"
-                                Margin="6,10,6,10"
-                                Background="{DynamicResource DividerBrush}" />
-
                             <!-- Quick Jump -->
-                            <StackPanel Grid.Row="2" Spacing="2">
+                            <StackPanel Grid.Row="0" Spacing="2">
                                 <TextBlock
                                     Margin="10,0,0,8"
                                     FontSize="11.5"
@@ -1497,7 +1423,7 @@
                                     Text="{l:Localize DiskTreeQuickJumpTitle}" />
                                 <ItemsControl
                                     x:Name="DiskTreeQuickJumpList"
-                                    ItemsSource="{Binding DiskTreeQuickJumpItems}">
+                                    ItemsSource="{Binding ActiveDiskTreeDrive.DiskTreeQuickJumpItems}">
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate x:DataType="v:DiskTreeQuickJumpItem">
                                             <Button
@@ -1523,13 +1449,13 @@
                             </StackPanel>
 
                             <Border
-                                Grid.Row="3"
+                                Grid.Row="1"
                                 Height="1"
                                 Margin="6,10,6,10"
                                 Background="{DynamicResource DividerBrush}" />
 
                             <!-- Relocated Directory Inventory -->
-                            <DockPanel Grid.Row="4">
+                            <DockPanel Grid.Row="2">
                                 <Grid DockPanel.Dock="Top" Margin="10,0,4,8" ColumnDefinitions="*,Auto">
                                     <TextBlock
                                         Grid.Column="0"
@@ -1564,7 +1490,7 @@
 
                                         <ItemsControl
                                             x:Name="DiskTreeRelocatedList"
-                                            ItemsSource="{Binding DiskTreeRelocatedEntries}">
+                                            ItemsSource="{Binding ActiveDiskTreeDrive.DiskTreeRelocatedEntries}">
                                             <ItemsControl.ItemTemplate>
                                                 <DataTemplate x:DataType="v:DiskTreeRelocatedEntry">
                                                     <Border
@@ -1595,7 +1521,7 @@
                                                             <Button
                                                                 HorizontalAlignment="Left"
                                                                 Classes="tree-action"
-                                                                Content="{l:Localize DiskTreeRestoreToSystemDrive}"
+                                                                Content="{Binding $parent[Window].((local:MainViewModel)DataContext).ActiveDiskTreeDrive.RestoreButtonText}"
                                                                 IsEnabled="{Binding CanRestore}"
                                                                 Command="{Binding $parent[Window].((local:MainViewModel)DataContext).RestoreRelocatedEntryCommand}"
                                                                 CommandParameter="{Binding}" />
@@ -1625,12 +1551,12 @@
                                     FontSize="15"
                                     FontWeight="SemiBold"
                                     Foreground="{DynamicResource PrimaryTextBrush}"
-                                    Text="{Binding SystemDriveUsageText}"
+                                    Text="{Binding DiskSpaceHeroTitle}"
                                     TextWrapping="Wrap" />
                                 <TextBlock
                                     FontSize="12.5"
                                     Foreground="{DynamicResource SecondaryTextBrush}"
-                                    Text="{Binding SelectedTabDescription}"
+                                    Text="{Binding DiskSpaceHeroSubtitle}"
                                     TextWrapping="Wrap" />
                             </StackPanel>
 
@@ -1643,12 +1569,13 @@
                                 CornerRadius="8"
                                 Background="{DynamicResource AccentTintBrush}"
                                 BorderBrush="{DynamicResource AccentTintBorderBrush}"
-                                BorderThickness="1">
+                                BorderThickness="1"
+                                IsVisible="{Binding HasDiskSpaceHeroBadge}">
                                 <TextBlock
                                     FontSize="12.5"
                                     FontWeight="SemiBold"
                                     Foreground="{DynamicResource AccentBrush}"
-                                    Text="{Binding DiskSpaceSummaryText}"
+                                    Text="{Binding DiskSpaceHeroBadgeText}"
                                     TextWrapping="Wrap" />
                             </Border>
 
@@ -1658,11 +1585,11 @@
                                 Grid.Row="1"
                                 Margin="0,12,0,0"
                                 Classes="disk-bar"
-                                Classes.usage-high="{Binding IsSystemDriveUsageHigh}"
-                                Classes.usage-critical="{Binding IsSystemDriveUsageCritical}"
+                                Classes.usage-high="{Binding IsDiskSpaceHeroUsageHigh}"
+                                Classes.usage-critical="{Binding IsDiskSpaceHeroUsageCritical}"
                                 Maximum="100"
                                 Minimum="0"
-                                Value="{Binding SystemDriveUsedPercent}" />
+                                Value="{Binding DiskSpaceHeroUsedPercent}" />
                         </Grid>
                     </Border>
 
@@ -1772,8 +1699,69 @@
                             </StackPanel>
                         </Grid>
 
-                        <!-- Space Analysis Toolbar & Breadcrumb Bar -->
+                        <!-- Space Analysis Drive Tabs, Toolbar & Breadcrumb Bar -->
                         <StackPanel x:Name="DiskTreeToolbar" Spacing="8" IsVisible="{Binding IsDiskSpaceTreeMode}">
+                            <!-- Drive Tabs Strip -->
+                            <Grid x:Name="DiskTreeDriveTabStrip" ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                                <ScrollViewer
+                                    Grid.Column="0"
+                                    HorizontalScrollBarVisibility="Auto"
+                                    VerticalScrollBarVisibility="Disabled">
+                                    <ItemsControl
+                                        x:Name="DiskTreeDriveTabsControl"
+                                        ItemsSource="{Binding DiskTreeDriveTabs}">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <StackPanel Orientation="Horizontal" Spacing="6" />
+                                            </ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate x:DataType="v:DiskSpaceAnalysisViewModel">
+                                                <Button
+                                                    Classes="drive-tab"
+                                                    Classes.active="{Binding IsSelectedTab}"
+                                                    Classes.scanning="{Binding IsTabScanning}"
+                                                    Classes.scanned="{Binding IsTabScanned}"
+                                                    Classes.unavailable="{Binding IsTabUnavailable}"
+                                                    ToolTip.Tip="{Binding TabTooltip}"
+                                                    Click="DiskTreeDriveTab_OnClick">
+                                                    <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+                                                        <TextBlock
+                                                            Classes="glyph"
+                                                            FontSize="12.5"
+                                                            Foreground="{DynamicResource AccentBrush}"
+                                                            Text="{Binding DriveIconGlyph}" />
+                                                        <TextBlock
+                                                            Classes="drive-tab-title"
+                                                            MaxWidth="136"
+                                                            FontSize="12"
+                                                            VerticalAlignment="Center"
+                                                            Text="{Binding TabTitle}"
+                                                            TextTrimming="CharacterEllipsis" />
+                                                        <Ellipse Classes="drive-tab-dot" />
+                                                        <TextBlock
+                                                            Classes="drive-tab-status"
+                                                            FontSize="11"
+                                                            VerticalAlignment="Center"
+                                                            Text="{Binding TabStatusText}" />
+                                                    </StackPanel>
+                                                </Button>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </ScrollViewer>
+
+                                <Button
+                                    x:Name="DiskTreeRefreshDrivesButton"
+                                    Grid.Column="1"
+                                    VerticalAlignment="Center"
+                                    Classes="drive-refresh-btn"
+                                    Command="{Binding RefreshAnalyzableDrivesCommand}"
+                                    ToolTip.Tip="{l:Localize DiskTreeRefreshDrivesTooltip}">
+                                    <TextBlock Classes="glyph" FontSize="12" Text="&#xE72C;" />
+                                </Button>
+                            </Grid>
+
                             <Grid ColumnDefinitions="*,Auto">
                                 <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8">
                                     <Button
@@ -1804,7 +1792,7 @@
                                             Padding="8,3"
                                             VerticalAlignment="Center"
                                             FontSize="12"
-                                            ItemsSource="{Binding DiskTreeTargetDrives}"
+                                            ItemsSource="{Binding ActiveDiskTreeDrive.DiskTreeTargetDrives}"
                                             SelectedItem="{Binding SelectedDiskTreeTargetDrive}">
                                             <ComboBox.ItemTemplate>
                                                 <DataTemplate x:DataType="local:DriveOption">
@@ -1845,7 +1833,7 @@
                                 <ScrollViewer
                                     HorizontalScrollBarVisibility="Auto"
                                     VerticalScrollBarVisibility="Disabled">
-                                    <ItemsControl ItemsSource="{Binding DiskTreeBreadcrumbs}">
+                                    <ItemsControl ItemsSource="{Binding ActiveDiskTreeDrive.DiskTreeBreadcrumbs}">
                                         <ItemsControl.ItemsPanel>
                                             <ItemsPanelTemplate>
                                                 <StackPanel Orientation="Horizontal" Spacing="2" />
@@ -2451,7 +2439,7 @@
                                 </DockPanel>
                             </Border>
 
-                            <!-- Empty / Not Scanned Placeholder -->
+                            <!-- Empty / Not Scanned / Unavailable Placeholder -->
                             <StackPanel
                                 Grid.Row="1"
                                 HorizontalAlignment="Center"
@@ -2467,12 +2455,13 @@
                                     HorizontalAlignment="Center"
                                     FontSize="13"
                                     Foreground="{DynamicResource SecondaryTextBrush}"
-                                    Text="{l:Localize DiskTreeEmptyPrompt}" />
+                                    Text="{Binding ActiveDiskTreeDrive.EmptyPromptText}" />
                                 <Button
                                     HorizontalAlignment="Center"
                                     Classes="cta-compact"
+                                    IsVisible="{Binding ActiveDiskTreeDrive.ShowStartScanInEmptyPlaceholder}"
                                     Command="{Binding ScanOrCancelDiskTreeCommand}"
-                                    Content="{l:Localize DiskTreeStartScan}" />
+                                    Content="{Binding ActiveDiskTreeDrive.StartScanButtonText}" />
                             </StackPanel>
 
                             <!-- Virtualized Flat Tree Rows -->
@@ -2485,7 +2474,7 @@
                                 IsVisible="{Binding HasDiskTreeData}">
                                 <ItemsControl
                                     x:Name="DiskTreeItemsControl"
-                                    ItemsSource="{Binding DiskTreeRows}">
+                                    ItemsSource="{Binding ActiveDiskTreeDrive.DiskTreeRows}">
                                     <ItemsControl.ItemsPanel>
                                         <ItemsPanelTemplate>
                                             <VirtualizingStackPanel />

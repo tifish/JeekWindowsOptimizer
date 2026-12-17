@@ -647,7 +647,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     partial void OnSearchTextChanged(string value)
     {
-        _diskTreeRowsDirty = true;
+        MarkAllDiskTreeTabsRowsDirty();
         _diskSpaceGroupsDirty = true;
         RefreshDisplayedGroups();
         UpdateOptimizationTabHeaders();
@@ -1094,8 +1094,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
         {
             if (IsDiskSpaceCleanupMode || _diskSpaceGroupsDirty && DiskSpaceDisplayRows.Count == 0)
                 RefreshDisplayedDiskSpaceGroups();
-            if (IsDiskSpaceTreeMode && DiskTreeIndex.HasIndex && (_diskTreeRowsDirty || DiskTreeRows.Count == 0))
-                RefreshDiskTreeRows();
+            if (IsDiskSpaceTreeMode)
+                ActiveDiskTreeDrive?.EnsureRowsFreshOnActivate();
         }
         else if (SelectedTabIndex == StartupTabIndex)
             RefreshDisplayedStartupGroups();
@@ -1226,6 +1226,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
             })
             .Where(group => group.Items.Count > 0);
     }
+
+    internal string[] GetSearchTermsInternal() => GetSearchTerms();
 
     private string[] GetSearchTerms()
     {
@@ -1999,11 +2001,14 @@ public partial class MainViewModel : ObservableObject, IDisposable
         SearchText = "";
     }
 
+    private bool _disposed;
+
     public void Dispose()
     {
-        _diskTreeScanCts?.Cancel();
-        _diskTreeScanCts?.Dispose();
-        _diskTreeScanCts = null;
+        if (_disposed)
+            return;
+        _disposed = true;
+        DisposeDiskTreeTabs();
         DetachStartupHandlers();
         DetachDiskSpaceHandlers();
         OperationQueue.Dispose();

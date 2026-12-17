@@ -932,8 +932,8 @@ internal static class DiskSpaceTreeUiProbe
                 }
             }
 
-            // Part 3: Independent non-C DiskSpaceAnalysisWindow layout, drive-scoped menu & removable non-NTFS check
-            var nonDriveChecks = await VerifyNonSystemDriveWindowAsync(probeVm, app);
+            // Part 3: In-window multi-drive tabs (switching, state preservation, drive-scoped menu, exFAT, drive removal, responsive tab strip)
+            var tabChecks = await VerifyInWindowDriveTabsAsync(probeWindow, probeVm, app);
 
             // Part 4: Live MainWindow sub-view toggle check (and restore in finally)
             liveVm.SelectedTabIndex = MainViewModel.DiskSpaceTabIndex;
@@ -949,7 +949,7 @@ internal static class DiskSpaceTreeUiProbe
                 + $"expand/collapse + <Files> lazy bucket + QuickJump + Breadcrumbs + Hide<10MB + Search + KeyboardNav verified, "
                 + $"contextMenuChecks={contextMenuChecks} (all row kinds + sidebar relocated + shared '...' parity + zh/en + safe jump actions), "
                 + $"{layoutMatrixCount} responsive tree layouts (920/1220/1400 x zh/en x dark/light with relocated action-button geometry), "
-                + $"{dialogChecks} relocate/delete confirm dialog layouts verified, {nonDriveChecks} non-C drive window checks passed, live sub-view switch verified.");
+                + $"{dialogChecks} relocate/delete confirm dialog layouts verified, {tabChecks} in-window multi-drive tab checks passed, live sub-view switch verified.");
             return report.ToString();
         }
         finally
@@ -958,6 +958,7 @@ internal static class DiskSpaceTreeUiProbe
             probeVm.ClearDiskSpaceItemHighlight();
             probeWindow.DataContext = null;
             probeWindow.Close();
+            probeVm.Dispose();
             if (app is not null && savedTheme is not null)
                 app.RequestedThemeVariant = savedTheme;
             Localizer.Language = savedLang;
@@ -1155,11 +1156,34 @@ internal static class DiskSpaceTreeUiProbe
         }
     }
 
-    private static async Task<int> VerifyNonSystemDriveWindowAsync(MainViewModel hostVm, Application? app)
+    private static async Task<int> VerifyInWindowDriveTabsAsync(MainWindow probeWindow, MainViewModel hostVm, Application? app)
     {
         var checks = 0;
 
-        // 1. Build synthetic D:\ NTFS drive tree (including a D: -> E: relocated folder)
+        // 1. Apply multi-drive snapshot (C: system NTFS, D: data NTFS, F: removable exFAT) into the main window tab strip
+        var cInfo = new AnalyzableDriveOption(@"C:\", "System", DriveType.Fixed, "NTFS", 500L * 1024 * 1024 * 1024, 180L * 1024 * 1024 * 1024, isSystemDrive: true, isSsd: true);
+        var dInfo = new AnalyzableDriveOption(@"D:\", "Data", DriveType.Fixed, "NTFS", 1000L * 1024 * 1024 * 1024, 420L * 1024 * 1024 * 1024, isSystemDrive: false, isSsd: true);
+        var usbInfo = new AnalyzableDriveOption(@"F:\", "USB", DriveType.Removable, "exFAT", 64L * 1024 * 1024 * 1024, 30L * 1024 * 1024 * 1024, isSystemDrive: false, isSsd: null);
+
+        hostVm.ApplyAnalyzableDrivesSnapshot([cInfo, dInfo, usbInfo]);
+        Check(hostVm.DiskTreeDriveTabs.Count == 3, $"expected 3 drive tabs, got {hostVm.DiskTreeDriveTabs.Count}");
+        var cTab = hostVm.TryGetDriveTab(@"C:\")!;
+        var dTab = hostVm.TryGetDriveTab(@"D:\")!;
+        var fTab = hostVm.TryGetDriveTab(@"F:\")!;
+        Check(hostVm.ActiveDiskTreeDrive == cTab && cTab.IsSelectedTab && !dTab.IsSelectedTab && !fTab.IsSelectedTab,
+            "system drive C: must remain the default active tab after applying drive snapshot");
+        Check(cTab.TabState == DiskTreeDriveTabState.Scanned
+            && dTab.TabState == DiskTreeDriveTabState.NotScanned && !dTab.IsDiskTreeScanning && !dTab.HasDiskTreeData
+            && fTab.TabState == DiskTreeDriveTabState.NotScanned && !fTab.IsDiskTreeScanning && !fTab.HasDiskTreeData,
+            $"non-system tabs must start in NotScanned state without auto-scanning: C={cTab.TabState}, D={dTab.TabState}, F={fTab.TabState}");
+        checks++;
+
+        // Preserve a selection on C: so we can verify state retention across tab switches
+        var cRowCountBefore = cTab.DiskTreeRows.Count;
+        var cSelectedBefore = cTab.DiskTreeRows.FirstOrDefault(r => r.Depth > 0);
+        cTab.SelectedDiskTreeRow = cSelectedBefore;
+
+        // 2. Populate synthetic D:\ NTFS drive tree (including a D: -> E: relocated folder) and switch to D: tab
         var dRoot = new DiskTreeNode(@"D:\", @"D:\", isDirectory: true, parent: null)
         {
             ChildrenLoaded = true,
@@ -1200,104 +1224,134 @@ internal static class DiskSpaceTreeUiProbe
             new(@"C:\", 180L * 1024 * 1024 * 1024, isSsd: true),
             new(@"E:\", 900L * 1024 * 1024 * 1024, isSsd: false),
         };
-        var dInfo = new AnalyzableDriveOption(@"D:\", "Data", DriveType.Fixed, "NTFS", 1000L * 1024 * 1024 * 1024, 420L * 1024 * 1024 * 1024, isSystemDrive: false, isSsd: true);
 
-        DiskSpaceAnalysisWindow? dWin = null;
-        using var dVm = new DiskSpaceAnalysisViewModel(hostVm, dInfo, () => dWin, probe: true);
-        dWin = new DiskSpaceAnalysisWindow(dVm)
+        dTab.DiskTreeIndex.LoadSyntheticForProbe(dRoot, dInfo.TotalBytes, dInfo.FreeBytes, dRelocated);
+        dTab.DiskTreeFlattener.ResetExpansion(dRoot.FullPath);
+        dTab.RefreshTargetDrives(dTargetDrives);
+        dTab.RebuildQuickJumps();
+        dTab.RefreshDiskTreeRelocatedEntries();
+        dTab.RefreshDiskTreeRows();
+        dTab.UpdateSummaryCaption();
+
+        hostVm.SelectDiskTreeDriveTab(dTab, autoScanIfFirstVisit: false);
+        await Dispatcher.UIThread.InvokeAsync(probeWindow.UpdateLayout, DispatcherPriority.Background);
+        await Dispatcher.UIThread.InvokeAsync(probeWindow.UpdateLayout, DispatcherPriority.Background);
+
+        Check(hostVm.ActiveDiskTreeDrive == dTab && dTab.IsSelectedTab && !cTab.IsSelectedTab,
+            "switching to D: tab updates ActiveDiskTreeDrive and IsSelectedTab");
+        Check(dTab.TabState == DiskTreeDriveTabState.Scanned
+            && dTab.DiskTreeRows.Count == 3
+            && dTab.DiskTreeQuickJumpItems.Count >= 2,
+            $"in-window D: tab state={dTab.TabState} rows={dTab.DiskTreeRows.Count} quickJumps={dTab.DiskTreeQuickJumpItems.Count}");
+        Check(dTab.RestoreButtonText.Contains('D', StringComparison.OrdinalIgnoreCase),
+            $"D: tab sidebar restore label should reference D:, got '{dTab.RestoreButtonText}'");
+        checks++;
+
+        // Verify drive-letter scoped Restore menu label ("D" not "C")
+        var relocatedRow = dTab.DiskTreeRows.First(r => r.IsRelocatedJunction);
+        var menu = DiskTreeContextMenuBuilder.BuildRowMenu(relocatedRow, dTab, probeWindow);
+        var restoreItem = menu.Items.OfType<MenuItem>().FirstOrDefault(m => string.Equals(m.Tag?.ToString(), DiskTreeMenuActionIds.Restore, StringComparison.Ordinal));
+        Check(restoreItem is not null && (restoreItem.Header?.ToString()?.Contains('D') ?? false),
+            $"non-C relocated row restore menu should mention D, got '{restoreItem?.Header}'");
+        checks++;
+
+        // Responsive layout checks of the in-window Drive Tab Strip + toolbar at 920px & 1220px across zh/en x dark/light
+        var tabStrip = probeWindow.FindControl<Grid>("DiskTreeDriveTabStrip")!;
+        var header = probeWindow.FindControl<Border>("DiskTreeTableHeader")!;
+        var scanBtn = probeWindow.FindControl<Button>("DiskTreeScanButton")!;
+        var hideToggle = probeWindow.FindControl<ToggleButton>("DiskTreeHideSmallToggle")!;
+
+        foreach (var width in new[] { 920, 1220 })
+        foreach (var lang in new[] { "zh", "en" })
+        foreach (var theme in new[] { ThemeVariant.Dark, ThemeVariant.Light })
         {
-            WindowStartupLocation = WindowStartupLocation.Manual,
-            Position = new PixelPoint(-30000, -30000),
-            ShowInTaskbar = false,
-            ShowActivated = false,
-        };
+            probeWindow.Width = width;
+            Localizer.Language = lang;
+            if (app is not null)
+                app.RequestedThemeVariant = theme;
+            dTab.RefreshDiskTreeRows();
+            await Dispatcher.UIThread.InvokeAsync(probeWindow.UpdateLayout, DispatcherPriority.Background);
+            await Dispatcher.UIThread.InvokeAsync(probeWindow.UpdateLayout, DispatcherPriority.Background);
 
-        try
-        {
-            dVm.DiskTreeIndex.LoadSyntheticForProbe(dRoot, dInfo.TotalBytes, dInfo.FreeBytes, dRelocated);
-            dVm.DiskTreeFlattener.ResetExpansion(dRoot.FullPath);
-            dVm.RefreshTargetDrives(dTargetDrives);
-            dVm.RebuildQuickJumps();
-            dVm.RefreshDiskTreeRelocatedEntries();
-            dVm.RefreshDiskTreeRows();
-            dVm.UpdateSummaryCaption();
+            var scenario = $"DriveTabs/{width}/{lang}/{theme}";
+            var winRect = new Rect(probeWindow.ClientSize);
+            var stripRect = Bounds(tabStrip, probeWindow);
+            var scanRect = Bounds(scanBtn, probeWindow);
+            var hideRect = Bounds(hideToggle, probeWindow);
+            var headerRect = Bounds(header, probeWindow);
 
-            dWin.Show();
-            await Dispatcher.UIThread.InvokeAsync(dWin.UpdateLayout, DispatcherPriority.Background);
-            await Dispatcher.UIThread.InvokeAsync(dWin.UpdateLayout, DispatcherPriority.Background);
-
-            Check(dWin.Title is not null && dWin.Title.Contains("D:", StringComparison.OrdinalIgnoreCase),
-                $"non-C window title must contain D:, got '{dWin.Title}'");
-            Check(dVm.DiskTreeRows.Count == 3 && dVm.DiskTreeQuickJumpItems.Count >= 2,
-                $"non-C D: rows={dVm.DiskTreeRows.Count} quickJumps={dVm.DiskTreeQuickJumpItems.Count}");
+            Check(tabStrip.IsEffectivelyVisible && stripRect.Height >= 24 && stripRect.Width > 100,
+                $"{scenario}: drive tab strip collapsed {stripRect}");
+            Check(winRect.Inflate(1).Contains(stripRect) && winRect.Inflate(1).Contains(scanRect)
+                && winRect.Inflate(1).Contains(hideRect) && winRect.Inflate(1).Contains(headerRect),
+                $"{scenario}: controls outside window bounds");
+            Check(stripRect.Bottom <= scanRect.Top + 1,
+                $"{scenario}: drive tab strip overlaps toolbar controls strip={stripRect} scan={scanRect}");
+            Check(scanRect.Right + 4 <= hideRect.Left,
+                $"{scenario}: toolbar overlap scan={scanRect} hide={hideRect}");
             checks++;
-
-            // Verify drive-letter scoped Restore menu label ("D" not "C")
-            var relocatedRow = dVm.DiskTreeRows.First(r => r.IsRelocatedJunction);
-            var menu = DiskTreeContextMenuBuilder.BuildRowMenu(relocatedRow, dVm, dWin);
-            var restoreItem = menu.Items.OfType<MenuItem>().FirstOrDefault(m => string.Equals(m.Tag?.ToString(), DiskTreeMenuActionIds.Restore, StringComparison.Ordinal));
-            Check(restoreItem is not null && (restoreItem.Header?.ToString()?.Contains('D') ?? false),
-                $"non-C relocated row restore menu should mention D, got '{restoreItem?.Header}'");
-            checks++;
-
-            // Responsive layout checks at 920px & 1220px across zh/en x dark/light
-            var header = dWin.FindControl<Border>("DiskTreeTableHeader")!;
-            var searchBox = dWin.FindControl<TextBox>("DiskTreeSearchBox")!;
-            var scanBtn = dWin.FindControl<Button>("DiskTreeScanButton")!;
-            var hideToggle = dWin.FindControl<ToggleButton>("DiskTreeHideSmallToggle")!;
-
-            foreach (var width in new[] { 920, 1220 })
-            foreach (var lang in new[] { "zh", "en" })
-            foreach (var theme in new[] { ThemeVariant.Dark, ThemeVariant.Light })
-            {
-                dWin.Width = width;
-                Localizer.Language = lang;
-                if (app is not null)
-                    app.RequestedThemeVariant = theme;
-                dVm.RefreshDiskTreeRows();
-                await Dispatcher.UIThread.InvokeAsync(dWin.UpdateLayout, DispatcherPriority.Background);
-                await Dispatcher.UIThread.InvokeAsync(dWin.UpdateLayout, DispatcherPriority.Background);
-
-                var scenario = $"DriveWin/{width}/{lang}/{theme}";
-                var countCol = header.GetVisualDescendants().OfType<Border>().First(b => b.Classes.Contains("tree-col-count"));
-                var expectCount = width >= 1150;
-                Check(countCol.IsEffectivelyVisible == expectCount, $"{scenario}: countCol visible={countCol.IsEffectivelyVisible}");
-
-                var winRect = new Rect(dWin.ClientSize);
-                var scanRect = Bounds(scanBtn, dWin);
-                var hideRect = Bounds(hideToggle, dWin);
-                var searchRect = Bounds(searchBox, dWin);
-                var headerRect = Bounds(header, dWin);
-
-                Check(winRect.Inflate(1).Contains(scanRect) && winRect.Inflate(1).Contains(hideRect)
-                    && winRect.Inflate(1).Contains(searchRect) && winRect.Inflate(1).Contains(headerRect),
-                    $"{scenario}: controls outside window bounds");
-                Check(scanRect.Right + 4 <= hideRect.Left,
-                    $"{scenario}: toolbar overlap scan={scanRect} hide={hideRect}");
-                checks++;
-            }
-        }
-        finally
-        {
-            dWin.Close();
         }
 
-        // 2. Verify non-NTFS removable drive disables Relocate cleanly while keeping Delete enabled
-        var usbInfo = new AnalyzableDriveOption(@"F:\", "USB", DriveType.Removable, "exFAT", 64L * 1024 * 1024 * 1024, 30L * 1024 * 1024 * 1024, isSystemDrive: false, isSsd: null);
-        using var usbVm = new DiskSpaceAnalysisViewModel(hostVm, usbInfo, () => null, probe: true);
+        // 3. Populate non-NTFS removable F: tab and verify Relocate is disabled while Delete stays enabled
         var fRoot = new DiskTreeNode(@"F:\", @"F:\", isDirectory: true, parent: null) { ChildrenLoaded = true, DirectFilesLoaded = true };
         var photos = new DiskTreeNode("Photos", @"F:\Photos", isDirectory: true, parent: fRoot) { SizeBytes = 5L * 1024 * 1024 * 1024, SubtreeFileCount = 200, ChildrenLoaded = true, DirectFilesLoaded = true };
         fRoot.Children.Add(photos);
         fRoot.SizeBytes = photos.SizeBytes;
         fRoot.SubtreeFileCount = photos.SubtreeFileCount;
         fRoot.SubtreeDirCount = 1;
-        usbVm.DiskTreeIndex.LoadSyntheticForProbe(fRoot, usbInfo.TotalBytes, usbInfo.FreeBytes);
-        usbVm.DiskTreeFlattener.ResetExpansion(fRoot.FullPath);
-        usbVm.RefreshDiskTreeRows();
+        fTab.DiskTreeIndex.LoadSyntheticForProbe(fRoot, usbInfo.TotalBytes, usbInfo.FreeBytes);
+        fTab.DiskTreeFlattener.ResetExpansion(fRoot.FullPath);
+        fTab.RefreshDiskTreeRows();
 
-        var photosRow = usbVm.DiskTreeRows.First(r => r.DisplayName == "Photos");
-        Check(!usbVm.SupportsRelocation && !usbVm.HasDiskTreeTargetDrives && !photosRow.CanRelocate && photosRow.CanDelete,
+        var photosRow = fTab.DiskTreeRows.First(r => r.DisplayName == "Photos");
+        Check(!fTab.SupportsRelocation && !fTab.HasDiskTreeTargetDrives && !photosRow.CanRelocate && photosRow.CanDelete,
             "removable exFAT drive must disable Relocate while keeping Delete enabled");
+        checks++;
+
+        // Switch F: -> C: and verify C: preserved its rows & selected row
+        hostVm.SelectDiskTreeDriveTab(fTab, autoScanIfFirstVisit: false);
+        Check(hostVm.ActiveDiskTreeDrive == fTab && fTab.IsSelectedTab, "switched active tab to F:");
+        hostVm.SelectDiskTreeDriveTab(cTab, autoScanIfFirstVisit: false);
+        Check(hostVm.ActiveDiskTreeDrive == cTab
+            && cTab.DiskTreeRows.Count == cRowCountBefore
+            && ReferenceEquals(cTab.SelectedDiskTreeRow, cSelectedBefore),
+            "switching back to C: must preserve rows and selected row");
+        checks++;
+
+        // 4. Verify drive removal handling (removing active tab falls back cleanly to C:, removing inactive tab leaves active tab intact)
+        hostVm.SelectDiskTreeDriveTab(fTab, autoScanIfFirstVisit: false);
+        Check(hostVm.ActiveDiskTreeDrive == fTab, "F: active before simulated unplug");
+        hostVm.ApplyAnalyzableDrivesSnapshot([cInfo, dInfo]);
+        Check(hostVm.DiskTreeDriveTabs.Count == 2
+            && hostVm.TryGetDriveTab(@"F:\") is null
+            && hostVm.ActiveDiskTreeDrive == cTab
+            && cTab.IsSelectedTab
+            && fTab.IsUnavailable && !fTab.HasDiskTreeData && fTab.DiskTreeRows.Count == 0,
+            "removing active drive tab must clear stale state, remove tab, and fall back to C:");
+        checks++;
+
+        // Re-add F:, switch to D:, then remove F: while inactive -> D: remains active & intact
+        hostVm.ApplyAnalyzableDrivesSnapshot([cInfo, dInfo, usbInfo]);
+        var fTabReadded = hostVm.TryGetDriveTab(@"F:\");
+        Check(fTabReadded is not null && fTabReadded.TabState == DiskTreeDriveTabState.NotScanned,
+            "re-added drive tab starts fresh in NotScanned state");
+        hostVm.SelectDiskTreeDriveTab(dTab, autoScanIfFirstVisit: false);
+        hostVm.ApplyAnalyzableDrivesSnapshot([cInfo, dInfo]);
+        Check(hostVm.DiskTreeDriveTabs.Count == 2
+            && hostVm.ActiveDiskTreeDrive == dTab
+            && dTab.DiskTreeRows.Count == 3,
+            "removing inactive drive tab must keep active D: tab intact");
+        checks++;
+
+        // Verify MarkUnavailable state on a detached tab hides Start Scan placeholder and clears rows
+        dTab.MarkUnavailable();
+        Check(dTab.TabState == DiskTreeDriveTabState.Unavailable
+            && dTab.IsUnavailable
+            && !dTab.HasDiskTreeData
+            && dTab.DiskTreeRows.Count == 0
+            && !dTab.ShowStartScanInEmptyPlaceholder,
+            "MarkUnavailable must transition tab to Unavailable, clear rows, and hide start-scan CTA");
+        hostVm.SelectDiskTreeDriveTab(cTab, autoScanIfFirstVisit: false);
         checks++;
 
         // 3. Verify unscanned DiskTreeIndexService isolates relocated entries by explicit scopeRootOverride

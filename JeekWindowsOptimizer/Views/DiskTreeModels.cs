@@ -233,7 +233,15 @@ internal static class DiskTreeLocalizationHelper
     }
 }
 
-public sealed partial class AnalyzableDriveOption : ObservableObject
+public enum DiskTreeDriveTabState
+{
+    NotScanned = 0,
+    Scanning = 1,
+    Scanned = 2,
+    Unavailable = 3,
+}
+
+public sealed class AnalyzableDriveOption
 {
     public string Root { get; }
     public string Letter { get; }
@@ -252,18 +260,6 @@ public sealed partial class AnalyzableDriveOption : ObservableObject
     public string IconGlyph => DriveType == DriveType.Removable ? "\uE88E" : "\uEDA2";
     public bool IsUsageHigh => UsedPercent is >= 80 and < 90;
     public bool IsUsageCritical => UsedPercent >= 90;
-
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShowExternalWindowGlyph))]
-    [NotifyPropertyChangedFor(nameof(TooltipText))]
-    public partial bool IsCurrentDrive { get; set; }
-
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShowExternalWindowGlyph))]
-    [NotifyPropertyChangedFor(nameof(TooltipText))]
-    public partial bool IsWindowOpen { get; set; }
-
-    public bool ShowExternalWindowGlyph => !IsSystemDrive && !IsCurrentDrive;
 
     public string DriveKindLabel =>
         IsSystemDrive ? Localizer.Get("DiskTreeDriveSystemTag")
@@ -300,31 +296,6 @@ public sealed partial class AnalyzableDriveOption : ObservableObject
         }
     }
 
-    public string TooltipText
-    {
-        get
-        {
-            var summary = TotalBytes > 0
-                ? string.Format(
-                    Localizer.Get("DiskTreeDriveUsageSummary"),
-                    BareLetter,
-                    ByteSize.Format(UsedBytes),
-                    ByteSize.Format(TotalBytes),
-                    ByteSize.Format(FreeBytes))
-                : Root;
-
-            var actionHint = IsCurrentDrive
-                ? string.Format(Localizer.Get("DiskTreeCurrentDriveTooltip"), BareLetter)
-                : IsSystemDrive
-                    ? string.Format(Localizer.Get("DiskTreeFocusDriveWindowTooltip"), BareLetter)
-                    : IsWindowOpen
-                        ? string.Format(Localizer.Get("DiskTreeFocusDriveWindowTooltip"), BareLetter)
-                        : string.Format(Localizer.Get("DiskTreeOpenDriveWindowTooltip"), BareLetter);
-
-            return $"{summary}\n{SubtitleText}\n{actionHint}";
-        }
-    }
-
     public AnalyzableDriveOption(
         string root,
         string volumeLabel,
@@ -350,12 +321,17 @@ public sealed partial class AnalyzableDriveOption : ObservableObject
         IsSsd = isSsd;
     }
 
-    public AnalyzableDriveOption CloneForWindow(string currentDriveRoot, IReadOnlySet<string> openWindowRoots) =>
-        new(Root, VolumeLabel, DriveType, DriveFormat, TotalBytes, FreeBytes, IsSystemDrive, IsSsd)
-        {
-            IsCurrentDrive = string.Equals(Root, currentDriveRoot, StringComparison.OrdinalIgnoreCase),
-            IsWindowOpen = !IsSystemDrive && openWindowRoots.Contains(Root),
-        };
+    public static AnalyzableDriveOption CreateSystemPlaceholder() =>
+        new(
+            DiskSpaceItemManager.SystemDriveRoot,
+            volumeLabel: "",
+            DriveType.Fixed,
+            driveFormat: "NTFS",
+            totalBytes: 0,
+            freeBytes: 0,
+            isSystemDrive: true,
+            isSsd: null
+        );
 }
 
 internal static class DiskTreeBreadcrumbsBuilder

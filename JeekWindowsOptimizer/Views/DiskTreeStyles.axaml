@@ -199,53 +199,101 @@
         <Setter Property="Foreground" Value="{DynamicResource DangerBarBrush}" />
     </Style>
 
-    <!-- Sidebar Drive Switcher -->
+    <!-- In-Window Space Analysis Drive Tab Strip -->
     <Style Selector="Button.drive-refresh-btn">
-        <Setter Property="Width" Value="22" />
-        <Setter Property="Height" Value="22" />
-        <Setter Property="MinWidth" Value="22" />
-        <Setter Property="MinHeight" Value="22" />
+        <Setter Property="Width" Value="26" />
+        <Setter Property="Height" Value="26" />
+        <Setter Property="MinWidth" Value="26" />
+        <Setter Property="MinHeight" Value="26" />
         <Setter Property="Padding" Value="0" />
-        <Setter Property="CornerRadius" Value="4" />
+        <Setter Property="CornerRadius" Value="6" />
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="BorderThickness" Value="0" />
-        <Setter Property="Foreground" Value="{DynamicResource TertiaryTextBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}" />
         <Setter Property="Cursor" Value="Hand" />
     </Style>
     <Style Selector="Button.drive-refresh-btn:pointerover /template/ ContentPresenter#PART_ContentPresenter">
         <Setter Property="Background" Value="{DynamicResource SubtleHoverBrush}" />
         <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
     </Style>
-    <Style Selector="Button.drive-nav-item">
-        <Setter Property="HorizontalAlignment" Value="Stretch" />
-        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-        <Setter Property="Padding" Value="9,6" />
-        <Setter Property="Margin" Value="0,0,0,2" />
-        <Setter Property="CornerRadius" Value="6" />
-        <Setter Property="Background" Value="Transparent" />
-        <Setter Property="BorderBrush" Value="Transparent" />
+    <Style Selector="Button.drive-tab">
+        <Setter Property="Height" Value="32" />
+        <Setter Property="MinHeight" Value="32" />
+        <Setter Property="Padding" Value="10,4" />
+        <Setter Property="CornerRadius" Value="7" />
+        <Setter Property="Background" Value="{DynamicResource CardBackgroundBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource CardBorderBrush}" />
         <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}" />
         <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Template">
+            <ControlTemplate>
+                <ContentPresenter
+                    x:Name="PART_ContentPresenter"
+                    Padding="{TemplateBinding Padding}"
+                    HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                    VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}"
+                    Background="{TemplateBinding Background}"
+                    BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="{TemplateBinding BorderThickness}"
+                    Content="{TemplateBinding Content}"
+                    ContentTemplate="{TemplateBinding ContentTemplate}"
+                    CornerRadius="{TemplateBinding CornerRadius}" />
+            </ControlTemplate>
+        </Setter>
     </Style>
-    <Style Selector="Button.drive-nav-item:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-        <Setter Property="Background" Value="{DynamicResource SubtleHoverBrush}" />
+    <Style Selector="Button.drive-tab:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource CardHoverBackgroundBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource CardBorderHoverBrush}" />
     </Style>
-    <Style Selector="Button.drive-nav-item:pressed /template/ ContentPresenter#PART_ContentPresenter">
-        <Setter Property="Background" Value="{DynamicResource SubtlePressedBrush}" />
+    <Style Selector="Button.drive-tab:pressed /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource CardPressedBackgroundBrush}" />
     </Style>
-    <Style Selector="Button.drive-nav-item.current /template/ ContentPresenter#PART_ContentPresenter">
-        <Setter Property="Background" Value="{DynamicResource NavSelectedBackgroundBrush}" />
+    <Style Selector="Button.drive-tab.active /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource AccentTintBrush}" />
         <Setter Property="BorderBrush" Value="{DynamicResource AccentTintBorderBrush}" />
     </Style>
-    <Style Selector="Button.drive-nav-item.current TextBlock.drive-nav-title">
-        <Setter Property="FontWeight" Value="SemiBold" />
+    <Style Selector="Button.drive-tab.active">
+        <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
     </Style>
-    <Style Selector="Button.drive-nav-item TextBlock.drive-nav-ext">
+    <Style Selector="Button.drive-tab.active TextBlock.drive-tab-title">
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
+    </Style>
+    <Style Selector="Button.drive-tab TextBlock.drive-tab-title">
+        <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
+    </Style>
+    <Style Selector="Button.drive-tab TextBlock.drive-tab-status">
         <Setter Property="Foreground" Value="{DynamicResource TertiaryTextBrush}" />
     </Style>
-    <Style Selector="Button.drive-nav-item.window-open TextBlock.drive-nav-ext">
+    <Style Selector="Button.drive-tab.scanning TextBlock.drive-tab-status">
         <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+        <Setter Property="FontWeight" Value="Medium" />
+    </Style>
+    <Style Selector="Button.drive-tab.scanned TextBlock.drive-tab-status">
+        <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}" />
+    </Style>
+    <Style Selector="Button.drive-tab.unavailable TextBlock.drive-tab-status">
+        <Setter Property="Foreground" Value="{DynamicResource WarningForegroundBrush}" />
+    </Style>
+    <Style Selector="Ellipse.drive-tab-dot">
+        <Setter Property="Width" Value="6" />
+        <Setter Property="Height" Value="6" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="Fill" Value="{DynamicResource TertiaryTextBrush}" />
+        <Setter Property="Opacity" Value="0.55" />
+    </Style>
+    <Style Selector="Button.drive-tab.scanning Ellipse.drive-tab-dot">
+        <Setter Property="Fill" Value="{DynamicResource AccentBrush}" />
+        <Setter Property="Opacity" Value="1" />
+    </Style>
+    <Style Selector="Button.drive-tab.scanned Ellipse.drive-tab-dot">
+        <Setter Property="Fill" Value="{DynamicResource SuccessDotBrush}" />
+        <Setter Property="Opacity" Value="1" />
+    </Style>
+    <Style Selector="Button.drive-tab.unavailable Ellipse.drive-tab-dot">
+        <Setter Property="Fill" Value="{DynamicResource WarningBarBrush}" />
+        <Setter Property="Opacity" Value="1" />
     </Style>
 
     <!-- Disk Tree Sidebar Quick Jump & Relocated Inventory -->

@@ -122,7 +122,8 @@ public static class NtfsMftScanner
     /// </summary>
     public static NtfsVolumeSnapshot? TryScanVolume(
         string volumeRoot,
-        CancellationToken cancellationToken = default
+        CancellationToken cancellationToken = default,
+        Action<int, int>? onChunkProgress = null
     )
     {
         var normalizedRoot = NormalizeVolumeRoot(volumeRoot);
@@ -187,6 +188,9 @@ public static class NtfsMftScanner
             if (chunks.Count > 0)
             {
                 var nextChunk = -1;
+                var completedChunks = 0;
+                var totalChunks = chunks.Count;
+                var lastProgressTick = Environment.TickCount64;
                 var workerResults = new MftIndexBuilder.WorkerLocalState[workerCount];
                 Exception? workerError = null;
 
@@ -228,6 +232,15 @@ public static class NtfsMftScanner
                                     var usable = Math.Min(read, chunk.ByteLength);
                                     var count = Math.Min(usable / recordSize, recordCount - chunk.StartFrn);
                                     ParseChunkWithBitmap(builder, local, chunkSpan, chunk.StartFrn, count, recordSize, bitmap);
+
+                                    var done = Interlocked.Increment(ref completedChunks);
+                                    if (onChunkProgress is not null)
+                                    {
+                                        var now = Environment.TickCount64;
+                                        var prev = Volatile.Read(ref lastProgressTick);
+                                        if (done == totalChunks || (now - prev >= 120 && Interlocked.CompareExchange(ref lastProgressTick, now, prev) == prev))
+                                            onChunkProgress(done, totalChunks);
+                                    }
                                 }
                             }
                             catch (Exception ex)

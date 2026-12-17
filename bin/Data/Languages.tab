@@ -1426,10 +1426,13 @@ DiskTreeDriveSystemTag	System drive	系统盘
 DiskTreeDriveFixedTag	Local disk	本地磁盘
 DiskTreeDriveRemovableTag	Removable drive	可移动磁盘
 DiskTreeDriveRamTag	RAM disk	内存盘
-DiskTreeOpenDriveWindowTooltip	Open space analysis for {0}: in a new window	在新窗口中打开 {0} 盘空间分析
-DiskTreeFocusDriveWindowTooltip	Switch to open space analysis window for {0}:	切换到已打开的 {0} 盘空间分析窗口
+DiskTreeSwitchDriveTabTooltip	Switch to {0}: space analysis	切换到 {0} 盘空间分析
 DiskTreeCurrentDriveTooltip	Currently analyzing {0}:	当前正在分析 {0} 盘
-DiskTreeDriveWindowTitle	{0}: Space Analysis - Jeek Windows Optimizer	{0}: 空间分析 - Jeek Windows Optimizer
+DiskTreeTabStatusNotScanned	Not scanned	未扫描
+DiskTreeTabStatusScanning	Scanning	扫描中
+DiskTreeTabStatusScanned	Scanned	已完成
+DiskTreeTabStatusUnavailable	Unavailable	不可用
+DiskTreeDriveRemovedHint	Drive {0}: is no longer available. Reconnect it or refresh the drive list.	磁盘 {0} 已移除或不可用，请重新连接后刷新磁盘列表。
 DiskTreeDriveUsageSummary	Drive {0}: {1} used of {2}, {3} free	磁盘 {0}：已用 {1} / 共 {2}，可用 {3}
 DiskTreeStartScanDrive	Scan {0}:	开始扫描 {0} 盘
 DiskTreeEmptyPromptDrive	Scan {0}: to analyze folder sizes and relocate or delete large directories.	扫描 {0} 盘以分析目录空间占用，支持目录迁移或永久删除。

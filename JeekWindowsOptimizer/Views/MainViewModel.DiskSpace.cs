@@ -63,7 +63,6 @@ public partial class MainViewModel
         _pendingCleanupSelections.Clear();
     }
     public DiskSpaceOperationQueue OperationQueue { get; } = new();
-    internal DiskTreeIndexService DiskTreeIndex { get; } = new();
 
     [ObservableProperty]
     public partial GroupNavItem? SelectedDiskSpaceGroupNavItem { get; set; }
@@ -98,11 +97,16 @@ public partial class MainViewModel
     [NotifyCanExecuteChangedFor(nameof(ScanDiskSpaceCommand))]
     public partial bool IsDiskSpaceScanning { get; private set; }
 
-    public bool IsDiskSpaceActive => IsDiskSpaceBusy || IsDiskSpaceScanning || IsDiskTreeScanning;
+    partial void OnIsDiskSpaceScanningChanged(bool value)
+    {
+        _systemDriveTab?.NotifyTabStateChanged();
+    }
+
+    public bool IsDiskSpaceActive => IsDiskSpaceBusy || IsDiskSpaceScanning || IsAnyDiskTreeScanning;
     public bool IsDiskSpaceCleaning => _isConfirmingBatchCleanup || OperationQueue.HasCleanupWork;
     public bool IsDiskSpacePaused => OperationQueue.IsPaused;
     public bool HasDeterminateDiskSpaceProgress =>
-        (IsDiskSpaceScanning && !_diskSpaceScanIndexingMft && _diskSpaceScanTotal > 0)
+        (!IsDiskTreeScanning && IsDiskSpaceScanning && !_diskSpaceScanIndexingMft && _diskSpaceScanTotal > 0)
         || (
             !IsDiskSpaceScanning
             && !IsDiskTreeScanning
@@ -145,7 +149,7 @@ public partial class MainViewModel
         get
         {
             if (IsDiskTreeScanning)
-                return Localizer.Get("DiskTreeProgressScanningTitle");
+                return DiskTreeScanProgressTitle;
             if (IsDiskSpaceScanning)
                 return Localizer.Get("DiskSpaceProgressScanningTitle");
             if (!OperationQueue.IsRunning)
@@ -615,7 +619,6 @@ public partial class MainViewModel
             var analyzableDrives = await Task.Run(DiskSpaceItemManager.GetAnalyzableDrives);
             var drives = DiskSpaceItemManager.ToTargetDrives(analyzableDrives);
             ApplyAnalyzableDrivesSnapshot(analyzableDrives);
-            ApplyDiskTreeTargetDrivesSnapshot(drives);
             BatchDiskSpaceChanges(() =>
             {
                 foreach (var item in AllRegisteredDiskSpaceItems.OfType<DiskSpaceRelocationItem>())
@@ -928,7 +931,6 @@ public partial class MainViewModel
         IsDiskSpaceBusy = OperationQueue.IsRunning;
         UpdateOperationQueueStatusMessage();
         UpdateDiskSpaceSummary();
-        RefreshDiskTreeQueueIndicators();
 
         if (wasRunning && !OperationQueue.IsRunning)
         {
@@ -1328,18 +1330,21 @@ public partial class MainViewModel
                 ));
             }
 
-            if (refreshDiskTree && DiskTreeIndex.HasIndex && DiskSpaceItemManager.IsOnSystemDrive(devItem.DefaultLocationText))
+            var sysTab = _systemDriveTab;
+            if (refreshDiskTree && sysTab is not null && sysTab.DiskTreeIndex.HasIndex
+                && DiskSpaceItemManager.IsOnSystemDrive(devItem.DefaultLocationText))
             {
                 var mutationKind = drive is null
                     ? DiskTreeMutationKind.Restored
                     : DeveloperCacheRelocationStorage.PathsEqual(expectedSource, devItem.DefaultLocationText)
                         ? DiskTreeMutationKind.Relocated
                         : DiskTreeMutationKind.Retargeted;
-                await Task.Run(() => DiskTreeIndex.RefreshAfterMutation(devItem.DefaultLocationText, mutationKind));
-                InvalidateTreeContextCaches();
-                RefreshDiskTreeRelocatedEntries();
-                RefreshDiskTreeRows();
-                UpdateDiskTreeSummaryCaption();
+                await Task.Run(() => sysTab.DiskTreeIndex.RefreshAfterMutation(devItem.DefaultLocationText, mutationKind));
+                sysTab.InvalidateContextCaches();
+                sysTab.RefreshDiskTreeRelocatedEntries();
+                sysTab.RefreshDiskTreeRows();
+                sysTab.UpdateSummaryCaption();
+                sysTab.NotifyTabStateChanged();
             }
         }
         return new(ok, RequiresReboot: ok && item.RequiresReboot);
@@ -1410,6 +1415,8 @@ public partial class MainViewModel
             ByteSize.Format(u.FreeBytes)
         );
         SystemDriveUsedPercent = u.UsedPercent;
+        _systemDriveTab?.ApplyDriveUsage(u);
+        NotifyDiskSpaceHeroChanged();
     }
 
     internal void NotifyDiskSpaceTestSummaryRefresh() => UpdateDiskSpaceSummary();
@@ -1491,6 +1498,7 @@ public partial class MainViewModel
         TogglePauseDiskSpaceCleanupCommand.NotifyCanExecuteChanged();
         CancelDiskSpaceCleanupCommand.NotifyCanExecuteChanged();
         MoveCheckedDiskSpaceItemsCommand.NotifyCanExecuteChanged();
+        NotifyDiskSpaceHeroChanged();
     }
 
     internal void RefreshDisplayedDiskSpaceGroups()
@@ -1622,7 +1630,7 @@ public partial class MainViewModel
         if (IsDiskSpaceBusy && !OperationQueue.IsRunning)
             return new(false, false, action.ToString(), path, null, 0, 0, 0, "Disk space subsystem is currently busy.");
 
-        var activeIndex = targetTreeIndex ?? DiskTreeIndex;
+        var activeIndex = targetTreeIndex ?? TryGetDriveTabForPath(path)?.DiskTreeIndex ?? DiskTreeIndex;
         var plan = await Task.Run(() =>
             DirectoryJunctionRelocator.Plan(
                 path,

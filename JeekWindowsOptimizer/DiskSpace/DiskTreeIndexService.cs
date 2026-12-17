@@ -42,7 +42,8 @@ internal sealed class AppSettingsRelocationRecordStore : IRelocationRecordStore
 internal readonly record struct DiskTreeScanProgress(
     int ScannedDirectories,
     int ScannedFiles,
-    long TotalBytes
+    long TotalBytes,
+    int? Percent = null
 );
 
 internal sealed record DiskTreeScanResult(
@@ -261,7 +262,16 @@ internal sealed partial class DiskTreeIndexService
 
         NtfsVolumeSnapshot? snapshot = null;
         if (!forceWin32Fallback && isVolumeRoot)
-            snapshot = NtfsMftScanner.TryScanVolume(driveRoot, cancellationToken);
+        {
+            Action<int, int>? chunkProgress = progress is null
+                ? null
+                : (done, total) =>
+                {
+                    if (total > 0)
+                        progress.Report(new DiskTreeScanProgress(0, 0, 0, Math.Clamp(done * 95 / total, 1, 95)));
+                };
+            snapshot = NtfsMftScanner.TryScanVolume(driveRoot, cancellationToken, chunkProgress);
+        }
 
         DiskTreeNode newRoot;
         DiskTreeScanEngine usedEngine;
