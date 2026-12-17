@@ -59,6 +59,20 @@ public partial class MainWindow : Window
             items.Items.CollectionChanged += (_, _) => ClearNavigationPadding(items);
         }
 
+        // Scrolling by hand takes the list back from the operation pin.
+        DiskSpaceContentScrollViewer.AddHandler(PointerWheelChangedEvent, (_, _) => ReleaseDiskOperationPin(),
+            RoutingStrategies.Tunnel, handledEventsToo: true);
+        DiskSpaceContentScrollViewer.AddHandler(PointerPressedEvent, (_, e) =>
+        {
+            if (e.Source is Visual source && source.FindAncestorOfType<ScrollBar>(includeSelf: true) is not null)
+                ReleaseDiskOperationPin();
+        }, RoutingStrategies.Tunnel, handledEventsToo: true);
+        DiskSpaceContentScrollViewer.AddHandler(KeyDownEvent, (_, e) =>
+        {
+            if (e.Key is Key.Up or Key.Down or Key.PageUp or Key.PageDown or Key.Home or Key.End)
+                ReleaseDiskOperationPin();
+        }, RoutingStrategies.Tunnel, handledEventsToo: true);
+
         UpdateFontFamily();
         DataContextChanged += OnDataContextChanged;
         if (probe) return;
@@ -86,6 +100,8 @@ public partial class MainWindow : Window
             _subscribedViewModel.RestoringDiskTreeScrollOffset -= OnRestoringDiskTreeScrollOffset;
             _subscribedViewModel.ScrollToDiskSpaceItemRequested -= OnScrollToDiskSpaceItemRequested;
             _subscribedViewModel.AskAiForDiskTreeRowRequested -= OnAskAiForDiskTreeRowRequested;
+            _subscribedViewModel.OperationQueue.Changed -= OnDiskOperationQueueChanged;
+            ReleaseDiskOperationPin();
             _subscribedViewModel = null;
         }
 
@@ -100,6 +116,7 @@ public partial class MainWindow : Window
             vm.RestoringDiskTreeScrollOffset += OnRestoringDiskTreeScrollOffset;
             vm.ScrollToDiskSpaceItemRequested += OnScrollToDiskSpaceItemRequested;
             vm.AskAiForDiskTreeRowRequested += OnAskAiForDiskTreeRowRequested;
+            vm.OperationQueue.Changed += OnDiskOperationQueueChanged;
         }
     }
 
@@ -152,6 +169,8 @@ public partial class MainWindow : Window
             _subscribedViewModel.RestoringDiskTreeScrollOffset -= OnRestoringDiskTreeScrollOffset;
             _subscribedViewModel.ScrollToDiskSpaceItemRequested -= OnScrollToDiskSpaceItemRequested;
             _subscribedViewModel.AskAiForDiskTreeRowRequested -= OnAskAiForDiskTreeRowRequested;
+            _subscribedViewModel.OperationQueue.Changed -= OnDiskOperationQueueChanged;
+            ReleaseDiskOperationPin();
             _subscribedViewModel = null;
         }
         if (DataContext is IDisposable disposable)
@@ -542,6 +561,131 @@ public partial class MainWindow : Window
                 ScrollVirtualizedGroupToTop(DiskSpaceGroupsItemsControl, DiskSpaceContentScrollViewer,
                     index, item is null && anchor.Item is not null ? 0 : anchor.Inset, false);
         }, DispatcherPriority.Loaded);
+    }
+
+    // A row that starts working grows a status pill and a progress bar. The virtualized panel then
+    // re-estimates every row position from the new average height, and the progress banner pushes
+    // the list down, so the row the user just clicked jumps out of view. Hold a row where it was on
+    // screen until the queue drains, the user scrolls, or something else positions the list.
+    private sealed record DiskOperationPin(object Row, bool Operated, double Y, double ViewerY, int Version);
+
+    private DiskOperationPin? _diskOperationPin;
+    private bool _applyingDiskOperationPin;
+
+    // Each correction can make the panel re-estimate and move the row again. Corrections made
+    // inside one layout cycle are capped so Avalonia never sees an endless layout loop, and each
+    // queue change gets a total allowance so a list that will not settle is left alone.
+    private const int DiskOperationPinBurst = 3;
+    private const int DiskOperationPinBudget = 24;
+    private int _diskOperationPinBurst = DiskOperationPinBurst;
+    private int _diskOperationPinBudget;
+    private bool _diskOperationPinResumePosted;
+    internal static readonly TimeSpan DiskOperationPinSettleTime = TimeSpan.FromMilliseconds(300);
+
+    private void OnDiskOperationQueueChanged()
+    {
+        if (DataContext is not MainViewModel vm)
+            return;
+        _diskOperationPinBudget = DiskOperationPinBudget;
+        if (!vm.OperationQueue.IsRunning)
+        {
+            // Hiding the banner and the progress bar moves the rows once more, and the panel
+            // re-estimates a layout pass after each correction, so hold on until that settles.
+            if (_diskOperationPin is { } finished)
+                DispatcherTimer.RunOnce(() =>
+                {
+                    if (ReferenceEquals(_diskOperationPin, finished) && !vm.OperationQueue.IsRunning)
+                        ReleaseDiskOperationPin();
+                }, DiskOperationPinSettleTime);
+            return;
+        }
+
+        var items = DiskSpaceGroupsItemsControl;
+        var viewer = DiskSpaceContentScrollViewer;
+        if (_diskOperationPin is not null || !items.IsEffectivelyVisible
+            || items.ItemsPanelRoot is not VirtualizingStackPanel panel
+            || viewer.TranslatePoint(default, this) is not { } origin)
+            return;
+
+        // Prefer the row whose operation was requested last; this runs before its new state is laid out.
+        Control? pinned = null;
+        var queuePosition = -1;
+        for (var i = Math.Max(0, panel.FirstRealizedIndex); i <= panel.LastRealizedIndex && i < items.ItemCount; i++)
+        {
+            if (items.Items[i] is not DiskSpaceItem { IsBusy: true } item || item.QueuePosition <= queuePosition
+                || items.ContainerFromIndex(i) is not { } row || row.TranslatePoint(default, viewer) is not { } position
+                || position.Y + row.Bounds.Height <= 0 || position.Y >= viewer.Viewport.Height)
+                continue;
+            pinned = row;
+            queuePosition = item.QueuePosition;
+        }
+
+        var operated = pinned is not null;
+        pinned ??= items.ContainerFromIndex(TopRowIndex(items, panel, viewer));
+        if (pinned?.DataContext is not { } data || pinned.TranslatePoint(default, this) is not { } start)
+            return;
+        _diskOperationPin = new DiskOperationPin(data, operated, start.Y, origin.Y, _scrollRequestVersion);
+        items.LayoutUpdated += ApplyDiskOperationPin;
+    }
+
+    private void ReleaseDiskOperationPin()
+    {
+        if (_diskOperationPin is null)
+            return;
+        _diskOperationPin = null;
+        DiskSpaceGroupsItemsControl.LayoutUpdated -= ApplyDiskOperationPin;
+    }
+
+    private void ApplyDiskOperationPin(object? sender, EventArgs e)
+    {
+        if (_diskOperationPin is not { } pin || _applyingDiskOperationPin)
+            return;
+        var items = DiskSpaceGroupsItemsControl;
+        var viewer = DiskSpaceContentScrollViewer;
+        // Hidden while another tab or the tree view is showing: keep the pin for when the list returns.
+        if (!items.IsEffectivelyVisible)
+            return;
+        if (pin.Version != _scrollRequestVersion || _restoringLists
+            || items.ContainerFromItem(pin.Row) is not { } row
+            || row.TranslatePoint(default, this) is not { } position
+            || viewer.TranslatePoint(default, this) is not { } origin)
+        {
+            ReleaseDiskOperationPin();
+            return;
+        }
+
+        // The operated row keeps its place on screen but never leaves the viewport;
+        // any other anchor just keeps its place in the list.
+        var target = pin.Operated
+            ? Math.Max(origin.Y, Math.Min(pin.Y, origin.Y + viewer.Viewport.Height - row.Bounds.Height))
+            : pin.Y - pin.ViewerY + origin.Y;
+        var offset = Math.Clamp(viewer.Offset.Y + position.Y - target, 0,
+            Math.Max(0, viewer.Extent.Height - viewer.Viewport.Height));
+        if (Math.Abs(offset - viewer.Offset.Y) < 0.5 || _diskOperationPinBudget <= 0)
+            return;
+        if (!_diskOperationPinResumePosted)
+        {
+            _diskOperationPinResumePosted = true;
+            Dispatcher.UIThread.Post(() =>
+            {
+                _diskOperationPinResumePosted = false;
+                _diskOperationPinBurst = DiskOperationPinBurst;
+                ApplyDiskOperationPin(null, EventArgs.Empty);
+            }, DispatcherPriority.Background);
+        }
+        if (_diskOperationPinBurst <= 0)
+            return;
+        _diskOperationPinBurst--;
+        _diskOperationPinBudget--;
+        _applyingDiskOperationPin = true;
+        try
+        {
+            viewer.Offset = new Vector(viewer.Offset.X, offset);
+        }
+        finally
+        {
+            _applyingDiskOperationPin = false;
+        }
     }
 
     private void SaveUncheckedOptimizationItemsIfChanged()

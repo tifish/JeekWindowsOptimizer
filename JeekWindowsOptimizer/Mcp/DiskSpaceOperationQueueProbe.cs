@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Threading;
@@ -577,6 +578,127 @@ internal static class DiskSpaceOperationQueueProbe
             await restoreLists();
             if (Directory.Exists(tempDir))
                 Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    /// <summary>
+    ///     Drives the real row button and confirmation dialog for a synthetic cleanup placed in the live
+    ///     list, and checks the operated row stays where it was on screen while working and afterwards.
+    /// </summary>
+    public static async Task<string> RunOperationScrollAsync(
+        IClassicDesktopStyleApplicationLifetime desktop,
+        MainWindow window,
+        MainViewModel vm
+    )
+    {
+        if (vm.IsDiskSpaceActive)
+            throw new InvalidOperationException("Wait until the current disk operation/scan finishes.");
+
+        vm.EnsureDiskSpaceItems();
+        using var status = vm.BeginProbe();
+        var restoreLists = window.CaptureProbeListState(vm);
+        var savedTab = vm.SelectedTabIndex;
+        var savedSearch = vm.SearchText;
+        var viewer = window.FindControl<ScrollViewer>("DiskSpaceContentScrollViewer")!;
+        var items = window.FindControl<ItemsControl>("DiskSpaceGroupsItemsControl")!;
+        var results = new List<string>();
+        var added = new List<ElapsedOnlyCleanup>();
+        var activeTasks = new List<Task>();
+
+        async Task Layout()
+        {
+            await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+            await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+        }
+
+        async Task Scenario(string scenario, double viewportFraction)
+        {
+            var item = new ElapsedOnlyCleanup("OperationScroll-" + scenario);
+            added.Add(item);
+            vm.AddDiskSpaceItem(item);
+            var host = vm.AllDiskSpaceGroups.Single(g => g.Items.Contains(item));
+            host.Items.Move(host.Items.Count - 1, host.Items.Count / 2);
+            vm.RefreshDisplayedDiskSpaceGroups();
+            await Layout();
+
+            await GroupNavigationProbe.RealizeAsync(window, items, item);
+            // The panel may hand the item a different container whenever it re-estimates.
+            Control Row() => items.ContainerFromItem(item) ?? throw new InvalidOperationException($"{scenario}: operated row is no longer realized");
+            double RowTop() => Row().TranslatePoint(default, window)!.Value.Y;
+            double RowInViewer() => Row().TranslatePoint(default, viewer)!.Value.Y;
+            viewer.Offset = new Vector(0, viewer.Offset.Y + RowInViewer()
+                - (viewer.Viewport.Height - Row().Bounds.Height) * viewportFraction);
+            await Layout();
+            var button = Row().GetVisualDescendants().OfType<Button>().Single(b => b.Classes.Contains("cta-compact"));
+            button.Focus(Avalonia.Input.NavigationMethod.Pointer);
+            await Layout();
+
+            string State() => $"y={RowTop():0.#}, height={Row().Bounds.Height:0.#}, offset={viewer.Offset.Y:0.#}, viewport={viewer.Viewport.Height:0.#}";
+            bool Visible()
+            {
+                var y = RowInViewer();
+                // Rows land on whole pixels while offsets do not, so allow one pixel of clipping.
+                return y >= -1.5 && y + Row().Bounds.Height <= viewer.Bounds.Height + 1.5;
+            }
+            Check(Visible(), $"{scenario}: row positioned inside the viewport ({State()})");
+            var before = RowTop();
+            // Held where it was clicked, except that a growing row or the progress banner may not push it out.
+            bool Held()
+            {
+                var top = viewer.TranslatePoint(default, window)!.Value.Y;
+                var expected = Math.Max(top, Math.Min(before, top + viewer.Viewport.Height - Row().Bounds.Height));
+                return Visible() && Math.Abs(RowTop() - expected) <= 1;
+            }
+            var trace = $"{scenario} before[{State()}]";
+
+            var existing = desktop.Windows.ToHashSet();
+            var command = vm.CleanDiskSpaceItemCommand.ExecuteAsync(item);
+            activeTasks.Add(command);
+            await Layout();
+            var dialog = desktop.Windows.OfType<DiskSpaceCleanConfirmWindow>().Single(w => !existing.Contains(w));
+            dialog.FindControl<Button>("ConfirmButton")!
+                .RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await item.Started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            await Layout();
+            trace += $" working[{State()}, visible={Visible()}]";
+            var working = Held();
+
+            item.FinishGate.TrySetResult();
+            await command.WaitAsync(TimeSpan.FromSeconds(10));
+            // The row is released a moment after the queue drains; measure where it is left.
+            await Task.Delay(MainWindow.DiskOperationPinSettleTime + TimeSpan.FromMilliseconds(200));
+            await Layout();
+            trace += $" done[{State()}, visible={Visible()}]";
+            Check(working && Held(), trace);
+            results.Add(trace);
+        }
+
+        try
+        {
+            vm.SearchText = "";
+            vm.SelectedTabIndex = MainViewModel.DiskSpaceTabIndex;
+            await Layout();
+            await Scenario("top", 0);
+            await Scenario("middle", 0.5);
+            await Scenario("bottom", 1);
+            return "PASS operation_scroll: " + string.Join(" | ", results);
+        }
+        finally
+        {
+            foreach (var window2 in desktop.Windows.OfType<DiskSpaceCleanConfirmWindow>().ToList())
+                window2.Close(false);
+            foreach (var item in added)
+                item.FinishGate.TrySetResult();
+            try { await Task.WhenAll(activeTasks).WaitAsync(TimeSpan.FromSeconds(10)); }
+            catch { /* best-effort drain before removing the synthetic rows */ }
+            foreach (var group in vm.AllDiskSpaceGroups)
+                foreach (var item in added)
+                    group.Items.Remove(item);
+            vm.RefreshDisplayedDiskSpaceGroups();
+            vm.SearchText = savedSearch;
+            vm.SelectedTabIndex = savedTab;
+            vm.NotifyDiskSpaceTestSummaryRefresh();
+            await restoreLists();
         }
     }
 

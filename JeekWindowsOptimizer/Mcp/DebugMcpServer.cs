@@ -251,6 +251,8 @@ internal static class DebugMcpServer
                 "scroll_state" => await OnUiAsync(() => GroupNavigationProbe.DiskScrollState(RequireMainWindow(), RequireMainVm())),
                 "scroll_restore" => await await OnUiAsync(() => GroupNavigationProbe.VerifyDiskRestoreAsync(
                     RequireMainWindow(), RequireMainVm())),
+                "operation_scroll" => await await OnUiAsync(() => DiskSpaceOperationQueueProbe.RunOperationScrollAsync(
+                    RequireDesktop(), RequireMainWindow(), RequireMainVm())),
                 "exit_guard" => await await OnUiAsync(() => DiskSpaceOperationQueueProbe.RunExitGuardAsync(
                     RequireDesktop(), RequireMainWindow(), RequireMainVm())),
                 _ => throw new ArgumentException("Unknown queue scenario."),
