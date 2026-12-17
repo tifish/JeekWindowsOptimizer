@@ -647,6 +647,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     partial void OnSearchTextChanged(string value)
     {
+        _diskTreeRowsDirty = true;
+        _diskSpaceGroupsDirty = true;
         RefreshDisplayedGroups();
         UpdateOptimizationTabHeaders();
         ClearSearchCommand.NotifyCanExecuteChanged();
@@ -810,9 +812,12 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 // Detection is read-only, so items run together; PowerShell-backed checks still
                 // serialize on the exclusive lock, and Store items wait for the snapshot.
                 var detectionStopwatch = Stopwatch.StartNew();
-                await Task.WhenAll(
-                    GetOptimizationItems().Select(item => InitializeItemAsync(item, recordTiming: true))
-                );
+                Task[] initTasks;
+                using (Mcp.DiskSpaceTreeSwitchProbe.Measure("Startup.KickoffOptInit"))
+                {
+                    initTasks = GetOptimizationItems().Select(item => InitializeItemAsync(item, recordTiming: true)).ToArray();
+                }
+                await Task.WhenAll(initTasks);
                 await storeSnapshot;
                 DetectionMilliseconds = detectionStopwatch.ElapsedMilliseconds;
 
@@ -826,9 +831,12 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 _suppressOptimizationRefresh = previous;
             }
 
-            RefreshDisplayedOptimizationGroups();
-            UpdateOptimizationTabHeaders();
-            UpdateOptimizeButtonText();
+            using (Mcp.DiskSpaceTreeSwitchProbe.Measure("Startup.PostInitUiRefresh"))
+            {
+                RefreshDisplayedOptimizationGroups();
+                UpdateOptimizationTabHeaders();
+                UpdateOptimizeButtonText();
+            }
 
             IsBusy = false;
             SetStatus("InitializationFinished");
@@ -1084,8 +1092,9 @@ public partial class MainViewModel : ObservableObject, IDisposable
             RefreshDisplayedToolGroups();
         else if (SelectedTabIndex == DiskSpaceTabIndex)
         {
-            RefreshDisplayedDiskSpaceGroups();
-            if (IsDiskSpaceTreeMode && DiskTreeIndex.HasIndex)
+            if (IsDiskSpaceCleanupMode || _diskSpaceGroupsDirty && DiskSpaceDisplayRows.Count == 0)
+                RefreshDisplayedDiskSpaceGroups();
+            if (IsDiskSpaceTreeMode && DiskTreeIndex.HasIndex && (_diskTreeRowsDirty || DiskTreeRows.Count == 0))
                 RefreshDiskTreeRows();
         }
         else if (SelectedTabIndex == StartupTabIndex)

@@ -978,6 +978,35 @@ public partial class MainWindow : Window
         e.Handled = true;
     }
 
+    private void DiskTreePrimaryActionButton_OnClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { DataContext: DiskTreeRow row } || DataContext is not MainViewModel vm)
+            return;
+
+        if (row.IsRelocatedJunction)
+            vm.RestoreDiskTreeRowCommand.Execute(row);
+        else
+            vm.RelocateDiskTreeRowCommand.Execute(row);
+    }
+
+    private void DiskTreeRetargetButton_OnClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: DiskTreeRow row } && DataContext is MainViewModel vm)
+            vm.RetargetDiskTreeRowCommand.Execute(row);
+    }
+
+    private void DiskTreeDeleteButton_OnClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: DiskTreeRow row } && DataContext is MainViewModel vm)
+            vm.DeleteDiskTreeRowCommand.Execute(row);
+    }
+
+    private void DiskTreeToggleButton_OnClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: DiskTreeRow row } && DataContext is MainViewModel vm)
+            vm.ToggleDiskTreeRowCommand.Execute(row);
+    }
+
     private void DiskTreeRelocatedEntry_OnContextRequested(object? sender, ContextRequestedEventArgs e)
     {
         if (sender is not Control { DataContext: DiskTreeRelocatedEntry entry } anchor || DataContext is not MainViewModel vm)

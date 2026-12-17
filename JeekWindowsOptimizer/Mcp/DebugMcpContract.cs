@@ -232,6 +232,16 @@ public static class DebugMcpContract
             {
                 ["mode"] = Prop("string", "cleanup | tree"),
             }, ["mode"]),
+        Tool("disk_space_tree_switch_timings",
+            "Measure UI-thread stalls (DispatcherPriority.Input latency) and per-phase Space Analysis switch/load timings, optionally switching immediately to Disk Space -> Space Analysis and waiting until the tree is populated.",
+            new()
+            {
+                ["switch_now"] = Prop("boolean", "Switch to Disk Space tab and Space Analysis sub-view while monitoring UI stalls (default false)."),
+                ["wait_for_tree_ready"] = Prop("boolean", "Keep monitoring until HasDiskTreeData is true and scans finish (default true when switch_now=true)."),
+                ["monitor_ms"] = Prop("integer", "Fixed monitoring duration in milliseconds when wait_for_tree_ready=false (default 0)."),
+                ["timeout_seconds"] = Prop("integer", "Maximum seconds to wait when wait_for_tree_ready=true (default 15)."),
+                ["clear_trace"] = Prop("boolean", "Clear previously recorded phase timings before running (default false)."),
+            }),
         Tool("disk_space_tree_drives",
             "Refresh and list all ready local drives available for Space Analysis (system drive, fixed drives, removable drives, RAM disks) with capacity, filesystem, relocation support, and open-window state.",
             new()),

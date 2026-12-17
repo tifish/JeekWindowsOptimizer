@@ -2509,44 +2509,32 @@
                                                             Spacing="3">
                                                             <Button
                                                                 Classes="tree-action"
-                                                                Content="{l:Localize DiskTreeActionRelocate}"
-                                                                IsVisible="{Binding ShowRelocateButton}"
-                                                                IsEnabled="{Binding CanRelocate}"
-                                                                ToolTip.Tip="{Binding RelocateTooltip}"
+                                                                Content="{Binding PrimaryActionText}"
+                                                                IsVisible="{Binding ShowPrimaryActionButton}"
+                                                                IsEnabled="{Binding CanPrimaryAction}"
+                                                                ToolTip.Tip="{Binding PrimaryActionTooltip}"
                                                                 ToolTip.ShowOnDisabled="True"
-                                                                Command="{Binding $parent[Window].((local:MainViewModel)DataContext).RelocateDiskTreeRowCommand}"
-                                                                CommandParameter="{Binding}" />
+                                                                Click="DiskTreePrimaryActionButton_OnClick" />
                                                             <Button
                                                                 Classes="tree-action"
-                                                                Content="{l:Localize DiskTreeActionRestore}"
-                                                                IsVisible="{Binding ShowRestoreButton}"
-                                                                IsEnabled="{Binding CanRestore}"
-                                                                ToolTip.Tip="{Binding RestoreTooltip}"
-                                                                ToolTip.ShowOnDisabled="True"
-                                                                Command="{Binding $parent[Window].((local:MainViewModel)DataContext).RestoreDiskTreeRowCommand}"
-                                                                CommandParameter="{Binding}" />
-                                                            <Button
-                                                                Classes="tree-action"
-                                                                Content="{l:Localize DiskTreeActionRetarget}"
+                                                                Content="{Binding RetargetButtonText}"
                                                                 IsVisible="{Binding ShowRetargetButton}"
                                                                 IsEnabled="{Binding CanRetarget}"
                                                                 ToolTip.Tip="{Binding RetargetTooltip}"
                                                                 ToolTip.ShowOnDisabled="True"
-                                                                Command="{Binding $parent[Window].((local:MainViewModel)DataContext).RetargetDiskTreeRowCommand}"
-                                                                CommandParameter="{Binding}" />
+                                                                Click="DiskTreeRetargetButton_OnClick" />
                                                             <Button
                                                                 Classes="tree-action-danger"
-                                                                Content="{l:Localize DiskTreeActionDelete}"
+                                                                Content="{Binding DeleteButtonText}"
                                                                 IsVisible="{Binding ShowDeleteButton}"
                                                                 IsEnabled="{Binding CanDelete}"
                                                                 ToolTip.Tip="{Binding DeleteTooltip}"
                                                                 ToolTip.ShowOnDisabled="True"
-                                                                Command="{Binding $parent[Window].((local:MainViewModel)DataContext).DeleteDiskTreeRowCommand}"
-                                                                CommandParameter="{Binding}" />
+                                                                Click="DiskTreeDeleteButton_OnClick" />
                                                             <Button
                                                                 Classes="tree-action-more"
                                                                 IsVisible="{Binding ShowMoreButton}"
-                                                                ToolTip.Tip="{l:Localize DiskTreeActionMore}"
+                                                                ToolTip.Tip="{Binding MoreButtonTooltip}"
                                                                 Click="DiskTreeMoreButton_OnClick">
                                                                 <TextBlock Classes="glyph" FontSize="12" Text="&#xE712;" />
                                                             </Button>
@@ -2636,8 +2624,7 @@
                                                             Grid.Column="0"
                                                             Classes="tree-chevron"
                                                             IsVisible="{Binding CanExpand}"
-                                                            Command="{Binding $parent[Window].((local:MainViewModel)DataContext).ToggleDiskTreeRowCommand}"
-                                                            CommandParameter="{Binding}">
+                                                            Click="DiskTreeToggleButton_OnClick">
                                                             <TextBlock Classes="glyph" FontSize="9.5" Text="{Binding ChevronGlyph}" />
                                                         </Button>
                                                         <TextBlock

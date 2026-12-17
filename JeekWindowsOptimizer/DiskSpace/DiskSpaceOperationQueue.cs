@@ -139,6 +139,39 @@ public sealed class DiskSpaceOperationQueue : IDisposable
         return false;
     }
 
+    internal readonly record struct TreeQueueSnapshot(string? RunningSourcePath, string[] PendingSourcePaths)
+    {
+        public (bool IsRunning, bool IsQueued) GetState(string path)
+        {
+            if (string.IsNullOrWhiteSpace(path))
+                return (false, false);
+            if (!string.IsNullOrEmpty(RunningSourcePath) && PathsOverlap(path, RunningSourcePath))
+                return (true, false);
+            foreach (var pending in PendingSourcePaths)
+            {
+                if (PathsOverlap(path, pending))
+                    return (false, true);
+            }
+            return (false, false);
+        }
+    }
+
+    /// <summary>Captures an immutable snapshot of active/queued tree operation paths on the UI thread so background row building is lock-free.</summary>
+    internal TreeQueueSnapshot SnapshotTreeOperations()
+    {
+        var running = CurrentItem is DiskTreeOperationItem current ? current.SourcePath : null;
+        if (_pending.Count == 0)
+            return new TreeQueueSnapshot(running, []);
+
+        var pending = new List<string>(_pending.Count);
+        foreach (var entry in _pending)
+        {
+            if (entry.Item is DiskTreeOperationItem op)
+                pending.Add(op.SourcePath);
+        }
+        return new TreeQueueSnapshot(running, [.. pending]);
+    }
+
     internal (bool IsRunning, bool IsQueued) GetTreeOperationState(string path)
     {
         if (string.IsNullOrWhiteSpace(path))

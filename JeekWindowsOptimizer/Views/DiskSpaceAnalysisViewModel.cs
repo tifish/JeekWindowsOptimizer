@@ -342,6 +342,19 @@ internal sealed partial class DiskSpaceAnalysisViewModel : ObservableObject, IDi
         }
 
         var raw = overrideDrives ?? _syntheticTargetDrives ?? DiskSpaceItemManager.GetTargetDrivesExcluding(DriveRoot);
+        ApplyTargetDrives(raw);
+    }
+
+    private void ApplyTargetDrives(IReadOnlyList<DriveOption> raw)
+    {
+        if (!SupportsRelocation)
+        {
+            DiskTreeTargetDrives.Clear();
+            SelectedDiskTreeTargetDrive = null;
+            OnPropertyChanged(nameof(HasDiskTreeTargetDrives));
+            return;
+        }
+
         var filtered = raw
             .Where(d => !string.Equals(d.Root, DriveRoot, StringComparison.OrdinalIgnoreCase))
             .ToList();
@@ -456,7 +469,9 @@ internal sealed partial class DiskSpaceAnalysisViewModel : ObservableObject, IDi
         if (_disposed)
             return;
 
-        var liveDrive = DiskSpaceItemManager.TryGetAnalyzableDrive(DriveRoot);
+        var liveDrive = await Task.Run(() => DiskSpaceItemManager.TryGetAnalyzableDrive(DriveRoot));
+        if (_disposed)
+            return;
         if (liveDrive is null && !_probe)
         {
             StatusText = string.Format(Localizer.Get("DiskTreeDriveUnavailableStatus"), DriveLetter);
@@ -464,7 +479,17 @@ internal sealed partial class DiskSpaceAnalysisViewModel : ObservableObject, IDi
         }
 
         RefreshDriveUsage(liveDrive);
-        RefreshTargetDrives();
+        if (SupportsRelocation && _syntheticTargetDrives is null)
+        {
+            var targets = await Task.Run(() => DiskSpaceItemManager.GetTargetDrivesExcluding(DriveRoot));
+            if (_disposed)
+                return;
+            ApplyTargetDrives(targets);
+        }
+        else
+        {
+            RefreshTargetDrives();
+        }
 
         _scanCts?.Dispose();
         var cts = new CancellationTokenSource();
@@ -497,12 +522,67 @@ internal sealed partial class DiskSpaceAnalysisViewModel : ObservableObject, IDi
                 return;
             }
 
-            InvalidateContextCaches();
+            var hideSmall = HideSmallDiskTreeItems;
+            var terms = IsSearchActive
+                ? SearchText.Split(SearchTermSeparators, StringSplitOptions.RemoveEmptyEntries)
+                : null;
+            var queueSnap = _mainVm.OperationQueue.SnapshotTreeOperations();
+            var targetDrivesSnap = DiskTreeTargetDrives.ToList();
+            var supportsRelocation = SupportsRelocation;
+            var driveLetter = DriveLetter;
+
             DiskTreeFlattener.ResetExpansion(result.RootPath);
+            var expansion = DiskTreeFlattener.CaptureExpansionSnapshot();
+
+            var prepared = await Task.Run(() =>
+            {
+                var summaries = DiskTreeIndex.GetRelocatedDirectories(DriveRoot);
+                var entries = summaries
+                    .Where(s => s.LinkExists || s.IsManaged)
+                    .Select(s => new DiskTreeRelocatedEntry(s))
+                    .ToList();
+                var bytesMap = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+                foreach (var s in summaries)
+                {
+                    if (s.LastKnownBytes > 0)
+                        bytesMap[s.SourcePath] = s.LastKnownBytes;
+                }
+                var guardCtx = DiskPathGuardContext.CreateLive();
+                var mapperCtx = RelocationPathMapperContext.CreateLive();
+                var rows = DiskTreeFlattener.BuildRows(
+                    expansion,
+                    DiskTreeIndex,
+                    queueSnap,
+                    guardCtx,
+                    mapperCtx,
+                    hideSmall,
+                    terms,
+                    selectedRowKey: null,
+                    bytesMap,
+                    targetDrivesSnap,
+                    supportsRelocation: supportsRelocation,
+                    driveLetter: driveLetter
+                );
+                return (entries, bytesMap, guardCtx, mapperCtx, rows);
+            }, cts.Token);
+
+            if (_disposed || cts.IsCancellationRequested)
+                return;
+
+            _cachedGuardContext = prepared.guardCtx;
+            _cachedMapperContext = prepared.mapperCtx;
+            _relocatedBytesMap = prepared.bytesMap;
+            DiskTreeRelocatedEntries.Replace(prepared.entries);
+            OnPropertyChanged(nameof(HasDiskTreeRelocatedEntries));
+            OnPropertyChanged(nameof(HasNoDiskTreeRelocatedEntries));
+            OnPropertyChanged(nameof(DiskTreeRelocatedCount));
+
             HasDiskTreeData = DiskTreeIndex.HasIndex;
             RebuildQuickJumps();
-            RefreshDiskTreeRelocatedEntries();
-            RefreshDiskTreeRows();
+            DiskTreeFlattener.ApplyRows(prepared.rows);
+            RefreshQueueIndicators();
+            SelectedDiskTreeRow = DiskTreeRows.FirstOrDefault();
+            OnPropertyChanged(nameof(IsNoSearchResultsVisible));
             UpdateSummaryCaption();
             RebuildBreadcrumbs(result.RootPath);
 

@@ -328,7 +328,7 @@ internal sealed partial class DiskTreeIndexService
     ///     Reuses an already-scanned <see cref="NtfsVolumeSnapshot" /> (for example captured during the
     ///     Disk Space cleanup scan) so switching to Space Analysis opens instantaneously without a second MFT pass.
     /// </summary>
-    public DiskTreeScanResult LoadFromMftSnapshot(NtfsVolumeSnapshot snapshot)
+    public DiskTreeScanResult LoadFromMftSnapshot(NtfsVolumeSnapshot snapshot, bool computeRelocatedCount = true)
     {
         var targetRoot = snapshot.VolumeRoot;
         long volTotal = 0, volFree = 0;
@@ -344,10 +344,12 @@ internal sealed partial class DiskTreeIndexService
         var newRoot = CreateNodeFromMftEntry(rootEntry, targetRoot, parent: null);
         newIndex[targetRoot] = newRoot;
 
-        foreach (var (juncPath, _) in snapshot.GetMountPointDirectories())
-            newJunctions.Add(juncPath);
+        using (Mcp.DiskSpaceTreeSwitchProbe.Measure("Mft.GetMountPointDirectories"))
+            foreach (var (juncPath, _) in snapshot.GetMountPointDirectories())
+                newJunctions.Add(juncPath);
 
-        LoadChildrenFromMft(newRoot, snapshot, newIndex);
+        using (Mcp.DiskSpaceTreeSwitchProbe.Measure("Mft.LoadChildrenFromMft"))
+            LoadChildrenFromMft(newRoot, snapshot, newIndex);
 
         lock (_treeLock)
         {
@@ -369,7 +371,12 @@ internal sealed partial class DiskTreeIndexService
                 _discoveredJunctionPaths.Add(jp);
         }
 
-        var relocatedCount = GetRelocatedDirectories().Count;
+        var relocatedCount = 0;
+        if (computeRelocatedCount)
+        {
+            using (Mcp.DiskSpaceTreeSwitchProbe.Measure("Mft.GetRelocatedDirectories", $"junctions={newJunctions.Count}"))
+                relocatedCount = GetRelocatedDirectories().Count;
+        }
         return new DiskTreeScanResult(
             targetRoot,
             DiskTreeScanEngine.NtfsMft,

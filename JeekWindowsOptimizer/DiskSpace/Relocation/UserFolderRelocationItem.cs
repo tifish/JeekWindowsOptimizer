@@ -45,15 +45,18 @@ public class UserFolderRelocationItem(
 
     protected override async Task RefreshCoreAsync(CancellationToken cancellationToken)
     {
-        var path = KnownFolders.GetPath(FolderId) ?? "";
+        var (path, size) = await Task.Run(() =>
+        {
+            var resolved = KnownFolders.GetPath(FolderId) ?? "";
+            var bytes = resolved.Length == 0
+                ? 0
+                : FileSystemCleaner.GetDirectorySize(resolved, cancellationToken);
+            return (resolved, bytes);
+        }, cancellationToken);
+
         CurrentLocation = path;
         IsOnSystemDrive = DiskSpaceItemManager.IsOnSystemDrive(path);
-        SizeBytes = path.Length == 0
-            ? 0
-            : await Task.Run(
-                () => FileSystemCleaner.GetDirectorySize(path, cancellationToken),
-                cancellationToken
-            );
+        SizeBytes = size;
     }
 
     /// <summary>

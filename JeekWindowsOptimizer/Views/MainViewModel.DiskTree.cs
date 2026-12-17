@@ -48,6 +48,9 @@ public partial class MainViewModel : IDiskTreeCommandHost
     private long _diskTreeScannedBytes;
     private bool _diskTreeQuickJumpsInitialized;
     private bool _suppressTreeTargetDrivePersist;
+    private bool _diskTreeRowsDirty = true;
+    private int _diskTreeLoadVersion;
+    private int _diskTreeDrivesRefreshVersion;
     private DiskPathGuardContext? _cachedTreeGuardContext;
     private RelocationPathMapperContext? _cachedTreeMapperContext;
     private Dictionary<string, long> _relocatedBytesMap = new(StringComparer.OrdinalIgnoreCase);
@@ -130,11 +133,14 @@ public partial class MainViewModel : IDiskTreeCommandHost
     {
         if (value == DiskSpaceSubViewMode.Tree)
             EnsureDiskTreeReadyOnSwitch();
+        else if (_diskSpaceGroupsDirty)
+            RefreshDisplayedDiskSpaceGroups();
     }
 
     partial void OnHideSmallDiskTreeItemsChanged(bool value)
     {
-        if (DiskTreeIndex.HasIndex)
+        _diskTreeRowsDirty = true;
+        if (DiskTreeIndex.HasIndex && IsDiskSpaceTreeMode)
             RefreshDiskTreeRows();
     }
 
@@ -159,37 +165,49 @@ public partial class MainViewModel : IDiskTreeCommandHost
     [RelayCommand]
     private void SelectDiskSpaceTreeMode() => DiskSpaceSubView = DiskSpaceSubViewMode.Tree;
 
-    internal void OnSystemMftSnapshotCaptured(NtfsVolumeSnapshot snapshot)
+    internal Task OnSystemMftSnapshotCapturedAsync(NtfsVolumeSnapshot snapshot)
     {
         _lastSystemMftSnapshot = snapshot;
         if (IsDiskSpaceTreeMode && !IsDiskTreeScanning && !DiskTreeIndex.HasIndex)
-        {
-            LoadTreeFromSharedSnapshot(snapshot);
-        }
-        else if (IsDiskSpaceTreeMode && !IsDiskTreeScanning
-                 && string.Equals(DiskTreeIndex.RootPath, snapshot.VolumeRoot, StringComparison.OrdinalIgnoreCase))
-        {
-            LoadTreeFromSharedSnapshot(snapshot, preserveExpansion: true);
-        }
+            return LoadTreeFromSharedSnapshotAsync(snapshot);
+
+        if (IsDiskSpaceTreeMode && !IsDiskTreeScanning
+            && string.Equals(DiskTreeIndex.RootPath, snapshot.VolumeRoot, StringComparison.OrdinalIgnoreCase))
+            return LoadTreeFromSharedSnapshotAsync(snapshot, preserveExpansion: true);
+
+        return Task.CompletedTask;
     }
 
     private void EnsureDiskTreeReadyOnSwitch()
     {
-        RefreshAnalyzableDrivesCore();
-        EnsureDiskTreeQuickJumps();
-        RefreshDiskTreeTargetDrives();
+        using var _total = Mcp.DiskSpaceTreeSwitchProbe.Measure("EnsureDiskTreeReadyOnSwitch");
+        using (Mcp.DiskSpaceTreeSwitchProbe.Measure("EnsureDiskTreeQuickJumps"))
+            EnsureDiskTreeQuickJumps();
+
+        if (!_probe)
+            _ = RefreshDiskTreeDrivesAsync();
 
         if (DiskTreeIndex.HasIndex)
         {
-            RefreshDiskTreeRelocatedEntries();
-            RefreshDiskTreeRows();
-            UpdateDiskTreeSummaryCaption();
+            if (_diskTreeRowsDirty || DiskTreeRows.Count == 0)
+            {
+                if (_cachedTreeGuardContext is null || _cachedTreeMapperContext is null)
+                {
+                    _ = RefreshDiskTreeViewAsync();
+                }
+                else
+                {
+                    using (Mcp.DiskSpaceTreeSwitchProbe.Measure("RefreshDiskTreeRows"))
+                        RefreshDiskTreeRows();
+                    UpdateDiskTreeSummaryCaption();
+                }
+            }
             return;
         }
 
         if (_lastSystemMftSnapshot is { } snapshot)
         {
-            LoadTreeFromSharedSnapshot(snapshot);
+            _ = LoadTreeFromSharedSnapshotAsync(snapshot);
             return;
         }
 
@@ -197,17 +215,99 @@ public partial class MainViewModel : IDiskTreeCommandHost
             _ = ScanDiskTreeAsync();
     }
 
-    private void LoadTreeFromSharedSnapshot(NtfsVolumeSnapshot snapshot, bool preserveExpansion = false)
+    private async Task LoadTreeFromSharedSnapshotAsync(NtfsVolumeSnapshot snapshot, bool preserveExpansion = false)
     {
-        DiskTreeIndex.LoadFromMftSnapshot(snapshot);
-        InvalidateTreeContextCaches();
+        var version = ++_diskTreeLoadVersion;
+        var sysRoot = DiskSpaceItemManager.SystemDriveRoot;
+        var hideSmall = HideSmallDiskTreeItems;
+        var terms = IsSearchActive ? GetSearchTerms() : null;
+        var selectedKey = preserveExpansion ? SelectedDiskTreeRow?.RowKey : null;
+        var queueSnap = OperationQueue.SnapshotTreeOperations();
+        var targetDrivesSnap = DiskTreeTargetDrives.ToList();
+
         if (!preserveExpansion)
-            DiskTreeFlattener.ResetExpansion(DiskTreeIndex.RootPath);
-        HasDiskTreeData = DiskTreeIndex.HasIndex;
-        RefreshDiskTreeRelocatedEntries();
-        RefreshDiskTreeRows();
+            DiskTreeFlattener.ResetExpansion(snapshot.VolumeRoot);
+        var expansion = DiskTreeFlattener.CaptureExpansionSnapshot();
+
+        var prepared = await Task.Run(() =>
+        {
+            DiskTreeIndex.LoadFromMftSnapshot(snapshot, computeRelocatedCount: false);
+            var summaries = DiskTreeIndex.GetRelocatedDirectories(sysRoot);
+            var (entries, bytesMap) = BuildRelocatedEntries(summaries);
+            var guardCtx = DiskPathGuardContext.CreateLive();
+            var mapperCtx = RelocationPathMapperContext.CreateLive();
+            var rows = DiskTreeFlattener.BuildRows(
+                expansion,
+                DiskTreeIndex,
+                queueSnap,
+                guardCtx,
+                mapperCtx,
+                hideSmall,
+                terms,
+                selectedKey,
+                bytesMap,
+                targetDrivesSnap
+            );
+            return (entries, bytesMap, guardCtx, mapperCtx, rows);
+        });
+
+        if (version != _diskTreeLoadVersion)
+            return;
+
+        using var _commit = Mcp.DiskSpaceTreeSwitchProbe.Measure("LoadTreeFromSharedSnapshot.CommitUi");
+        _cachedTreeGuardContext = prepared.guardCtx;
+        _cachedTreeMapperContext = prepared.mapperCtx;
+        ApplyRelocatedEntries(prepared.entries, prepared.bytesMap);
+        ApplyPreparedDiskTreeRows(prepared.rows, selectedKey);
         UpdateDiskTreeSummaryCaption();
         RebuildDiskTreeBreadcrumbs(SelectedDiskTreeRow?.FullPath ?? DiskTreeIndex.RootPath);
+    }
+
+    private async Task RefreshDiskTreeViewAsync(string? selectRowKeyOverride = null)
+    {
+        if (!DiskTreeIndex.HasIndex)
+            return;
+
+        var version = ++_diskTreeLoadVersion;
+        var sysRoot = DiskSpaceItemManager.SystemDriveRoot;
+        var hideSmall = HideSmallDiskTreeItems;
+        var terms = IsSearchActive ? GetSearchTerms() : null;
+        var targetSelectionKey = selectRowKeyOverride ?? SelectedDiskTreeRow?.RowKey;
+        var queueSnap = OperationQueue.SnapshotTreeOperations();
+        var targetDrivesSnap = DiskTreeTargetDrives.ToList();
+        var expansion = DiskTreeFlattener.CaptureExpansionSnapshot();
+        var existingGuard = _cachedTreeGuardContext;
+        var existingMapper = _cachedTreeMapperContext;
+
+        var prepared = await Task.Run(() =>
+        {
+            var summaries = DiskTreeIndex.GetRelocatedDirectories(sysRoot);
+            var (entries, bytesMap) = BuildRelocatedEntries(summaries);
+            var guardCtx = existingGuard ?? DiskPathGuardContext.CreateLive();
+            var mapperCtx = existingMapper ?? RelocationPathMapperContext.CreateLive();
+            var rows = DiskTreeFlattener.BuildRows(
+                expansion,
+                DiskTreeIndex,
+                queueSnap,
+                guardCtx,
+                mapperCtx,
+                hideSmall,
+                terms,
+                targetSelectionKey,
+                bytesMap,
+                targetDrivesSnap
+            );
+            return (entries, bytesMap, guardCtx, mapperCtx, rows);
+        });
+
+        if (version != _diskTreeLoadVersion)
+            return;
+
+        _cachedTreeGuardContext = prepared.guardCtx;
+        _cachedTreeMapperContext = prepared.mapperCtx;
+        ApplyRelocatedEntries(prepared.entries, prepared.bytesMap);
+        ApplyPreparedDiskTreeRows(prepared.rows, targetSelectionKey);
+        UpdateDiskTreeSummaryCaption();
     }
 
     internal void EnsureDiskTreeQuickJumps()
@@ -243,19 +343,66 @@ public partial class MainViewModel : IDiskTreeCommandHost
     }
 
     [RelayCommand]
-    private void RefreshAnalyzableDrives() => RefreshAnalyzableDrivesCore();
+    private Task RefreshAnalyzableDrives() => RefreshDiskTreeDrivesAsync();
+
+    internal async Task RefreshDiskTreeDrivesAsync()
+    {
+        var version = ++_diskTreeDrivesRefreshVersion;
+        var drives = await Task.Run(DiskSpaceItemManager.GetAnalyzableDrives);
+        if (version != _diskTreeDrivesRefreshVersion)
+            return;
+
+        ApplyAnalyzableDrivesSnapshot(drives);
+        if (_syntheticTreeTargetDrives is null)
+            ApplyDiskTreeTargetDrivesSnapshot(DiskSpaceItemManager.ToTargetDrives(drives));
+    }
 
     internal void RefreshAnalyzableDrivesCore()
     {
-        var sysRoot = DiskSpaceItemManager.SystemDriveRoot;
         var drives = DiskSpaceItemManager.GetAnalyzableDrives();
+        ApplyAnalyzableDrivesSnapshot(drives);
+    }
+
+    internal void ApplyAnalyzableDrivesSnapshot(List<AnalyzableDriveOption> drives)
+    {
+        var sysRoot = DiskSpaceItemManager.SystemDriveRoot;
         foreach (var d in drives)
         {
             d.IsCurrentDrive = string.Equals(d.Root, sysRoot, StringComparison.OrdinalIgnoreCase);
             d.IsWindowOpen = !d.IsSystemDrive && _openAnalysisDriveRoots.Contains(d.Root);
         }
-        AnalyzableDrives.Replace(drives);
+
+        if (!AreAnalyzableDrivesEquivalent(AnalyzableDrives, drives))
+            AnalyzableDrives.Replace(drives);
         AnalyzableDrivesChanged?.Invoke();
+    }
+
+    private static bool AreAnalyzableDrivesEquivalent(
+        IReadOnlyList<AnalyzableDriveOption> existing,
+        IReadOnlyList<AnalyzableDriveOption> updated
+    )
+    {
+        if (existing.Count != updated.Count)
+            return false;
+        for (var i = 0; i < existing.Count; i++)
+        {
+            var a = existing[i];
+            var b = updated[i];
+            if (!string.Equals(a.Root, b.Root, StringComparison.OrdinalIgnoreCase)
+                || !string.Equals(a.VolumeLabel, b.VolumeLabel, StringComparison.Ordinal)
+                || a.DriveType != b.DriveType
+                || !string.Equals(a.DriveFormat, b.DriveFormat, StringComparison.OrdinalIgnoreCase)
+                || a.TotalBytes != b.TotalBytes
+                || a.FreeBytes != b.FreeBytes
+                || a.IsSystemDrive != b.IsSystemDrive
+                || a.IsSsd != b.IsSsd
+                || a.IsCurrentDrive != b.IsCurrentDrive
+                || a.IsWindowOpen != b.IsWindowOpen)
+            {
+                return false;
+            }
+        }
+        return true;
     }
 
     internal void SetOpenAnalysisWindowDrives(IEnumerable<string> openRoots)
@@ -308,6 +455,12 @@ public partial class MainViewModel : IDiskTreeCommandHost
         if (overrideDrives is not null)
             _syntheticTreeTargetDrives = overrideDrives;
         var allDrives = overrideDrives ?? _syntheticTreeTargetDrives ?? DiskSpaceItemManager.GetTargetDrives();
+        ApplyDiskTreeTargetDrivesSnapshot(allDrives);
+    }
+
+    internal void ApplyDiskTreeTargetDrivesSnapshot(IReadOnlyList<DriveOption> allDrives)
+    {
+        var hadTargets = DiskTreeTargetDrives.Count > 0;
         var nonSystem = allDrives
             .Where(d => !string.Equals(d.Root, DiskSpaceItemManager.SystemDriveRoot, StringComparison.OrdinalIgnoreCase))
             .ToList();
@@ -315,15 +468,19 @@ public partial class MainViewModel : IDiskTreeCommandHost
         var previousRoot = SelectedDiskTreeTargetDrive?.Root
             ?? (_probe ? null : AppSettingsStore.GetDiskSpaceGroupTargetDrive(DiskTreeTargetDriveSettingKey));
 
+        var drivesChanged = !AreTargetDrivesEquivalent(DiskTreeTargetDrives, nonSystem);
+
         _suppressTreeTargetDrivePersist = true;
         try
         {
-            DiskTreeTargetDrives.Replace(nonSystem);
+            if (drivesChanged)
+                DiskTreeTargetDrives.Replace(nonSystem);
             DriveOption? chosen = null;
             if (!string.IsNullOrWhiteSpace(previousRoot))
-                chosen = nonSystem.FirstOrDefault(d => string.Equals(d.Root, previousRoot, StringComparison.OrdinalIgnoreCase));
-            chosen ??= nonSystem.FirstOrDefault(d => d.IsSsd == true) ?? nonSystem.FirstOrDefault();
-            SelectedDiskTreeTargetDrive = chosen;
+                chosen = DiskTreeTargetDrives.FirstOrDefault(d => string.Equals(d.Root, previousRoot, StringComparison.OrdinalIgnoreCase));
+            chosen ??= DiskTreeTargetDrives.FirstOrDefault(d => d.IsSsd == true) ?? DiskTreeTargetDrives.FirstOrDefault();
+            if (!ReferenceEquals(SelectedDiskTreeTargetDrive, chosen))
+                SelectedDiskTreeTargetDrive = chosen;
         }
         finally
         {
@@ -331,6 +488,40 @@ public partial class MainViewModel : IDiskTreeCommandHost
         }
 
         OnPropertyChanged(nameof(HasDiskTreeTargetDrives));
+
+        var hasTargets = DiskTreeTargetDrives.Count > 0;
+        if (hadTargets != hasTargets && DiskTreeIndex.HasIndex)
+        {
+            _diskTreeRowsDirty = true;
+            if (IsDiskSpaceTreeMode && DiskTreeRows.Count > 0)
+            {
+                if (_cachedTreeGuardContext is null || _cachedTreeMapperContext is null)
+                    _ = RefreshDiskTreeViewAsync();
+                else
+                    RefreshDiskTreeRows();
+            }
+        }
+    }
+
+    private static bool AreTargetDrivesEquivalent(
+        IReadOnlyList<DriveOption> existing,
+        IReadOnlyList<DriveOption> updated
+    )
+    {
+        if (existing.Count != updated.Count)
+            return false;
+        for (var i = 0; i < existing.Count; i++)
+        {
+            var a = existing[i];
+            var b = updated[i];
+            if (!string.Equals(a.Root, b.Root, StringComparison.OrdinalIgnoreCase)
+                || a.FreeBytes != b.FreeBytes
+                || a.IsSsd != b.IsSsd)
+            {
+                return false;
+            }
+        }
+        return true;
     }
 
     [RelayCommand]
@@ -355,10 +546,8 @@ public partial class MainViewModel : IDiskTreeCommandHost
 
     private async Task ScanDiskTreeCoreAsync(string? rootPath, bool forceWin32)
     {
-        RefreshAnalyzableDrivesCore();
         EnsureDiskTreeQuickJumps();
-        RefreshDiskTreeTargetDrives();
-        RefreshSystemDriveUsage();
+        var drivesTask = _probe ? Task.CompletedTask : RefreshDiskTreeDrivesAsync();
 
         _diskTreeScanCts?.Dispose();
         var cts = new CancellationTokenSource();
@@ -368,7 +557,7 @@ public partial class MainViewModel : IDiskTreeCommandHost
         _diskTreeScannedFiles = 0;
         _diskTreeScannedBytes = 0;
         IsDiskTreeScanning = true;
-        NotifyDiskSpaceProgressChanged();
+        NotifyDiskSpaceProgressChangedImmediate();
         SetStatus("DiskTreeProgressScanningTitle");
 
         try
@@ -378,9 +567,10 @@ public partial class MainViewModel : IDiskTreeCommandHost
                 _diskTreeScannedDirs = p.ScannedDirectories;
                 _diskTreeScannedFiles = p.ScannedFiles;
                 _diskTreeScannedBytes = p.TotalBytes;
-                NotifyDiskSpaceProgressChanged();
+                NotifyDiskSpaceProgressChangedImmediate();
             });
 
+            var usageTask = Task.Run(DiskSpaceItemManager.GetSystemDriveUsage);
             var result = await DiskTreeIndex.ScanAsync(rootPath, forceWin32, progress, cts.Token);
             if (DiskTreeIndex.CurrentMftSnapshot is { } snap
                 && string.Equals(snap.VolumeRoot, DiskSpaceItemManager.SystemDriveRoot, StringComparison.OrdinalIgnoreCase))
@@ -388,13 +578,49 @@ public partial class MainViewModel : IDiskTreeCommandHost
                 _lastSystemMftSnapshot = snap;
             }
 
-            InvalidateTreeContextCaches();
+            await drivesTask;
+            ApplySystemDriveUsage(await usageTask);
+
+            var version = ++_diskTreeLoadVersion;
+            var sysRoot = DiskSpaceItemManager.SystemDriveRoot;
+            var hideSmall = HideSmallDiskTreeItems;
+            var terms = IsSearchActive ? GetSearchTerms() : null;
+            var queueSnap = OperationQueue.SnapshotTreeOperations();
+            var targetDrivesSnap = DiskTreeTargetDrives.ToList();
+
             DiskTreeFlattener.ResetExpansion(result.RootPath);
-            HasDiskTreeData = DiskTreeIndex.HasIndex;
-            RefreshDiskTreeRelocatedEntries();
-            RefreshDiskTreeRows();
-            UpdateDiskTreeSummaryCaption();
-            RebuildDiskTreeBreadcrumbs(result.RootPath);
+            var expansion = DiskTreeFlattener.CaptureExpansionSnapshot();
+
+            var prepared = await Task.Run(() =>
+            {
+                var summaries = DiskTreeIndex.GetRelocatedDirectories(sysRoot);
+                var (entries, bytesMap) = BuildRelocatedEntries(summaries);
+                var guardCtx = DiskPathGuardContext.CreateLive();
+                var mapperCtx = RelocationPathMapperContext.CreateLive();
+                var rows = DiskTreeFlattener.BuildRows(
+                    expansion,
+                    DiskTreeIndex,
+                    queueSnap,
+                    guardCtx,
+                    mapperCtx,
+                    hideSmall,
+                    terms,
+                    selectedRowKey: null,
+                    bytesMap,
+                    targetDrivesSnap
+                );
+                return (entries, bytesMap, guardCtx, mapperCtx, rows);
+            }, cts.Token);
+
+            if (version == _diskTreeLoadVersion)
+            {
+                _cachedTreeGuardContext = prepared.guardCtx;
+                _cachedTreeMapperContext = prepared.mapperCtx;
+                ApplyRelocatedEntries(prepared.entries, prepared.bytesMap);
+                ApplyPreparedDiskTreeRows(prepared.rows, targetSelectionKey: null);
+                UpdateDiskTreeSummaryCaption();
+                RebuildDiskTreeBreadcrumbs(result.RootPath);
+            }
 
             SetStatus("DiskTreeScanFinishedStatus",
                 ByteSize.Format(result.IndexedBytes),
@@ -418,7 +644,7 @@ public partial class MainViewModel : IDiskTreeCommandHost
             _diskTreeScanStartedTick = 0;
             IsDiskTreeScanning = false;
             HasDiskTreeData = DiskTreeIndex.HasIndex;
-            NotifyDiskSpaceProgressChanged();
+            NotifyDiskSpaceProgressChangedImmediate();
         }
     }
 
@@ -435,25 +661,77 @@ public partial class MainViewModel : IDiskTreeCommandHost
         return (_cachedTreeGuardContext, _cachedTreeMapperContext);
     }
 
-    internal void RefreshDiskTreeRelocatedEntries()
+    private static (List<DiskTreeRelocatedEntry> Entries, Dictionary<string, long> BytesMap) BuildRelocatedEntries(
+        List<RelocatedDirectorySummary> summaries
+    )
     {
-        var summaries = DiskTreeIndex.GetRelocatedDirectories(DiskSpaceItemManager.SystemDriveRoot);
         var entries = summaries
             .Where(s => s.LinkExists || s.IsManaged)
             .Select(s => new DiskTreeRelocatedEntry(s))
             .ToList();
 
-        _relocatedBytesMap = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+        var bytesMap = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
         foreach (var s in summaries)
         {
             if (s.LastKnownBytes > 0)
-                _relocatedBytesMap[s.SourcePath] = s.LastKnownBytes;
+                bytesMap[s.SourcePath] = s.LastKnownBytes;
         }
+        return (entries, bytesMap);
+    }
 
-        DiskTreeRelocatedEntries.Replace(entries);
+    private void ApplyRelocatedEntries(List<DiskTreeRelocatedEntry> entries, Dictionary<string, long> bytesMap)
+    {
+        _relocatedBytesMap = bytesMap;
+        if (!AreRelocatedEntriesEquivalent(DiskTreeRelocatedEntries, entries))
+            DiskTreeRelocatedEntries.Replace(entries);
         OnPropertyChanged(nameof(HasDiskTreeRelocatedEntries));
         OnPropertyChanged(nameof(HasNoDiskTreeRelocatedEntries));
         OnPropertyChanged(nameof(DiskTreeRelocatedCount));
+    }
+
+    private static bool AreRelocatedEntriesEquivalent(
+        IReadOnlyList<DiskTreeRelocatedEntry> existing,
+        IReadOnlyList<DiskTreeRelocatedEntry> updated
+    )
+    {
+        if (existing.Count != updated.Count)
+            return false;
+        for (var i = 0; i < existing.Count; i++)
+        {
+            var a = existing[i];
+            var b = updated[i];
+            if (!string.Equals(a.SourcePath, b.SourcePath, StringComparison.OrdinalIgnoreCase)
+                || !string.Equals(a.TargetPath, b.TargetPath, StringComparison.OrdinalIgnoreCase)
+                || a.LastKnownBytes != b.LastKnownBytes
+                || a.LinkExists != b.LinkExists
+                || a.TargetExists != b.TargetExists
+                || a.IsManaged != b.IsManaged)
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    internal void RefreshDiskTreeRelocatedEntries()
+    {
+        var summaries = DiskTreeIndex.GetRelocatedDirectories(DiskSpaceItemManager.SystemDriveRoot);
+        var (entries, bytesMap) = BuildRelocatedEntries(summaries);
+        ApplyRelocatedEntries(entries, bytesMap);
+    }
+
+    private void ApplyPreparedDiskTreeRows(List<DiskTreeRow> rows, string? targetSelectionKey)
+    {
+        _diskTreeRowsDirty = false;
+        HasDiskTreeData = DiskTreeIndex.HasIndex;
+        DiskTreeFlattener.ApplyRows(rows);
+        RefreshDiskTreeQueueIndicators();
+
+        var matchedSelection = !string.IsNullOrEmpty(targetSelectionKey)
+            ? DiskTreeRows.FirstOrDefault(r => string.Equals(r.RowKey, targetSelectionKey, StringComparison.OrdinalIgnoreCase))
+            : null;
+        SelectedDiskTreeRow = matchedSelection ?? DiskTreeRows.FirstOrDefault();
+        OnPropertyChanged(nameof(IsNoSearchResultsVisible));
     }
 
     internal void RefreshDiskTreeRows(string? selectRowKeyOverride = null)
@@ -462,27 +740,33 @@ public partial class MainViewModel : IDiskTreeCommandHost
         {
             if (DiskTreeRows.Count > 0)
                 DiskTreeRows.Clear();
+            _diskTreeRowsDirty = false;
             HasDiskTreeData = false;
             OnPropertyChanged(nameof(IsNoSearchResultsVisible));
             return;
         }
 
+        _diskTreeRowsDirty = false;
         HasDiskTreeData = true;
-        var (guardCtx, mapperCtx) = GetTreeContexts();
+        DiskPathGuardContext guardCtx;
+        RelocationPathMapperContext mapperCtx;
+        using (Mcp.DiskSpaceTreeSwitchProbe.Measure("GetTreeContexts"))
+            (guardCtx, mapperCtx) = GetTreeContexts();
         var terms = IsSearchActive ? GetSearchTerms() : null;
         var targetSelectionKey = selectRowKeyOverride ?? SelectedDiskTreeRow?.RowKey;
 
-        DiskTreeFlattener.Rebuild(
-            DiskTreeIndex,
-            OperationQueue,
-            guardCtx,
-            mapperCtx,
-            HideSmallDiskTreeItems,
-            terms,
-            targetSelectionKey,
-            _relocatedBytesMap,
-            DiskTreeTargetDrives
-        );
+        using (Mcp.DiskSpaceTreeSwitchProbe.Measure("DiskTreeFlattener.Rebuild"))
+            DiskTreeFlattener.Rebuild(
+                DiskTreeIndex,
+                OperationQueue,
+                guardCtx,
+                mapperCtx,
+                HideSmallDiskTreeItems,
+                terms,
+                targetSelectionKey,
+                _relocatedBytesMap,
+                DiskTreeTargetDrives
+            );
 
         var matchedSelection = !string.IsNullOrEmpty(targetSelectionKey)
             ? DiskTreeRows.FirstOrDefault(r => string.Equals(r.RowKey, targetSelectionKey, StringComparison.OrdinalIgnoreCase))
@@ -1205,19 +1489,23 @@ public partial class MainViewModel : IDiskTreeCommandHost
     private void NotifyDiskTreeLanguageChanged()
     {
         OnPropertyChanged(nameof(DiskTreeScanButtonText));
-        RefreshAnalyzableDrivesCore();
+        if (AnalyzableDrives.Count > 0)
+            _ = RefreshDiskTreeDrivesAsync();
         // Rebuild quick jumps & rows so localized labels refresh cleanly.
         if (_diskTreeQuickJumpsInitialized)
         {
             _diskTreeQuickJumpsInitialized = false;
             EnsureDiskTreeQuickJumps();
         }
-        RefreshDiskTreeTargetDrives();
         if (DiskTreeIndex.HasIndex)
         {
-            RefreshDiskTreeRelocatedEntries();
-            RefreshDiskTreeRows();
-            UpdateDiskTreeSummaryCaption();
+            _diskTreeRowsDirty = true;
+            if (IsDiskSpaceTreeMode)
+            {
+                RefreshDiskTreeRelocatedEntries();
+                RefreshDiskTreeRows();
+                UpdateDiskTreeSummaryCaption();
+            }
         }
     }
 }

@@ -120,6 +120,35 @@ internal partial class DiskSpaceAnalysisWindow : Window
         ShowDiskTreeRowMenu(button, row, showAtPointer: false, PlacementMode.BottomEdgeAlignedRight);
     }
 
+    private void DiskTreePrimaryActionButton_OnClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { DataContext: DiskTreeRow row } || _viewModel is null)
+            return;
+
+        if (row.IsRelocatedJunction)
+            _viewModel.RestoreDiskTreeRowCommand.Execute(row);
+        else
+            _viewModel.RelocateDiskTreeRowCommand.Execute(row);
+    }
+
+    private void DiskTreeRetargetButton_OnClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: DiskTreeRow row } && _viewModel is not null)
+            _viewModel.RetargetDiskTreeRowCommand.Execute(row);
+    }
+
+    private void DiskTreeDeleteButton_OnClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: DiskTreeRow row } && _viewModel is not null)
+            _viewModel.DeleteDiskTreeRowCommand.Execute(row);
+    }
+
+    private void DiskTreeToggleButton_OnClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: DiskTreeRow row } && _viewModel is not null)
+            _viewModel.ToggleDiskTreeRowCommand.Execute(row);
+    }
+
     private void DiskTreeRelocatedEntry_OnContextRequested(object? sender, ContextRequestedEventArgs e)
     {
         if (sender is not Control { DataContext: DiskTreeRelocatedEntry entry } anchor || _viewModel is null)

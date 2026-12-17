@@ -219,6 +219,18 @@ public static class DiskSpaceItemManager
     }
 
     /// <summary>
+    ///     Projects already-enumerated <see cref="Views.AnalyzableDriveOption" /> snapshots into
+    ///     fixed NTFS <see cref="DriveOption" /> relocation targets without re-querying DriveInfo/SSD IOCTLs.
+    /// </summary>
+    public static List<DriveOption> ToTargetDrives(IEnumerable<Views.AnalyzableDriveOption> analyzableDrives) =>
+        analyzableDrives
+            .Where(d => d.DriveType == DriveType.Fixed
+                && string.Equals(d.DriveFormat, "NTFS", StringComparison.OrdinalIgnoreCase))
+            .Select(d => new DriveOption(d.Root, d.FreeBytes, d.IsSsd))
+            .OrderByDescending(d => d.FreeBytes)
+            .ToList();
+
+    /// <summary>
     ///     Ready local drives eligible for Space Analysis (fixed, removable, and RAM disks),
     ///     with the system drive first followed alphabetically by drive root.
     /// </summary>

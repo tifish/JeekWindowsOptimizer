@@ -229,6 +229,7 @@ internal static class DebugMcpServer
         });
         host.AddTool("disk_space_tree_action", DiskSpaceTreeActionAsync);
         host.AddTool("disk_space_select_subview", DiskSpaceSelectSubViewAsync);
+        host.AddTool("disk_space_tree_switch_timings", DiskSpaceTreeSwitchTimingsAsync);
         host.AddTool("disk_space_tree_drives", _ => DiskSpaceTreeDrivesAsync());
         host.AddTool("disk_space_tree_open_drive", DiskSpaceTreeOpenDriveAsync);
         host.AddTool("disk_space_tree_windows", DiskSpaceTreeWindowsAsync);
@@ -1795,6 +1796,25 @@ internal static class DebugMcpServer
             + $"treeRows={vm.DiskTreeRows.Count}\n"
             + $"relocatedCount={vm.DiskTreeRelocatedCount}");
     });
+
+    private static async Task<JsonObject> DiskSpaceTreeSwitchTimingsAsync(JsonObject args)
+    {
+        var switchNow = args["switch_now"]?.GetValue<bool>() ?? false;
+        var waitForTreeReady = args["wait_for_tree_ready"]?.GetValue<bool>() ?? switchNow;
+        var monitorMs = args["monitor_ms"]?.GetValue<int>() ?? 0;
+        var timeoutSeconds = args["timeout_seconds"]?.GetValue<int>() ?? 15;
+        var clearTrace = args["clear_trace"]?.GetValue<bool>() ?? false;
+
+        var result = await DiskSpaceTreeSwitchProbe.RunAsync(
+            RequireMainVm,
+            switchNow,
+            waitForTreeReady,
+            monitorMs,
+            timeoutSeconds,
+            clearTrace
+        );
+        return ToolText(result.ToJsonString());
+    }
 
     private static Task<JsonObject> DiskSpaceTreeDrivesAsync() => OnUiAsync(() =>
     {

@@ -46,6 +46,10 @@ public partial class MainViewModel
     private int _diskSpaceScanCompleted;
     private int _diskSpaceScanTotal;
     private long _diskSpaceScanStartedTick;
+    private bool _diskSpaceGroupsDirty;
+    private bool _scanSummaryFlushPending;
+    private bool _scanProgressFlushPending;
+    private Avalonia.Threading.DispatcherTimer? _scanUiFlushTimer;
     internal bool DiskSpaceScannedOnce { get; private set; }
     private readonly Dictionary<string, bool> _pendingCleanupSelections = new(StringComparer.Ordinal);
 
@@ -403,6 +407,7 @@ public partial class MainViewModel
     {
         if (_diskSpaceItemsCreated)
             return;
+        using var _total = Mcp.DiskSpaceTreeSwitchProbe.Measure("EnsureDiskSpaceItems");
         _diskSpaceItemsCreated = true;
         OperationQueue.Changed += OnOperationQueueChanged;
 
@@ -416,9 +421,51 @@ public partial class MainViewModel
 
     private void DetachDiskSpaceHandlers()
     {
+        StopScanUiFlushTimer();
         if (_diskSpaceItemsCreated)
             OperationQueue.Changed -= OnOperationQueueChanged;
         UpdateTrackedQueueItem(null);
+    }
+
+    private void ScheduleScanUiFlush(bool summary, bool progress)
+    {
+        if (summary)
+            _scanSummaryFlushPending = true;
+        if (progress)
+            _scanProgressFlushPending = true;
+
+        _scanUiFlushTimer ??= new Avalonia.Threading.DispatcherTimer(
+            TimeSpan.FromMilliseconds(120),
+            Avalonia.Threading.DispatcherPriority.Background,
+            (_, _) => FlushCoalescedScanUi()
+        );
+        if (!_scanUiFlushTimer.IsEnabled)
+            _scanUiFlushTimer.Start();
+    }
+
+    private void StopScanUiFlushTimer()
+    {
+        if (_scanUiFlushTimer is not null)
+        {
+            _scanUiFlushTimer.Stop();
+            _scanUiFlushTimer = null;
+        }
+        _scanSummaryFlushPending = false;
+        _scanProgressFlushPending = false;
+    }
+
+    private void FlushCoalescedScanUi()
+    {
+        _scanUiFlushTimer?.Stop();
+        var flushSummary = _scanSummaryFlushPending;
+        var flushProgress = _scanProgressFlushPending;
+        _scanSummaryFlushPending = false;
+        _scanProgressFlushPending = false;
+
+        if (flushSummary)
+            UpdateDiskSpaceSummaryImmediate();
+        else if (flushProgress)
+            NotifyDiskSpaceProgressChangedImmediate();
     }
 
     private static int GetDiskSpaceGroupOrder(string groupNameKey) => groupNameKey switch
@@ -523,9 +570,10 @@ public partial class MainViewModel
         SetStatus("DiskSpaceScanningAll");
         try
         {
-            RefreshSystemDriveUsage();
+            var usageTask = Task.Run(DiskSpaceItemManager.GetSystemDriveUsage);
 
             var distributions = await Task.Run(WslStorage.Discover);
+            ApplySystemDriveUsage(await usageTask);
             var discovered = distributions
                 .Where(d => !d.Name.Equals("docker-desktop", StringComparison.OrdinalIgnoreCase))
                 .Select(d => new WslRelocationItem(d)).ToList();
@@ -557,9 +605,17 @@ public partial class MainViewModel
                     AddDiskSpaceItem(item);
 
             AllDiskSpaceGroups.RemoveAll(group => group.Items.Count == 0);
-            RefreshDisplayedDiskSpaceGroups();
+            if (IsDiskSpaceCleanupMode)
+                RefreshDisplayedDiskSpaceGroups();
+            else
+                _diskSpaceGroupsDirty = true;
 
-            var drives = await Task.Run(DiskSpaceItemManager.GetTargetDrives);
+            // Enumerate drives once on a background thread and share the snapshot with both
+            // Cleanup/Relocation items and the Space Analysis drive/target selectors.
+            var analyzableDrives = await Task.Run(DiskSpaceItemManager.GetAnalyzableDrives);
+            var drives = DiskSpaceItemManager.ToTargetDrives(analyzableDrives);
+            ApplyAnalyzableDrivesSnapshot(analyzableDrives);
+            ApplyDiskTreeTargetDrivesSnapshot(drives);
             BatchDiskSpaceChanges(() =>
             {
                 foreach (var item in AllRegisteredDiskSpaceItems.OfType<DiskSpaceRelocationItem>())
@@ -578,27 +634,48 @@ public partial class MainViewModel
             using var mftScope = NtfsMftScanner.BeginScanScope();
             var preloadedSnapshot = await Task.Run(() => mftScope.PreloadVolume(DiskSpaceItemManager.SystemDriveRoot));
             if (preloadedSnapshot is not null)
-                OnSystemMftSnapshotCaptured(preloadedSnapshot);
+            {
+                await OnSystemMftSnapshotCapturedAsync(preloadedSnapshot);
+                if (IsDiskSpaceTreeMode && !_probe)
+                {
+                    // Let the newly populated Space Analysis rows paint before kicking off the 70+
+                    // hidden Cleanup/Relocation item refreshes so the two do not contend on the UI thread.
+                    await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(
+                        static () => { },
+                        Avalonia.Threading.DispatcherPriority.Background
+                    );
+                }
+            }
 
             var itemsToScan = AllRegisteredDiskSpaceItems.ToList();
             _diskSpaceScanIndexingMft = false;
             _diskSpaceScanTotal = itemsToScan.Count;
             _diskSpaceScanCompleted = 0;
-            NotifyDiskSpaceProgressChanged();
+            NotifyDiskSpaceProgressChangedImmediate();
 
             // Items are independent and some take a while, so run them together.
-            await Task.WhenAll(itemsToScan.Select(async item =>
+            // Batch the kickoff so setting State=Scanning on every item does not trigger N summary/CanExecute
+            // rebuilds on the UI thread; per-item completions are coalesced on a low-priority timer.
+            Task[] refreshTasks = [];
+            using (Mcp.DiskSpaceTreeSwitchProbe.Measure("DiskSpace.KickoffItemsRefresh", $"count={itemsToScan.Count}"))
             {
-                try
+                BatchDiskSpaceChanges(() =>
                 {
-                    await item.RefreshAsync();
-                }
-                finally
-                {
-                    _diskSpaceScanCompleted++;
-                    NotifyDiskSpaceProgressChanged();
-                }
-            }));
+                    refreshTasks = itemsToScan.Select(async item =>
+                    {
+                        try
+                        {
+                            await item.RefreshAsync();
+                        }
+                        finally
+                        {
+                            _diskSpaceScanCompleted++;
+                            NotifyDiskSpaceProgressChanged();
+                        }
+                    }).ToArray();
+                });
+            }
+            await Task.WhenAll(refreshTasks);
         }
         catch (Exception ex)
         {
@@ -606,14 +683,18 @@ public partial class MainViewModel
         }
         finally
         {
+            StopScanUiFlushTimer();
             _diskSpaceScanIndexingMft = false;
             _diskSpaceScanCompleted = 0;
             _diskSpaceScanTotal = 0;
             _diskSpaceScanStartedTick = 0;
             IsDiskSpaceScanning = false;
-            RefreshDisplayedDiskSpaceGroups();
-            RefreshDiskSpaceGroupTargetDrives();
-            UpdateDiskSpaceSummary();
+            using (Mcp.DiskSpaceTreeSwitchProbe.Measure("DiskSpace.ScanFinallyUi"))
+            {
+                RefreshDisplayedDiskSpaceGroups();
+                RefreshDiskSpaceGroupTargetDrives();
+                UpdateDiskSpaceSummaryImmediate();
+            }
             if (!IsDiskSpaceBusy)
             {
                 var scanned = DiskSpaceCleanupItems.ToList();
@@ -1031,6 +1112,16 @@ public partial class MainViewModel
 
     private void NotifyDiskSpaceProgressChanged()
     {
+        if (IsDiskSpaceScanning && !_probe)
+        {
+            ScheduleScanUiFlush(summary: false, progress: true);
+            return;
+        }
+        NotifyDiskSpaceProgressChangedImmediate();
+    }
+
+    private void NotifyDiskSpaceProgressChangedImmediate()
+    {
         OnPropertyChanged(nameof(HasDeterminateDiskSpaceProgress));
         OnPropertyChanged(nameof(IsDiskSpaceProgressIndeterminate));
         OnPropertyChanged(nameof(DiskSpaceProgressPercent));
@@ -1299,9 +1390,12 @@ public partial class MainViewModel
             await completion;
     }
 
-    private void RefreshSystemDriveUsage()
+    private void RefreshSystemDriveUsage() =>
+        ApplySystemDriveUsage(DiskSpaceItemManager.GetSystemDriveUsage());
+
+    private void ApplySystemDriveUsage(DiskSpaceItemManager.DriveUsage? usage)
     {
-        if (DiskSpaceItemManager.GetSystemDriveUsage() is not { } usage)
+        if (usage is not { } u)
         {
             SystemDriveUsageText = "";
             SystemDriveUsedPercent = 0;
@@ -1310,12 +1404,12 @@ public partial class MainViewModel
 
         SystemDriveUsageText = string.Format(
             Localizer.Get("SystemDriveUsage"),
-            usage.Letter,
-            ByteSize.Format(usage.UsedBytes),
-            ByteSize.Format(usage.TotalBytes),
-            ByteSize.Format(usage.FreeBytes)
+            u.Letter,
+            ByteSize.Format(u.UsedBytes),
+            ByteSize.Format(u.TotalBytes),
+            ByteSize.Format(u.FreeBytes)
         );
-        SystemDriveUsedPercent = usage.UsedPercent;
+        SystemDriveUsedPercent = u.UsedPercent;
     }
 
     internal void NotifyDiskSpaceTestSummaryRefresh() => UpdateDiskSpaceSummary();
@@ -1347,7 +1441,16 @@ public partial class MainViewModel
             _summaryDirty = true;
             return;
         }
+        if (IsDiskSpaceScanning && !_probe)
+        {
+            ScheduleScanUiFlush(summary: true, progress: true);
+            return;
+        }
+        UpdateDiskSpaceSummaryImmediate();
+    }
 
+    private void UpdateDiskSpaceSummaryImmediate()
+    {
         // The reclaimable total lives in the summary card; the header stays short so the tab row fits on one line.
         DiskSpaceTabHeader = DiskSpaceTabTitle;
         if (!DiskSpaceScannedOnce)
@@ -1372,7 +1475,7 @@ public partial class MainViewModel
 
         OnPropertyChanged(nameof(IsDiskSpaceCleaning));
         OnPropertyChanged(nameof(IsDiskSpacePaused));
-        NotifyDiskSpaceProgressChanged();
+        NotifyDiskSpaceProgressChangedImmediate();
         OnPropertyChanged(nameof(CanPauseOrResumeDiskSpaceCleanup));
         OnPropertyChanged(nameof(CanCancelDiskSpaceCleanup));
         OnPropertyChanged(nameof(PauseResumeDiskSpaceCleanupText));
@@ -1392,6 +1495,7 @@ public partial class MainViewModel
 
     internal void RefreshDisplayedDiskSpaceGroups()
     {
+        _diskSpaceGroupsDirty = false;
         var terms = IsSearchActive ? GetSearchTerms() : null;
         var list = new List<DiskSpaceGroup>(AllDiskSpaceGroups.Count);
         foreach (var group in AllDiskSpaceGroups)

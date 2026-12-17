@@ -601,6 +601,7 @@ public sealed partial class DiskTreeRow : ObservableObject
     [NotifyPropertyChangedFor(nameof(StatusIsNeutral))]
     [NotifyPropertyChangedFor(nameof(CanRelocate))]
     [NotifyPropertyChangedFor(nameof(CanRestore))]
+    [NotifyPropertyChangedFor(nameof(CanPrimaryAction))]
     [NotifyPropertyChangedFor(nameof(CanRetarget))]
     [NotifyPropertyChangedFor(nameof(CanDelete))]
     public partial bool IsRunningInQueue { get; set; }
@@ -616,6 +617,7 @@ public sealed partial class DiskTreeRow : ObservableObject
     [NotifyPropertyChangedFor(nameof(StatusIsNeutral))]
     [NotifyPropertyChangedFor(nameof(CanRelocate))]
     [NotifyPropertyChangedFor(nameof(CanRestore))]
+    [NotifyPropertyChangedFor(nameof(CanPrimaryAction))]
     [NotifyPropertyChangedFor(nameof(CanRetarget))]
     [NotifyPropertyChangedFor(nameof(CanDelete))]
     public partial bool IsQueuedInQueue { get; set; }
@@ -652,6 +654,7 @@ public sealed partial class DiskTreeRow : ObservableObject
 
     public bool ShowRelocateButton => IsDirectoryRow && !IsRoot && !IsRelocatedJunction;
     public bool ShowRestoreButton => IsDirectoryRow && !IsRoot && IsRelocatedJunction;
+    public bool ShowPrimaryActionButton => IsDirectoryRow && !IsRoot;
     public bool ShowRetargetButton => IsDirectoryRow && !IsRoot && IsRelocatedJunction;
     public bool ShowDeleteButton => !IsBucketRow && !IsRoot;
     public bool ShowMoreButton => !IsBucketRow;
@@ -669,13 +672,22 @@ public sealed partial class DiskTreeRow : ObservableObject
 
     public bool CanRelocate => _baseCanRelocate && !IsQueuedOrRunning;
     public bool CanRestore => _baseCanRestore && !IsQueuedOrRunning;
+    public bool CanPrimaryAction => IsRelocatedJunction ? CanRestore : CanRelocate;
     public bool CanRetarget => _baseCanRetarget && !IsQueuedOrRunning;
     public bool CanDelete => _baseCanDelete && !IsQueuedOrRunning;
 
     public string RelocateTooltip { get; }
     public string RestoreTooltip { get; }
+    public string PrimaryActionTooltip => IsRelocatedJunction ? RestoreTooltip : RelocateTooltip;
     public string RetargetTooltip { get; }
     public string DeleteTooltip { get; }
+
+    private readonly string _relocateButtonText;
+    private readonly string _restoreButtonText;
+    public string PrimaryActionText => IsRelocatedJunction ? _restoreButtonText : _relocateButtonText;
+    public string RetargetButtonText { get; }
+    public string DeleteButtonText { get; }
+    public string MoreButtonTooltip { get; }
 
     internal DiskTreeRow(
         string rowKey,
@@ -708,6 +720,12 @@ public sealed partial class DiskTreeRow : ObservableObject
         IsRunningInQueue = isRunning;
         IsQueuedInQueue = isQueued;
         RelocatedKnownBytes = relocatedKnownBytes;
+
+        _relocateButtonText = Localizer.Get("DiskTreeActionRelocate");
+        _restoreButtonText = Localizer.Get("DiskTreeActionRestore");
+        RetargetButtonText = Localizer.Get("DiskTreeActionRetarget");
+        DeleteButtonText = Localizer.Get("DiskTreeActionDelete");
+        MoreButtonTooltip = Localizer.Get("DiskTreeActionMore");
 
         if (kind == DiskTreeRowKind.DirectFilesBucket)
         {
@@ -957,6 +975,11 @@ public sealed partial class DiskTreeRow : ObservableObject
 ///     <c>VirtualizingStackPanel</c>, supporting lazy directory/file expansion, size filtering,
 ///     and search subtrees without third-party TreeDataGrid dependencies.
 /// </summary>
+internal readonly record struct DiskTreeExpansionSnapshot(
+    HashSet<string> ExpandedDirs,
+    HashSet<string> ExpandedBuckets
+);
+
 internal sealed class DiskTreeFlattener
 {
     public const long SmallItemThresholdBytes = 10L * 1024 * 1024;
@@ -965,6 +988,23 @@ internal sealed class DiskTreeFlattener
     private readonly HashSet<string> _expandedBuckets = new(StringComparer.OrdinalIgnoreCase);
 
     public FastObservableCollection<DiskTreeRow> Rows { get; } = [];
+
+    public DiskTreeExpansionSnapshot CaptureExpansionSnapshot() =>
+        new(
+            new HashSet<string>(_expandedDirs, StringComparer.OrdinalIgnoreCase),
+            new HashSet<string>(_expandedBuckets, StringComparer.OrdinalIgnoreCase)
+        );
+
+    public void ApplyRows(List<DiskTreeRow> rows)
+    {
+        if (rows.Count == 0)
+        {
+            if (Rows.Count > 0)
+                Rows.Clear();
+            return;
+        }
+        Rows.Replace(rows);
+    }
 
     public bool IsDirExpanded(string path) => _expandedDirs.Contains(path);
     public bool IsBucketExpanded(string dirPath) => _expandedBuckets.Contains(dirPath);
@@ -1026,27 +1066,51 @@ internal sealed class DiskTreeFlattener
         string? driveLetter = null
     )
     {
+        var result = BuildRows(
+            new DiskTreeExpansionSnapshot(_expandedDirs, _expandedBuckets),
+            index,
+            queue.SnapshotTreeOperations(),
+            guardCtx,
+            mapperCtx,
+            hideSmallItems,
+            searchTerms,
+            selectedRowKey,
+            relocatedBytesBySource,
+            targetDrives,
+            supportsRelocation,
+            driveLetter
+        );
+        ApplyRows(result);
+    }
+
+    public static List<DiskTreeRow> BuildRows(
+        DiskTreeExpansionSnapshot expansion,
+        DiskTreeIndexService index,
+        DiskSpaceOperationQueue.TreeQueueSnapshot queue,
+        DiskPathGuardContext guardCtx,
+        RelocationPathMapperContext mapperCtx,
+        bool hideSmallItems,
+        string[]? searchTerms,
+        string? selectedRowKey,
+        IReadOnlyDictionary<string, long> relocatedBytesBySource,
+        IReadOnlyList<DriveOption> targetDrives,
+        bool supportsRelocation = true,
+        string? driveLetter = null
+    )
+    {
         var root = index.Root;
         if (root is null)
-        {
-            if (Rows.Count > 0)
-                Rows.Clear();
-            return;
-        }
+            return [];
 
         var rootTotal = root.SizeBytes;
         var hasTargetDrive = targetDrives.Count > 0;
-        var result = new List<DiskTreeRow>(Math.Max(64, Rows.Count));
+        var result = new List<DiskTreeRow>(64);
 
         if (searchTerms is { Length: > 0 })
         {
             var matchedDirs = index.SearchDirectories(searchTerms, maxResults: 150);
             if (matchedDirs.Count == 0)
-            {
-                if (Rows.Count > 0)
-                    Rows.Clear();
-                return;
-            }
+                return [];
 
             var allowed = new HashSet<DiskTreeNode>(ReferenceEqualityComparer.Instance);
             foreach (var match in matchedDirs)
@@ -1078,13 +1142,13 @@ internal sealed class DiskTreeFlattener
                 driveLetter,
                 result
             );
-            Rows.Replace(result);
-            return;
+            return result;
         }
 
         var selectedAncestorPaths = CollectSelectedAncestors(index, selectedRowKey);
 
         EmitNormalSubtree(
+            expansion,
             root,
             parentRowKey: null,
             depth: 0,
@@ -1104,7 +1168,7 @@ internal sealed class DiskTreeFlattener
             result
         );
 
-        Rows.Replace(result);
+        return result;
     }
 
     private static HashSet<string> CollectSelectedAncestors(DiskTreeIndexService index, string? selectedRowKey)
@@ -1126,12 +1190,13 @@ internal sealed class DiskTreeFlattener
         return set;
     }
 
-    private void EmitNormalSubtree(
+    private static void EmitNormalSubtree(
+        DiskTreeExpansionSnapshot expansion,
         DiskTreeNode node,
         string? parentRowKey,
         int depth,
         DiskTreeIndexService index,
-        DiskSpaceOperationQueue queue,
+        DiskSpaceOperationQueue.TreeQueueSnapshot queue,
         DiskPathGuardContext guardCtx,
         RelocationPathMapperContext mapperCtx,
         bool hideSmallItems,
@@ -1146,7 +1211,7 @@ internal sealed class DiskTreeFlattener
         List<DiskTreeRow> output
     )
     {
-        var isExpanded = _expandedDirs.Contains(node.FullPath) && !node.IsReparsePoint;
+        var isExpanded = expansion.ExpandedDirs.Contains(node.FullPath) && !node.IsReparsePoint;
         var row = CreateDirectoryRow(
             node,
             index,
@@ -1174,7 +1239,7 @@ internal sealed class DiskTreeFlattener
         var includeBucket = node.DirectFileCount > 0
             && (!hideSmallItems
                 || node.DirectFileBytes >= SmallItemThresholdBytes
-                || _expandedBuckets.Contains(node.FullPath));
+                || expansion.ExpandedBuckets.Contains(node.FullPath));
 
         var bucketEmitted = false;
         void TryEmitBucketBefore(long nextChildBytes)
@@ -1183,6 +1248,7 @@ internal sealed class DiskTreeFlattener
                 return;
             bucketEmitted = true;
             EmitDirectFilesBucket(
+                expansion,
                 node,
                 index,
                 row.RowKey,
@@ -1207,13 +1273,14 @@ internal sealed class DiskTreeFlattener
             if (hideSmallItems
                 && child.SizeBytes < SmallItemThresholdBytes
                 && !child.IsRelocatedJunction
-                && !_expandedDirs.Contains(child.FullPath)
+                && !expansion.ExpandedDirs.Contains(child.FullPath)
                 && !selectedAncestors.Contains(child.FullPath))
             {
                 continue;
             }
 
             EmitNormalSubtree(
+                expansion,
                 child,
                 row.RowKey,
                 depth + 1,
@@ -1237,6 +1304,7 @@ internal sealed class DiskTreeFlattener
         if (includeBucket && !bucketEmitted)
         {
             EmitDirectFilesBucket(
+                expansion,
                 node,
                 index,
                 row.RowKey,
@@ -1252,13 +1320,13 @@ internal sealed class DiskTreeFlattener
         }
     }
 
-    private void EmitSearchSubtree(
+    private static void EmitSearchSubtree(
         DiskTreeNode node,
         string? parentRowKey,
         int depth,
         HashSet<DiskTreeNode> allowed,
         DiskTreeIndexService index,
-        DiskSpaceOperationQueue queue,
+        DiskSpaceOperationQueue.TreeQueueSnapshot queue,
         DiskPathGuardContext guardCtx,
         RelocationPathMapperContext mapperCtx,
         long rootTotal,
@@ -1320,13 +1388,14 @@ internal sealed class DiskTreeFlattener
         }
     }
 
-    private void EmitDirectFilesBucket(
+    private static void EmitDirectFilesBucket(
+        DiskTreeExpansionSnapshot expansion,
         DiskTreeNode dirNode,
         DiskTreeIndexService index,
         string parentRowKey,
         int depth,
         long rootTotal,
-        DiskSpaceOperationQueue queue,
+        DiskSpaceOperationQueue.TreeQueueSnapshot queue,
         DiskPathGuardContext guardCtx,
         bool hideSmallItems,
         string? selectedRowKey,
@@ -1335,7 +1404,7 @@ internal sealed class DiskTreeFlattener
     )
     {
         var bucketKey = DiskTreeRow.BucketKeyFor(dirNode.FullPath);
-        var isExpanded = _expandedBuckets.Contains(dirNode.FullPath);
+        var isExpanded = expansion.ExpandedBuckets.Contains(dirNode.FullPath);
         var bucketRow = new DiskTreeRow(
             bucketKey,
             DiskTreeRowKind.DirectFilesBucket,
@@ -1375,7 +1444,7 @@ internal sealed class DiskTreeFlattener
             }
 
             var guard = DiskPathGuard.Evaluate(file.FullPath, DiskPathAction.Delete, includeRuntimeChecks: false, guardCtx);
-            var (isRunning, isQueued) = queue.GetTreeOperationState(file.FullPath);
+            var (isRunning, isQueued) = queue.GetState(file.FullPath);
             var fileRow = new DiskTreeRow(
                 file.FullPath,
                 DiskTreeRowKind.File,
@@ -1407,7 +1476,7 @@ internal sealed class DiskTreeFlattener
         int depth,
         bool isExpanded,
         long rootTotal,
-        DiskSpaceOperationQueue queue,
+        DiskSpaceOperationQueue.TreeQueueSnapshot queue,
         DiskPathGuardContext guardCtx,
         RelocationPathMapperContext mapperCtx,
         string? selectedRowKey,
@@ -1426,7 +1495,7 @@ internal sealed class DiskTreeFlattener
         relocatedBytesBySource.TryGetValue(node.FullPath, out var knownBytes);
         var hasAltDrive = node.IsRelocatedJunction && !string.IsNullOrWhiteSpace(node.ReparseTarget)
             && targetDrives.Any(d => !d.IsSameDrive(node.ReparseTarget));
-        var (isRunning, isQueued) = queue.GetTreeOperationState(node.FullPath);
+        var (isRunning, isQueued) = queue.GetState(node.FullPath);
         var canExpand = index.CanNodeExpand(node);
 
         return new DiskTreeRow(
