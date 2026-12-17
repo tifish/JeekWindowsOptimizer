@@ -159,20 +159,28 @@ internal static class DeveloperCacheMigrationProbe
                 "busy process guard aborts move cleanly");
             busyKind = null;
 
-            // Real move to driveD.
-            await storage.MoveAsync("NuGet", nugetDefault, nugetTargetD, isRestore: false, progress, CancellationToken.None);
+            // Real move to driveD (sets env var + creates compat junction at default path).
+            var nugetMoveD = await storage.MoveAsync("NuGet", nugetDefault, nugetTargetD, isRestore: false, progress, CancellationToken.None);
             Check(env.GetUser("NUGET_PACKAGES") == nugetTargetD, "NUGET_PACKAGES set to driveD target");
-            Check(File.Exists(Path.Join(nugetTargetD, "demo.pkg", "1.0.0", "demo.nupkg")) && !Directory.Exists(nugetDefault),
-                "NuGet files moved and old default directory removed");
+            Check(nugetMoveD.CompatJunctionActive
+                && DirectoryJunction.Exists(nugetDefault)
+                && DeveloperCacheRelocationStorage.IsCompatJunctionTo(nugetDefault, nugetTargetD)
+                && storage.IsExactCompatJunction("NuGet", nugetDefault, nugetTargetD),
+                "NuGet move creates compatibility junction at default path pointing to driveD");
+            Check(File.Exists(Path.Join(nugetTargetD, "demo.pkg", "1.0.0", "demo.nupkg")) && File.Exists(nugetPkg),
+                "NuGet files moved to driveD and remain transparently accessible via compat junction");
             await nugetItem.RefreshAsync();
             Check(!nugetItem.IsAtDefaultLocation && nugetItem.CurrentLocation == nugetTargetD && nugetItem.SizeBytes == 4096,
                 "NuGet refresh reflects moved location");
 
-            // Re-move from driveD to driveE.
-            await storage.MoveAsync("NuGet", nugetTargetD, nugetTargetE, isRestore: false, progress, CancellationToken.None);
+            // Re-move from driveD to driveE: compat junction atomically repoints to driveE.
+            var nugetMoveE = await storage.MoveAsync("NuGet", nugetTargetD, nugetTargetE, isRestore: false, progress, CancellationToken.None);
             Check(env.GetUser("NUGET_PACKAGES") == nugetTargetE && !Directory.Exists(nugetTargetD)
-                && File.Exists(Path.Join(nugetTargetE, "demo.pkg", "1.0.0", "demo.nupkg")),
-                "NuGet re-move between data locations succeeds");
+                && File.Exists(Path.Join(nugetTargetE, "demo.pkg", "1.0.0", "demo.nupkg"))
+                && nugetMoveE.CompatJunctionActive
+                && DirectoryJunction.Exists(nugetDefault)
+                && DeveloperCacheRelocationStorage.IsCompatJunctionTo(nugetDefault, nugetTargetE),
+                "NuGet re-move between data locations succeeds and repoints compat junction to driveE");
 
             // Non-empty target protection: refuse to overwrite existing target.
             var occupiedTarget = Path.Join(driveD, "UserProfile", "NuGetOccupied");
@@ -180,28 +188,71 @@ internal static class DeveloperCacheMigrationProbe
             var targetExistsThrew = false;
             try { await storage.MoveAsync("NuGet", nugetTargetE, occupiedTarget, isRestore: false, null, CancellationToken.None); }
             catch (IOException) { targetExistsThrew = true; }
-            Check(targetExistsThrew && File.Exists(occupiedFile) && env.GetUser("NUGET_PACKAGES") == nugetTargetE,
-                "non-empty target is rejected without overwriting");
+            Check(targetExistsThrew && File.Exists(occupiedFile) && env.GetUser("NUGET_PACKAGES") == nugetTargetE
+                && DeveloperCacheRelocationStorage.IsCompatJunctionTo(nugetDefault, nugetTargetE),
+                "non-empty target is rejected without overwriting or disturbing compat junction");
 
-            // Restore NuGet back to default (allow pre-existing empty default dir).
-            Directory.CreateDirectory(nugetDefault);
+            // Pre-switch failure during restore over compat junction must roll back cleanly without damaging junction or source.
+            var restoreRollbackThrew = false;
+            try
+            {
+                await storage.MoveAsync("NuGet", nugetTargetE, nugetDefault, isRestore: true, null, CancellationToken.None,
+                    beforeConfigSwitch: () => throw new IOException("Simulated restore switch failure"));
+            }
+            catch (IOException) { restoreRollbackThrew = true; }
+            var leftoverRestoreStaging = Directory.EnumerateDirectories(Path.GetDirectoryName(nugetDefault)!, "packages.jeek-restore-*").Any();
+            Check(restoreRollbackThrew
+                && env.GetUser("NUGET_PACKAGES") == nugetTargetE
+                && DeveloperCacheRelocationStorage.IsCompatJunctionTo(nugetDefault, nugetTargetE)
+                && File.Exists(Path.Join(nugetTargetE, "demo.pkg", "1.0.0", "demo.nupkg"))
+                && !leftoverRestoreStaging,
+                "restore pre-switch failure rolls back staging dir and keeps compat junction + source intact");
+
+            // Restore NuGet back to default over existing compat junction.
             await storage.MoveAsync("NuGet", nugetTargetE, nugetDefault, isRestore: true, null, CancellationToken.None);
-            Check(env.GetUser("NUGET_PACKAGES") is null && File.Exists(nugetPkg) && !Directory.Exists(nugetTargetE),
-                "NuGet restore moves files back and clears NUGET_PACKAGES");
+            Check(env.GetUser("NUGET_PACKAGES") is null
+                && !DirectoryJunction.Exists(nugetDefault)
+                && FileSystemCleaner.IsPlainDirectoryPath(nugetDefault)
+                && File.Exists(nugetPkg)
+                && !Directory.Exists(nugetTargetE),
+                "NuGet restore replaces compat junction with real directory and clears NUGET_PACKAGES");
             await nugetItem.RefreshAsync();
             Check(nugetItem.IsAtDefaultLocation && nugetItem.SizeBytes == 4096, "NuGet back at default location");
 
-            // 3. GoMod read-only files copy & delete cleanly.
+            // Legacy upgrade path: secondary move when default path was absent creates compat junction;
+            // unrelated real directory at default path is never clobbered.
+            await storage.MoveAsync("NuGet", nugetDefault, nugetTargetD, isRestore: false, null, CancellationToken.None);
+            DirectoryJunction.Delete(nugetDefault); // simulate older migration without compat junction
+            var legacyUpgradeMove = await storage.MoveAsync("NuGet", nugetTargetD, nugetTargetE, isRestore: false, null, CancellationToken.None);
+            Check(legacyUpgradeMove.CompatJunctionActive
+                && DeveloperCacheRelocationStorage.IsCompatJunctionTo(nugetDefault, nugetTargetE),
+                "secondary move creates compat junction when default path was previously vacant");
+            DirectoryJunction.Delete(nugetDefault);
+            var unrelatedDefaultFile = Write(Path.Join(nugetDefault, "keep-me.txt"), 16);
+            var nonClobberMove = await storage.MoveAsync("NuGet", nugetTargetE, nugetTargetD, isRestore: false, null, CancellationToken.None);
+            Check(!nonClobberMove.CompatJunctionActive
+                && !DirectoryJunction.Exists(nugetDefault)
+                && File.Exists(unrelatedDefaultFile)
+                && env.GetUser("NUGET_PACKAGES") == nugetTargetD,
+                "secondary move never clobbers an unrelated real directory at default path");
+            Directory.Delete(nugetDefault, recursive: true);
+            await storage.MoveAsync("NuGet", nugetTargetD, nugetDefault, isRestore: true, null, CancellationToken.None);
+            Check(env.GetUser("NUGET_PACKAGES") is null && File.Exists(nugetPkg) && !Directory.Exists(nugetTargetD),
+                "NuGet restore succeeds even when compat junction was absent");
+
+            // 3. GoMod read-only files copy & delete cleanly with compat junction.
             var goModDefault = storage.GetDefaultLocation("GoMod");
             var roFile = Write(Path.Join(goModDefault, "github.com", "demo@v1.0.0", "go.mod"), 300, readOnly: true);
             var goModTarget = Path.Join(driveD, "UserProfile", "go", "pkg", "mod");
             await storage.MoveAsync("GoMod", goModDefault, goModTarget, isRestore: false, null, CancellationToken.None);
             var movedRo = Path.Join(goModTarget, "github.com", "demo@v1.0.0", "go.mod");
-            Check(env.GetUser("GOMODCACHE") == goModTarget && File.Exists(movedRo) && !Directory.Exists(goModDefault),
-                "GoMod read-only files move and source cleans up");
+            Check(env.GetUser("GOMODCACHE") == goModTarget && File.Exists(movedRo)
+                && DeveloperCacheRelocationStorage.IsCompatJunctionTo(goModDefault, goModTarget),
+                "GoMod read-only files move, backup cleans up, and compat junction points to target");
             await storage.MoveAsync("GoMod", goModTarget, goModDefault, isRestore: true, null, CancellationToken.None);
-            Check(env.GetUser("GOMODCACHE") is null && File.Exists(roFile) && !Directory.Exists(goModTarget),
-                "GoMod read-only restore succeeds");
+            Check(env.GetUser("GOMODCACHE") is null && File.Exists(roFile)
+                && !DirectoryJunction.Exists(goModDefault) && !Directory.Exists(goModTarget),
+                "GoMod read-only restore removes compat junction and restores files");
 
             // 4. HuggingFace internal relative symlink preservation + external symlink rejection.
             var hfDefault = storage.GetDefaultLocation("HuggingFace");
@@ -220,28 +271,29 @@ internal static class DeveloperCacheMigrationProbe
             var movedLinkInfo = new FileInfo(movedLink);
             Check(env.GetUser("HF_HOME") == hfTarget && File.Exists(movedToken) && File.Exists(movedBlob)
                 && movedLinkInfo.Exists && (movedLinkInfo.Attributes & FileAttributes.ReparsePoint) != 0
-                && !Directory.Exists(hfDefault),
-                "HuggingFace preserves token and internal relative symlink without dereferencing");
+                && DeveloperCacheRelocationStorage.IsCompatJunctionTo(hfDefault, hfTarget),
+                "HuggingFace preserves token and internal relative symlink and creates compat junction");
             var resolvedMovedLink = movedLinkInfo.ResolveLinkTarget(returnFinalTarget: true)?.FullName;
             Check(resolvedMovedLink is not null && DeveloperCacheRelocationStorage.PathsEqual(resolvedMovedLink, movedBlob),
                 "HuggingFace moved symlink resolves to relocated blob");
 
-            // External symlink pointing outside cache root must be rejected.
+            // External symlink pointing outside cache root must be rejected without touching outside target or compat junction.
             var outsideKeep = Write(Path.Join(outside, "secret.txt"), 100);
             var badLink = Path.Join(hfTarget, "escape.txt");
             File.CreateSymbolicLink(badLink, outsideKeep);
             var badLinkThrew = false;
             try { await storage.MoveAsync("HuggingFace", hfTarget, hfDefault, isRestore: true, null, CancellationToken.None); }
             catch (IOException) { badLinkThrew = true; }
-            Check(badLinkThrew && File.Exists(outsideKeep) && env.GetUser("HF_HOME") == hfTarget && !Directory.Exists(hfDefault),
-                "external symlink rejected without touching outside target or committing switch");
+            Check(badLinkThrew && File.Exists(outsideKeep) && env.GetUser("HF_HOME") == hfTarget
+                && DeveloperCacheRelocationStorage.IsCompatJunctionTo(hfDefault, hfTarget),
+                "external symlink rejected without touching outside target or compat junction");
             File.Delete(badLink);
 
             // Clean restore of HuggingFace.
             await storage.MoveAsync("HuggingFace", hfTarget, hfDefault, isRestore: true, null, CancellationToken.None);
             Check(env.GetUser("HF_HOME") is null && File.Exists(hfToken) && File.Exists(hfBlob) && File.Exists(hfLink)
-                && !Directory.Exists(hfTarget),
-                "HuggingFace restore preserves internal symlinks and clears HF_HOME");
+                && !DirectoryJunction.Exists(hfDefault) && !Directory.Exists(hfTarget),
+                "HuggingFace restore preserves internal symlinks, removes compat junction, and clears HF_HOME");
 
             // 5. Maven settings.xml: preserve namespace, mirrors, and server credentials on move & restore.
             var mavenDefault = storage.GetDefaultLocation("Maven");
@@ -263,8 +315,8 @@ internal static class DeveloperCacheMigrationProbe
             await storage.MoveAsync("Maven", mavenDefault, mavenTarget, isRestore: false, null, CancellationToken.None);
             Check(storage.ReadMavenLocalRepository() == mavenTarget
                 && File.Exists(Path.Join(mavenTarget, "com", "example", "demo.jar"))
-                && !Directory.Exists(mavenDefault),
-                "Maven moves repository and writes localRepository");
+                && DeveloperCacheRelocationStorage.IsCompatJunctionTo(mavenDefault, mavenTarget),
+                "Maven moves repository, writes localRepository, and creates compat junction");
             var movedXml = XDocument.Load(mavenSettings);
             Check(movedXml.Root!.Name.NamespaceName == "http://maven.apache.org/SETTINGS/1.0.0"
                 && movedXml.Descendants().Any(e => e.Name.LocalName == "server")
@@ -272,8 +324,9 @@ internal static class DeveloperCacheMigrationProbe
                 "Maven preserves namespace, servers, and mirrors on move");
 
             await storage.MoveAsync("Maven", mavenTarget, mavenDefault, isRestore: true, null, CancellationToken.None);
-            Check(storage.ReadMavenLocalRepository() is null && File.Exists(mavenJar) && !Directory.Exists(mavenTarget),
-                "Maven restore removes localRepository and moves jar back");
+            Check(storage.ReadMavenLocalRepository() is null && File.Exists(mavenJar)
+                && !DirectoryJunction.Exists(mavenDefault) && !Directory.Exists(mavenTarget),
+                "Maven restore removes localRepository, removes compat junction, and moves jar back");
             var restoredXml = XDocument.Load(mavenSettings);
             Check(restoredXml.Descendants().Any(e => e.Name.LocalName == "server")
                 && restoredXml.Descendants().Any(e => e.Name.LocalName == "mirror"),
@@ -290,8 +343,9 @@ internal static class DeveloperCacheMigrationProbe
                     beforeConfigSwitch: () => throw new IOException("Simulated switch failure"));
             }
             catch (IOException) { rollbackThrew = true; }
-            Check(rollbackThrew && env.GetUser("UV_CACHE_DIR") is null && File.Exists(uvFile) && !Directory.Exists(uvTarget),
-                "failure before config switch rolls back newly created target and preserves source");
+            Check(rollbackThrew && env.GetUser("UV_CACHE_DIR") is null
+                && !DirectoryJunction.Exists(uvDefault) && File.Exists(uvFile) && !Directory.Exists(uvTarget),
+                "failure before config switch rolls back newly created target and preserves plain source");
 
             // 7. Game Engines group: independent UnrealEngineDdc & UnrealEngineZen discovery,
             //    scan, move, re-move, restore, Zen\Install protection, and non-interference.
@@ -336,50 +390,56 @@ internal static class DeveloperCacheMigrationProbe
                 .Equals(@"D:\UserProfile\AppData\Local\UnrealEngine\Common\Zen\Data", StringComparison.OrdinalIgnoreCase),
                 "UE Zen target path maps to D:\\UserProfile\\AppData\\Local\\UnrealEngine\\Common\\Zen\\Data");
 
-            // Move UE DDC to D -> E -> restore default; verify UE Zen and Zen\Install stay untouched.
+            // Move UE DDC to D -> E -> restore default; verify compat junction, UE Zen, and Zen\Install stay intact.
             var ueDdcTargetD = Path.Join(driveD, "UserProfile", "AppData", "Local", "UnrealEngine", "Common", "DerivedDataCache");
             var ueDdcTargetE = Path.Join(driveE, "UserProfile", "AppData", "Local", "UnrealEngine", "Common", "DerivedDataCache");
             await storage.MoveAsync("UnrealEngineDdc", ueDdcDefault, ueDdcTargetD, isRestore: false, null, CancellationToken.None);
             Check(env.GetUser("UE-LocalDataCachePath") == ueDdcTargetD
                 && env.GetUser("UE-ZenDataPath") is null
                 && File.Exists(Path.Join(ueDdcTargetD, "0", "0", "shader.bin"))
-                && !Directory.Exists(ueDdcDefault)
+                && DeveloperCacheRelocationStorage.IsCompatJunctionTo(ueDdcDefault, ueDdcTargetD)
+                && File.Exists(ueDdcFile)
                 && File.Exists(ueZenFile)
                 && File.Exists(zenInstallExe),
-                "moving UE DDC updates only UE-LocalDataCachePath and leaves UE Zen and Zen\\Install untouched");
+                "moving UE DDC updates only UE-LocalDataCachePath, creates compat junction, and leaves UE Zen and Zen\\Install untouched");
             await storage.MoveAsync("UnrealEngineDdc", ueDdcTargetD, ueDdcTargetE, isRestore: false, null, CancellationToken.None);
             Check(env.GetUser("UE-LocalDataCachePath") == ueDdcTargetE
                 && File.Exists(Path.Join(ueDdcTargetE, "0", "0", "shader.bin"))
+                && DeveloperCacheRelocationStorage.IsCompatJunctionTo(ueDdcDefault, ueDdcTargetE)
                 && !Directory.Exists(ueDdcTargetD),
-                "re-moving UE DDC across drives succeeds");
+                "re-moving UE DDC across drives repoints compat junction");
             await storage.MoveAsync("UnrealEngineDdc", ueDdcTargetE, ueDdcDefault, isRestore: true, null, CancellationToken.None);
             Check(env.GetUser("UE-LocalDataCachePath") is null
+                && !DirectoryJunction.Exists(ueDdcDefault)
                 && File.Exists(ueDdcFile)
                 && !Directory.Exists(ueDdcTargetE),
-                "restoring UE DDC clears UE-LocalDataCachePath and restores default files");
+                "restoring UE DDC clears UE-LocalDataCachePath, removes compat junction, and restores default files");
 
-            // Move UE Zen to D -> E -> restore default; verify UE DDC and Zen\Install stay untouched.
+            // Move UE Zen to D -> E -> restore default; verify compat junction, UE DDC, and Zen\Install stay untouched.
             var ueZenTargetD = Path.Join(driveD, "UserProfile", "AppData", "Local", "UnrealEngine", "Common", "Zen", "Data");
             var ueZenTargetE = Path.Join(driveE, "UserProfile", "AppData", "Local", "UnrealEngine", "Common", "Zen", "Data");
             await storage.MoveAsync("UnrealEngineZen", ueZenDefault, ueZenTargetD, isRestore: false, null, CancellationToken.None);
             Check(env.GetUser("UE-ZenDataPath") == ueZenTargetD
                 && env.GetUser("UE-LocalDataCachePath") is null
                 && File.Exists(Path.Join(ueZenTargetD, "cas", "chunk.dat"))
-                && !Directory.Exists(ueZenDefault)
+                && DeveloperCacheRelocationStorage.IsCompatJunctionTo(ueZenDefault, ueZenTargetD)
+                && File.Exists(ueZenFile)
                 && File.Exists(ueDdcFile)
                 && File.Exists(zenInstallExe),
-                "moving UE Zen updates only UE-ZenDataPath and preserves UE DDC and Zen\\Install");
+                "moving UE Zen updates only UE-ZenDataPath, creates compat junction, and preserves UE DDC and Zen\\Install");
             await storage.MoveAsync("UnrealEngineZen", ueZenTargetD, ueZenTargetE, isRestore: false, null, CancellationToken.None);
             Check(env.GetUser("UE-ZenDataPath") == ueZenTargetE
                 && File.Exists(Path.Join(ueZenTargetE, "cas", "chunk.dat"))
+                && DeveloperCacheRelocationStorage.IsCompatJunctionTo(ueZenDefault, ueZenTargetE)
                 && !Directory.Exists(ueZenTargetD),
-                "re-moving UE Zen across drives succeeds");
+                "re-moving UE Zen across drives repoints compat junction");
             await storage.MoveAsync("UnrealEngineZen", ueZenTargetE, ueZenDefault, isRestore: true, null, CancellationToken.None);
             Check(env.GetUser("UE-ZenDataPath") is null
+                && !DirectoryJunction.Exists(ueZenDefault)
                 && File.Exists(ueZenFile)
                 && !Directory.Exists(ueZenTargetE)
                 && File.Exists(zenInstallExe),
-                "restoring UE Zen clears UE-ZenDataPath and keeps Zen\\Install intact");
+                "restoring UE Zen clears UE-ZenDataPath, removes compat junction, and keeps Zen\\Install intact");
 
             // Safety guard: rejecting overrides pointing to UnrealEngine or UnrealEngine\Common\Zen (protects Zen\Install).
             var rejectedZenRoot = false;
@@ -391,9 +451,21 @@ internal static class DeveloperCacheMigrationProbe
             Check(rejectedZenRoot && rejectedUeRoot,
                 "ValidateLocation rejects UnrealEngine and UnrealEngine\\Common\\Zen roots to protect Zen\\Install");
 
-            // Busy-process guard for UE Zen does not falsely block UE DDC, and vice versa.
-            Check(DeveloperCacheRelocationStorage.GetSpec("UnrealEngineZen").BusyProcesses.Contains("zenserver", StringComparer.OrdinalIgnoreCase),
-                "UnrealEngineZen guards zenserver process");
+            // Busy-process guard: EpicGamesLauncher + zenserver specs and exact process-name error formatting.
+            Check(DeveloperCacheRelocationStorage.GetSpec("UnrealEngineDdc").BusyProcesses.Contains("EpicGamesLauncher", StringComparer.OrdinalIgnoreCase)
+                && DeveloperCacheRelocationStorage.GetSpec("UnrealEngineZen").BusyProcesses.Contains("EpicGamesLauncher", StringComparer.OrdinalIgnoreCase)
+                && DeveloperCacheRelocationStorage.GetSpec("UnrealEngineZen").BusyProcesses.Contains("zenserver", StringComparer.OrdinalIgnoreCase),
+                "UE DDC and UE Zen guard EpicGamesLauncher and UE Zen guards zenserver");
+            var namedBusyStorage = new DeveloperCacheRelocationStorage(
+                user, local, roaming, shared, env,
+                kind => kind == "UnrealEngineZen" ? (IReadOnlyList<string>)["EpicGamesLauncher", "zenserver"] : []);
+            string? namedBusyError = null;
+            try { namedBusyStorage.ValidateMove("UnrealEngineZen", ueZenDefault, ueZenTargetD, isRestore: false, 3072); }
+            catch (IOException ex) { namedBusyError = ex.Message; }
+            Check(namedBusyError is not null
+                && namedBusyError.Contains("EpicGamesLauncher", StringComparison.Ordinal)
+                && namedBusyError.Contains("zenserver", StringComparison.Ordinal),
+                "busy-process error names the exact blocking processes");
             busyKind = "UnrealEngineZen";
             var zenBusyRejected = false;
             try { storage.ValidateMove("UnrealEngineZen", ueZenDefault, ueZenTargetD, isRestore: false, 3072); }
@@ -401,6 +473,53 @@ internal static class DeveloperCacheMigrationProbe
             storage.ValidateMove("UnrealEngineDdc", ueDdcDefault, ueDdcTargetD, isRestore: false, 2048);
             busyKind = null;
             Check(zenBusyRejected, "busy guard on UE Zen blocks UE Zen without blocking UE DDC");
+
+            // 7b. Unified post-relocation completion notice builder (single, batch, mixed, Maven-only, restore, partial failure).
+            var ueBatchNotice = MainViewModel.BuildPostRelocationNotice(
+                [
+                    new MainViewModel.CompletedDeveloperRelocation("UnrealEngineDdc", "UE DDC", DiskSpaceRelocationItem.GameEngineRelocationGroup, "UE-LocalDataCachePath", ueDdcTargetD, IsRestore: false, CompatJunctionCreated: true),
+                    new MainViewModel.CompletedDeveloperRelocation("UnrealEngineZen", "UE Zen", DiskSpaceRelocationItem.GameEngineRelocationGroup, "UE-ZenDataPath", ueZenTargetD, IsRestore: false, CompatJunctionCreated: true),
+                ],
+                failedCount: 0);
+            Check(ueBatchNotice is { } ueNotice
+                && ueNotice.Title == Localizer.Get("DiskSpaceRelocationCompleteTitle")
+                && ueNotice.Message.Contains("UE DDC (UE-LocalDataCachePath)", StringComparison.Ordinal)
+                && ueNotice.Message.Contains("UE Zen (UE-ZenDataPath)", StringComparison.Ordinal)
+                && ueNotice.Message.Contains(Localizer.Get("DiskSpaceRelocationCompatJunctionNote"), StringComparison.Ordinal)
+                && ueNotice.Message.Contains(Localizer.Get("DiskSpaceRelocationRestartGameEngineHint"), StringComparison.Ordinal)
+                && ueNotice.Message.Contains("Epic Games Launcher", StringComparison.Ordinal),
+                "UE batch relocation builds a single unified notice with both items, compat junction note, and Epic Games Launcher hint");
+
+            var mixedBatchNotice = MainViewModel.BuildPostRelocationNotice(
+                [
+                    new MainViewModel.CompletedDeveloperRelocation("NuGet", "NuGet", DiskSpaceRelocationItem.DeveloperRelocationGroup, "NUGET_PACKAGES", nugetTargetD, IsRestore: false, CompatJunctionCreated: true),
+                    new MainViewModel.CompletedDeveloperRelocation("UnrealEngineZen", "UE Zen", DiskSpaceRelocationItem.GameEngineRelocationGroup, "UE-ZenDataPath", ueZenTargetD, IsRestore: false, CompatJunctionCreated: true),
+                ],
+                failedCount: 1);
+            Check(mixedBatchNotice is { } mixedNotice
+                && mixedNotice.Message.Contains(Localizer.Get("DiskSpaceRelocationRestartCombinedHint"), StringComparison.Ordinal)
+                && mixedNotice.Message.Contains(string.Format(Localizer.Get("DiskSpaceRelocationPartialFailureNote"), 1), StringComparison.Ordinal),
+                "mixed dev + game engine batch uses combined restart hint and appends partial failure note");
+
+            var restoreNotice = MainViewModel.BuildPostRelocationNotice(
+                [
+                    new MainViewModel.CompletedDeveloperRelocation("NuGet", "NuGet", DiskSpaceRelocationItem.DeveloperRelocationGroup, "NUGET_PACKAGES", nugetDefault, IsRestore: true, CompatJunctionCreated: false),
+                ],
+                failedCount: 0);
+            Check(restoreNotice is { } resNotice
+                && resNotice.Title == Localizer.Get("DiskSpaceRelocationRestoreCompleteTitle")
+                && !resNotice.Message.Contains(Localizer.Get("DiskSpaceRelocationCompatJunctionNote"), StringComparison.Ordinal)
+                && resNotice.Message.Contains(Localizer.Get("DiskSpaceRelocationRestartDeveloperHint"), StringComparison.Ordinal),
+                "restore notice uses restore title and omits compat junction note");
+
+            var mavenNotice = MainViewModel.BuildPostRelocationNotice(
+                [
+                    new MainViewModel.CompletedDeveloperRelocation("Maven", "Maven", DiskSpaceRelocationItem.DeveloperRelocationGroup, null, mavenTarget, IsRestore: false, CompatJunctionCreated: true),
+                ],
+                failedCount: 0);
+            Check(mavenNotice is { } mvnNotice
+                && mvnNotice.Message.Contains(Localizer.Get("DiskSpaceRelocationRestartMavenHint"), StringComparison.Ordinal),
+                "Maven-only notice uses Maven settings.xml hint");
 
             // 8. Group target drive selector: SSD preference for all relocation groups, single-item header hiding,
             //    saved drive precedence, bulk sync across rows, and MachineSettings roundtrip.
@@ -495,15 +614,27 @@ internal static class DeveloperCacheMigrationProbe
                 "MachineSettings.DiskSpaceGroupTargetDrives JSON roundtrip");
 
             // 9. Registration & localization verification for all relocation groups and 15 developer/game-engine kinds.
-            Check(!string.IsNullOrWhiteSpace(Localizer.Get("DiskSpaceGroupTargetDrive"))
-                && Localizer.Get("DiskSpaceGroupTargetDrive") != "DiskSpaceGroupTargetDrive",
-                "group target drive label localized");
-            Check(!string.IsNullOrWhiteSpace(Localizer.Get("DiskSpaceGroupTargetDriveTooltip"))
-                && Localizer.Get("DiskSpaceGroupTargetDriveTooltip") != "DiskSpaceGroupTargetDriveTooltip",
-                "group target drive tooltip localized");
-            Check(!string.IsNullOrWhiteSpace(Localizer.Get("GameEngineRelocationEnvNotice"))
-                && Localizer.Get("GameEngineRelocationEnvNotice") != "GameEngineRelocationEnvNotice",
-                "game engine relocation notice localized");
+            foreach (var locKey in new[]
+            {
+                "DiskSpaceGroupTargetDrive",
+                "DiskSpaceGroupTargetDriveTooltip",
+                "GameEngineRelocationEnvNotice",
+                "DeveloperCacheBusyProcesses",
+                "DiskSpaceRelocationCompleteTitle",
+                "DiskSpaceRelocationRestoreCompleteTitle",
+                "DiskSpaceRelocationCompleteHeader",
+                "DiskSpaceRelocationRestoreCompleteHeader",
+                "DiskSpaceRelocationCompatJunctionNote",
+                "DiskSpaceRelocationRestartGameEngineHint",
+                "DiskSpaceRelocationRestartDeveloperHint",
+                "DiskSpaceRelocationRestartCombinedHint",
+                "DiskSpaceRelocationRestartMavenHint",
+                "DiskSpaceRelocationPartialFailureNote",
+            })
+            {
+                Check(!string.IsNullOrWhiteSpace(Localizer.Get(locKey)) && Localizer.Get(locKey) != locKey,
+                    locKey + " localized");
+            }
             foreach (var groupKey in new[]
             {
                 DiskSpaceRelocationItem.UserFolderRelocationGroup,

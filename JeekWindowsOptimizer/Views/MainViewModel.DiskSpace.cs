@@ -26,10 +26,22 @@ public partial class MainViewModel
     internal event Action? DiskRowsRefreshed;
     public FastObservableCollection<GroupNavItem> DiskSpaceGroupNavItems { get; } = [];
 
+    internal sealed record CompletedDeveloperRelocation(
+        string Kind,
+        string DisplayName,
+        string GroupNameKey,
+        string? EnvVarName,
+        string TargetPath,
+        bool IsRestore,
+        bool CompatJunctionCreated
+    );
+
     private string? _selectedDiskSpaceNavKey;
     private bool _diskSpaceItemsCreated;
     private bool _isConfirmingBatchCleanup;
+    private bool _wasOperationQueueRunning;
     private DiskSpaceItem? _trackedQueueItem;
+    private readonly List<CompletedDeveloperRelocation> _completedDeveloperRelocations = [];
     private bool _diskSpaceScanIndexingMft;
     private int _diskSpaceScanCompleted;
     private int _diskSpaceScanTotal;
@@ -828,16 +840,121 @@ public partial class MainViewModel
 
     private async void OnOperationQueueChanged()
     {
+        var wasRunning = _wasOperationQueueRunning;
+        _wasOperationQueueRunning = OperationQueue.IsRunning;
+
         UpdateTrackedQueueItem(OperationQueue.CurrentItem);
         IsDiskSpaceBusy = OperationQueue.IsRunning;
         UpdateOperationQueueStatusMessage();
         UpdateDiskSpaceSummary();
         RefreshDiskTreeQueueIndicators();
-        if (!OperationQueue.IsRunning && OperationQueue.RequiresReboot)
+
+        if (wasRunning && !OperationQueue.IsRunning)
         {
-            try { await OptimizationItem.PromptReboot(); }
-            catch (Exception ex) { Log.ZLogError(ex, $"Failed to show reboot prompt"); }
+            var completedDevMoves = _completedDeveloperRelocations.Count > 0
+                ? _completedDeveloperRelocations.ToArray()
+                : [];
+            _completedDeveloperRelocations.Clear();
+            var failedCount = OperationQueue.FailedCount;
+            var requiresReboot = OperationQueue.RequiresReboot;
+
+            if (completedDevMoves.Length > 0 && !_probe
+                && BuildPostRelocationNotice(completedDevMoves, failedCount) is { } notice)
+            {
+                try
+                {
+                    await ShowMessageDialogAsync(
+                        notice.Title,
+                        notice.Message,
+                        ButtonEnum.Ok,
+                        MsBox.Avalonia.Enums.Icon.Info
+                    );
+                }
+                catch (Exception ex)
+                {
+                    Log.ZLogError(ex, $"Failed to show post-relocation completion notice");
+                }
+            }
+
+            if (requiresReboot)
+            {
+                try { await OptimizationItem.PromptReboot(); }
+                catch (Exception ex) { Log.ZLogError(ex, $"Failed to show reboot prompt"); }
+            }
         }
+    }
+
+    internal static (string Title, string Message)? BuildPostRelocationNotice(
+        IReadOnlyList<CompletedDeveloperRelocation> entries,
+        int failedCount
+    )
+    {
+        if (entries.Count == 0)
+            return null;
+
+        var allRestores = entries.All(e => e.IsRestore);
+        var title = Localizer.Get(allRestores
+            ? "DiskSpaceRelocationRestoreCompleteTitle"
+            : "DiskSpaceRelocationCompleteTitle");
+
+        var lines = new List<string>
+        {
+            Localizer.Get(allRestores
+                ? "DiskSpaceRelocationRestoreCompleteHeader"
+                : "DiskSpaceRelocationCompleteHeader"),
+        };
+
+        foreach (var entry in entries)
+        {
+            var envSuffix = !string.IsNullOrWhiteSpace(entry.EnvVarName)
+                ? $" ({entry.EnvVarName})"
+                : "";
+            lines.Add($"• {entry.DisplayName}{envSuffix} → {entry.TargetPath}");
+        }
+
+        if (entries.Any(e => !e.IsRestore && e.CompatJunctionCreated))
+        {
+            lines.Add("");
+            lines.Add(Localizer.Get("DiskSpaceRelocationCompatJunctionNote"));
+        }
+
+        var hasGameEngine = entries.Any(e => e.GroupNameKey == DiskSpaceRelocationItem.GameEngineRelocationGroup);
+        var hasDevEnvVar = entries.Any(e =>
+            e.GroupNameKey != DiskSpaceRelocationItem.GameEngineRelocationGroup
+            && !string.IsNullOrWhiteSpace(e.EnvVarName));
+        var hasMavenOnly = !hasDevEnvVar && entries.Any(e =>
+            e.GroupNameKey != DiskSpaceRelocationItem.GameEngineRelocationGroup
+            && string.IsNullOrWhiteSpace(e.EnvVarName));
+
+        if (hasGameEngine && hasDevEnvVar)
+        {
+            lines.Add("");
+            lines.Add(Localizer.Get("DiskSpaceRelocationRestartCombinedHint"));
+        }
+        else if (hasGameEngine)
+        {
+            lines.Add("");
+            lines.Add(Localizer.Get("DiskSpaceRelocationRestartGameEngineHint"));
+        }
+        else if (hasDevEnvVar)
+        {
+            lines.Add("");
+            lines.Add(Localizer.Get("DiskSpaceRelocationRestartDeveloperHint"));
+        }
+
+        if (hasMavenOnly)
+        {
+            lines.Add("");
+            lines.Add(Localizer.Get("DiskSpaceRelocationRestartMavenHint"));
+        }
+
+        if (failedCount > 0)
+        {
+            lines.Add("");
+            lines.Add(string.Format(Localizer.Get("DiskSpaceRelocationPartialFailureNote"), failedCount));
+        }
+
+        return (title, string.Join("\n", lines));
     }
 
     private void UpdateTrackedQueueItem(DiskSpaceItem? current)
@@ -937,10 +1054,18 @@ public partial class MainViewModel
             : MoveDiskSpaceItemAsync(item, item.SelectedTargetDrive, confirm: true);
     }
 
-    public async Task<bool> MoveDiskSpaceItemAsync(
+    public Task<bool> MoveDiskSpaceItemAsync(
         DiskSpaceRelocationItem item,
         DriveOption? drive,
         bool confirm
+    ) => MoveDiskSpaceItemAsync(item, drive, confirm, showCompletionNotice: confirm && !_probe, refreshDiskTree: true);
+
+    private async Task<bool> MoveDiskSpaceItemAsync(
+        DiskSpaceRelocationItem item,
+        DriveOption? drive,
+        bool confirm,
+        bool showCompletionNotice,
+        bool refreshDiskTree
     )
     {
         if (drive is null || !CanMoveDiskSpaceItem(item))
@@ -954,7 +1079,7 @@ public partial class MainViewModel
                 return false;
         }
 
-        var (succeeded, _) = await RunRelocationBatchAsync([(item, drive)]);
+        var (succeeded, _) = await RunRelocationBatchAsync([(item, drive)], showCompletionNotice, refreshDiskTree);
         return succeeded == 1;
     }
 
@@ -1029,11 +1154,17 @@ public partial class MainViewModel
                 return (0, 0);
         }
 
-        return await RunRelocationBatchAsync(moves);
+        return await RunRelocationBatchAsync(moves, showCompletionNotice: confirm && !_probe, refreshDiskTree: true);
     }
 
-    internal async Task<(int Succeeded, int Failed)> RunRelocationBatchAsync(
+    internal Task<(int Succeeded, int Failed)> RunRelocationBatchAsync(
         IReadOnlyList<(DiskSpaceRelocationItem Item, DriveOption Drive)> moves
+    ) => RunRelocationBatchAsync(moves, showCompletionNotice: false, refreshDiskTree: true);
+
+    internal async Task<(int Succeeded, int Failed)> RunRelocationBatchAsync(
+        IReadOnlyList<(DiskSpaceRelocationItem Item, DriveOption Drive)> moves,
+        bool showCompletionNotice,
+        bool refreshDiskTree = true
     )
     {
         EnsureDiskSpaceItems();
@@ -1045,15 +1176,20 @@ public partial class MainViewModel
             if (!CanMoveDiskSpaceItem(item))
                 continue;
             var source = item.CurrentLocation;
-            if (OperationQueue.Enqueue(item, () => ExecuteQueuedMoveAsync(item, drive, source)) is { } completion)
+            if (OperationQueue.Enqueue(item, () => ExecuteQueuedMoveAsync(item, drive, source, showCompletionNotice, refreshDiskTree)) is { } completion)
                 completions.Add(completion);
         }
         var results = await Task.WhenAll(completions);
         return (results.Count(result => result.Succeeded), results.Count(result => !result.Succeeded));
     }
 
-    private static async Task<DiskSpaceOperationResult> ExecuteQueuedMoveAsync(
-        DiskSpaceRelocationItem item, DriveOption? drive, string expectedSource)
+    private async Task<DiskSpaceOperationResult> ExecuteQueuedMoveAsync(
+        DiskSpaceRelocationItem item,
+        DriveOption? drive,
+        string expectedSource,
+        bool showCompletionNotice,
+        bool refreshDiskTree
+    )
     {
         await item.RefreshAsync();
         if (item.State != DiskSpaceItemState.Scanned)
@@ -1086,6 +1222,35 @@ public partial class MainViewModel
             }
         }
         var ok = drive is null ? await item.RestoreDefaultAsync() : await item.MoveAsync(drive);
+        if (ok && item is DeveloperCacheRelocationItem devItem)
+        {
+            if (showCompletionNotice)
+            {
+                _completedDeveloperRelocations.Add(new CompletedDeveloperRelocation(
+                    devItem.Kind,
+                    devItem.Name,
+                    devItem.GroupNameKey,
+                    devItem.EnvVarName,
+                    devItem.CurrentLocation,
+                    IsRestore: drive is null,
+                    CompatJunctionCreated: drive is not null && devItem.LastMoveCreatedCompatJunction
+                ));
+            }
+
+            if (refreshDiskTree && DiskTreeIndex.HasIndex && DiskSpaceItemManager.IsOnSystemDrive(devItem.DefaultLocationText))
+            {
+                var mutationKind = drive is null
+                    ? DiskTreeMutationKind.Restored
+                    : DeveloperCacheRelocationStorage.PathsEqual(expectedSource, devItem.DefaultLocationText)
+                        ? DiskTreeMutationKind.Relocated
+                        : DiskTreeMutationKind.Retargeted;
+                await Task.Run(() => DiskTreeIndex.RefreshAfterMutation(devItem.DefaultLocationText, mutationKind));
+                InvalidateTreeContextCaches();
+                RefreshDiskTreeRelocatedEntries();
+                RefreshDiskTreeRows();
+                UpdateDiskTreeSummaryCaption();
+            }
+        }
         return new(ok, RequiresReboot: ok && item.RequiresReboot);
     }
 
@@ -1093,7 +1258,15 @@ public partial class MainViewModel
     private Task RestoreDiskSpaceItemDefault(DiskSpaceRelocationItem? item) => item is null
         ? Task.CompletedTask : RestoreDiskSpaceItemDefaultAsync(item, confirm: true);
 
-    public async Task<bool> RestoreDiskSpaceItemDefaultAsync(DiskSpaceRelocationItem item, bool confirm)
+    public Task<bool> RestoreDiskSpaceItemDefaultAsync(DiskSpaceRelocationItem item, bool confirm) =>
+        RestoreDiskSpaceItemDefaultAsync(item, confirm, showCompletionNotice: confirm && !_probe, refreshDiskTree: true);
+
+    private async Task<bool> RestoreDiskSpaceItemDefaultAsync(
+        DiskSpaceRelocationItem item,
+        bool confirm,
+        bool showCompletionNotice,
+        bool refreshDiskTree
+    )
     {
         EnsureDiskSpaceItems();
         if (!CanRestoreDiskSpaceItem(item))
@@ -1108,7 +1281,7 @@ public partial class MainViewModel
         if (!CanRestoreDiskSpaceItem(item))
             return false;
         var source = item.CurrentLocation;
-        var completion = OperationQueue.Enqueue(item, () => ExecuteQueuedMoveAsync(item, null, source));
+        var completion = OperationQueue.Enqueue(item, () => ExecuteQueuedMoveAsync(item, null, source, showCompletionNotice, refreshDiskTree));
         return completion is not null && (await completion).Succeeded;
     }
 
@@ -1337,7 +1510,8 @@ public partial class MainViewModel
         JunctionDeleteMode junctionDeleteMode = JunctionDeleteMode.Unspecified,
         bool confirmHighRisk = false,
         bool allowJunctionForDedicated = false,
-        DiskTreeIndexService? targetTreeIndex = null
+        DiskTreeIndexService? targetTreeIndex = null,
+        bool showCompletionNotice = false
     )
     {
         EnsureDiskSpaceItems();
@@ -1439,6 +1613,81 @@ public partial class MainViewModel
                 ok ? null : (string.IsNullOrWhiteSpace(userItem.ErrorMessage) ? "User folder move failed." : userItem.ErrorMessage));
             await OnDiskTreeMutationCompletedAsync(moveOutcome, activeIndex);
             return moveOutcome;
+        }
+
+        // Route Restore / Retarget on a dedicated developer/game-engine cache compatibility junction
+        // through the matching DeveloperCacheRelocationItem so environment variables / Maven config
+        // stay synchronized with the junction instead of going out of sync.
+        if (plan.Route.Route == RelocationRouteKind.DedicatedDeveloperCache
+            && plan.IsSourceJunction
+            && action is DiskPathAction.Restore or DiskPathAction.Relocate
+            && plan.Route.DedicatedKind is { } devKind
+            && new DeveloperCacheRelocationStorage().IsExactCompatJunction(devKind, plan.SourcePath, plan.CurrentJunctionTarget))
+        {
+            var devItem = AllRegisteredDiskSpaceItems
+                .OfType<DeveloperCacheRelocationItem>()
+                .FirstOrDefault(i => string.Equals(i.Kind, devKind, StringComparison.Ordinal));
+            if (devItem is null)
+            {
+                devItem = new DeveloperCacheRelocationItem(devKind);
+                AddDiskSpaceItem(devItem);
+            }
+
+            if (devItem.State == DiskSpaceItemState.NotScanned || !devItem.HasCurrentLocation)
+                await devItem.RefreshAsync();
+
+            var devLockedPaths = new List<string> { plan.SourcePath };
+            if (!string.IsNullOrWhiteSpace(devItem.CurrentLocation))
+                devLockedPaths.Add(devItem.CurrentLocation);
+            if (!string.IsNullOrWhiteSpace(plan.ResolvedTargetPath))
+                devLockedPaths.Add(plan.ResolvedTargetPath);
+            if (OperationQueue.HasPathConflict(devLockedPaths, out var devConflict))
+            {
+                return new(false, false, action.ToString(), plan.SourcePath, plan.ResolvedTargetPath, 0, 0, 0,
+                    $"Path conflict with an active or queued operation covering '{devConflict}'.");
+            }
+
+            if (action == DiskPathAction.Restore)
+            {
+                var restoredOk = await RestoreDiskSpaceItemDefaultAsync(
+                    devItem,
+                    confirm: false,
+                    showCompletionNotice: showCompletionNotice && !_probe,
+                    refreshDiskTree: false
+                );
+                if (restoredOk && activeIndex.HasIndex)
+                    await Task.Run(() => activeIndex.RefreshAfterMutation(plan.SourcePath, DiskTreeMutationKind.Restored));
+                var restoredOutcome = new DiskTreeActionOutcome(restoredOk, false, "Restore", plan.SourcePath, devItem.DefaultLocationText, 0, devItem.SizeBytes ?? 0, 0,
+                    restoredOk ? null : (string.IsNullOrWhiteSpace(devItem.ErrorMessage) ? "Developer cache restore failed." : devItem.ErrorMessage));
+                await OnDiskTreeMutationCompletedAsync(restoredOutcome, activeIndex);
+                return restoredOutcome;
+            }
+
+            var driveRoot = RelocationPathMapper.NormalizeDriveRoot(targetDrive);
+            if (driveRoot is null)
+                return new(false, false, "Retarget", plan.SourcePath, plan.ResolvedTargetPath, 0, 0, 0, "Invalid target drive.");
+
+            var drive = DiskSpaceItemManager.GetTargetDrives()
+                .FirstOrDefault(d => string.Equals(d.Root, driveRoot, StringComparison.OrdinalIgnoreCase));
+            if (drive is null)
+                return new(false, false, "Retarget", plan.SourcePath, plan.ResolvedTargetPath, 0, 0, 0, $"Unavailable NTFS target drive: {driveRoot}");
+
+            if (!devItem.HasTargetDrives)
+                devItem.SetTargetDrives(DiskSpaceItemManager.GetTargetDrives());
+
+            var retargetOk = await MoveDiskSpaceItemAsync(
+                devItem,
+                drive,
+                confirm: false,
+                showCompletionNotice: showCompletionNotice && !_probe,
+                refreshDiskTree: false
+            );
+            if (retargetOk && activeIndex.HasIndex)
+                await Task.Run(() => activeIndex.RefreshAfterMutation(plan.SourcePath, DiskTreeMutationKind.Retargeted));
+            var retargetOutcome = new DiskTreeActionOutcome(retargetOk, false, "Retarget", plan.SourcePath, devItem.CurrentLocation, 0, devItem.SizeBytes ?? 0, 0,
+                retargetOk ? null : (string.IsNullOrWhiteSpace(devItem.ErrorMessage) ? "Developer cache retarget failed." : devItem.ErrorMessage));
+            await OnDiskTreeMutationCompletedAsync(retargetOutcome, activeIndex);
+            return retargetOutcome;
         }
 
         if (action == DiskPathAction.Relocate)

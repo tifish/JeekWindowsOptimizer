@@ -16,6 +16,8 @@ public sealed class DeveloperCacheRelocationItem : DiskSpaceRelocationItem
     private string _defaultLocation;
 
     public string Kind { get; }
+    internal string? EnvVarName => DeveloperCacheRelocationStorage.GetSpec(Kind).EnvVarName;
+    internal bool LastMoveCreatedCompatJunction { get; private set; }
 
     public override string GroupNameKey => DeveloperCacheRelocationStorage.GetSpec(Kind).GroupNameKey;
     public override string NameKey => "DeveloperRelocation" + Kind + "Name";
@@ -125,12 +127,14 @@ public sealed class DeveloperCacheRelocationItem : DiskSpaceRelocationItem
         var progress = new Progress<DeveloperCacheRelocationStorage.ProgressUpdate>(update =>
             ReportProgress(update.Text, update.Percent, update.TransferredBytes)
         );
+        LastMoveCreatedCompatJunction = false;
         try
         {
-            await Task.Run(
+            var moveResult = await Task.Run(
                 () => _storage.MoveAsync(Kind, source, target, isRestore, progress, cancellationToken),
                 cancellationToken
             );
+            LastMoveCreatedCompatJunction = moveResult.CompatJunctionActive;
             return (true, null);
         }
         catch (OperationCanceledException)

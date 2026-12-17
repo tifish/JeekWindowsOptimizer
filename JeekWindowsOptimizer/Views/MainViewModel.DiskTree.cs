@@ -976,7 +976,8 @@ public partial class MainViewModel : IDiskTreeCommandHost
             targetDrive: chosenDrive,
             confirmHighRisk: true,
             allowJunctionForDedicated: dialogVm.AllowJunctionFallbackChecked,
-            targetTreeIndex: treeIndex
+            targetTreeIndex: treeIndex,
+            showCompletionNotice: true
         );
 
         if (!outcome.Succeeded && !outcome.Cancelled && !string.IsNullOrWhiteSpace(outcome.Error))

@@ -832,6 +832,7 @@ DiskSpaceDeveloperCleanup	Developer caches	开发工具缓存
 DeveloperCacheUnsafePath	This cache points to a protected folder, project root, or symlink; skipped for safety.	该缓存路径位于受保护目录、项目根目录或包含链接，为安全起见已跳过。
 DeveloperCachePathChanged	The cache location changed since the last scan. Please rescan first.	缓存路径较上次扫描已变化，请重新扫描后再清理。
 DeveloperCacheBusy	A related development tool or installer is running. Close it and its background processes first.	相关开发工具或安装程序正在运行，请先彻底关闭后再试。
+DeveloperCacheBusyProcesses	Related process(es) are running ({0}). Close them completely (including system tray/background processes) and try again.	检测到相关程序正在运行（{0}），请先彻底关闭（含系统托盘/后台进程）后再试。
 DeveloperPipCleanupName	pip download & wheel cache	pip 下载与 wheel 缓存
 DeveloperPipCleanupDescription	Clears LocalAppData\pip\Cache (or PIP_CACHE_DIR) on the system drive. Safe to clean—installed Python environments stay untouched; future pip installs just download or build wheels again.	清理系统盘上的 pip 下载与 wheel 缓存（请先关闭 Python）。不影响已装好的虚拟环境和包，仅后续重新安装时需再次下载或编译 wheel。
 DeveloperNpmCleanupName	npm package cache & logs	npm 包缓存与日志
@@ -1136,9 +1137,19 @@ DiskSpaceDeveloperRelocation	Move developer environments & caches	开发环境�
 DiskSpaceGameEngineRelocation	Game Engines	游戏引擎
 DiskSpaceGroupTargetDrive	Target drive:	目标盘：
 DiskSpaceGroupTargetDriveTooltip	Applies this target drive to all visible idle items in this group.	将本组所有可见且空闲的迁移项统一切换到此目标盘。
-DeveloperRelocationEnvNotice	Close related IDEs, compilers, and terminals first. After moving, newly opened terminals and IDEs use the new location automatically; restart already-open ones to pick up the updated environment variable.	请先关闭相关 IDE、编译工具与终端。迁移完成后，新打开的终端和 IDE 会自动使用新路径；已打开的窗口需重启才能生效。
-GameEngineRelocationEnvNotice	Close Unreal Editor and related engine processes (such as zenserver) first. After moving, newly launched Unreal Editor instances use the new location automatically; restart already-open ones to pick up the updated environment variable.	请先关闭 Unreal Editor 及相关引擎进程（如 zenserver）。迁移完成后，新启动的 Unreal Editor 会自动使用新路径；已打开的编辑器需重启才能生效。
-DeveloperRelocationMavenNotice	Close Maven and Java IDEs first. This updates only <localRepository> in .m2\settings.xml while keeping your mirrors, servers, and credentials intact.	请先关闭 Maven 与 Java IDE。本操作仅更新 .m2\settings.xml 中的 <localRepository>，保留原有镜像、服务器与凭据配置。
+DeveloperRelocationEnvNotice	Close related IDEs, compilers, and terminals first. After moving, the official environment variable is updated and a compatibility directory junction is kept at the original default path so already-open apps will not write back to C:; restart open terminals and IDEs to use the updated environment variable directly.	请先关闭相关 IDE、编译工具与终端。迁移后会更新官方环境变量，并在原默认路径保留兼容目录联接（Junction），避免未重启的旧进程回写 C 盘；建议重启已打开的终端与 IDE 以直接读取新环境变量。
+GameEngineRelocationEnvNotice	Close Epic Games Launcher (including system tray), Unreal Editor, and related engine processes (such as zenserver) first. After moving, the official environment variable is updated and a compatibility directory junction is kept at the original default path so already-open processes will not write back to C:; restart Epic Games Launcher and Unreal Editor to pick up the updated environment variable directly.	请先彻底关闭 Epic Games Launcher（含系统托盘）、Unreal Editor 及相关引擎进程（如 zenserver）。迁移后会更新官方环境变量，并在原默认路径保留兼容目录联接（Junction），避免未重启的旧进程回写 C 盘；建议重启 Epic Games Launcher 与 Unreal Editor 以直接读取新环境变量。
+DeveloperRelocationMavenNotice	Close Maven and Java IDEs first. This updates <localRepository> in .m2\settings.xml (keeping your mirrors, servers, and credentials intact) and keeps a compatibility directory junction at the original default path.	请先关闭 Maven 与 Java IDE。本操作会更新 .m2\settings.xml 中的 <localRepository>（保留原有镜像、服务器与凭据配置），并在原默认路径保留兼容目录联接（Junction）。
+DiskSpaceRelocationCompleteTitle	Relocation completed	迁移完成
+DiskSpaceRelocationRestoreCompleteTitle	Restore completed	恢复完成
+DiskSpaceRelocationCompleteHeader	The following relocations completed:	以下迁移已完成：
+DiskSpaceRelocationRestoreCompleteHeader	The following items were restored to their default locations:	以下项目已恢复至默认位置：
+DiskSpaceRelocationCompatJunctionNote	A compatibility directory junction has been kept at the original default path so already-open processes continue using the relocated data without writing back to the system drive.	已在原默认路径保留兼容目录联接（Junction），未重启的旧进程继续访问原路径时会自动指向新位置，不会回写系统盘。
+DiskSpaceRelocationRestartGameEngineHint	To apply the updated environment variables directly, restart any already-open Epic Games Launcher, Unreal Editor, zenserver, or IDE processes.	为使更新后的环境变量直接生效，建议重启已打开的 Epic Games Launcher、Unreal Editor、zenserver 及相关 IDE。
+DiskSpaceRelocationRestartDeveloperHint	To apply the updated environment variables directly, restart any already-open terminals, IDEs (such as Visual Studio, Rider, VS Code), or build tools.	为使更新后的环境变量直接生效，建议重启已打开的终端、IDE（如 Visual Studio、Rider、VS Code）及编译工具。
+DiskSpaceRelocationRestartCombinedHint	To apply the updated environment variables directly, restart any already-open Epic Games Launcher, Unreal Editor, zenserver, terminals, IDEs, or build tools.	为使更新后的环境变量直接生效，建议重启已打开的 Epic Games Launcher、Unreal Editor、zenserver、终端、IDE 及编译工具。
+DiskSpaceRelocationRestartMavenHint	Maven configuration in .m2\settings.xml has been updated; restart any already-open Java IDEs or build processes if needed.	Maven 配置（.m2\settings.xml）已更新，如有已打开的 Java IDE 或构建进程请重启生效。
+DiskSpaceRelocationPartialFailureNote	{0} other item(s) did not complete. Check the list for details.	另有 {0} 项未完成，请在列表中查看具体原因。
 DeveloperRelocationSsdRecommended	Tip: build and dependency caches perform best on an SSD.	提示：依赖与编译缓存建议迁移到 SSD 以保持构建速度。
 DeveloperRelocationHddAcceptable	Tip: an SSD is faster, though an HDD is usually acceptable for large models or downloaded packages.	提示：优先选 SSD，但模型或下载包放在大容量 HDD 上也完全可用。
 DeveloperRelocationHuggingFaceName	Hugging Face model cache	Hugging Face 模型缓存

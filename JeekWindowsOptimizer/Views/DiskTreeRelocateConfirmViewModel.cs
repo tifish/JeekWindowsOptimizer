@@ -68,8 +68,18 @@ internal sealed partial class DiskTreeRelocateConfirmViewModel : ObservableObjec
         DedicatedItemNameKey = initialPlan.Route.DedicatedItemNameKey;
         DedicatedItemDisplayName = DiskTreeLocalizationHelper.LocalizeDedicatedItemName(initialPlan.Route);
 
+        var isExactDedicatedDevCompatJunction = IsRetargetMode
+            && RouteKind == RelocationRouteKind.DedicatedDeveloperCache
+            && initialPlan.Route.DedicatedKind is { } dedicatedDevKind
+            && new DeveloperCacheRelocationStorage().IsExactCompatJunction(
+                dedicatedDevKind,
+                initialPlan.SourcePath,
+                initialPlan.CurrentJunctionTarget
+            );
+
         IsWslBlocked = !IsRestoreMode && RouteKind == RelocationRouteKind.DedicatedWsl;
         IsDedicatedWithFallback = !IsRestoreMode
+            && !isExactDedicatedDevCompatJunction
             && RouteKind is RelocationRouteKind.DedicatedDocker or RelocationRouteKind.DedicatedDeveloperCache;
         IsUserFolderShellRedirect = RouteKind == RelocationRouteKind.UserFolderShellRedirect;
 

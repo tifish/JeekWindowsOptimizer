@@ -37,16 +37,19 @@ internal sealed class WindowsEnvironmentStore : IEnvironmentStore
 }
 
 /// <summary>
-///     Native configuration/environment-based relocation for developer caches.
+///     Native configuration/environment-based relocation for developer and game-engine caches.
 ///     Copies files safely (preserving internal relative symlinks such as Hugging Face Hub
 ///     snapshots -> blobs), switches the official environment variable or Maven settings.xml,
-///     then deletes the old directory on a best-effort basis.
+///     maintains a compatibility NTFS directory junction at the original default path so
+///     already-running processes continue working without writing back to C:, and cleans up
+///     the obsolete source directory on a best-effort basis.
 /// </summary>
 internal sealed class DeveloperCacheRelocationStorage
 {
     private static readonly ILogger Log = LogManager.CreateLogger(nameof(DeveloperCacheRelocationStorage));
 
     internal readonly record struct ProgressUpdate(Func<string> Text, double? Percent, long? TransferredBytes = null);
+    internal readonly record struct MoveResult(bool CompatJunctionActive, string DefaultPath, string TargetPath);
 
     internal sealed record KindSpec(
         string Kind,
@@ -71,8 +74,8 @@ internal sealed class DeveloperCacheRelocationStorage
         new("Npm", "npm_config_cache", IsHeavyBuildCache: false, ["node"]),
         new("Yarn", "YARN_CACHE_FOLDER", IsHeavyBuildCache: false, ["node"]),
         new("Bun", "BUN_INSTALL_CACHE_DIR", IsHeavyBuildCache: true, ["bun"]),
-        new("UnrealEngineDdc", "UE-LocalDataCachePath", IsHeavyBuildCache: true, ["UnrealEditor", "UE4Editor", "UnrealEditor-Cmd"], DiskSpaceRelocationItem.GameEngineRelocationGroup),
-        new("UnrealEngineZen", "UE-ZenDataPath", IsHeavyBuildCache: true, ["UnrealEditor", "UE4Editor", "UnrealEditor-Cmd", "zenserver"], DiskSpaceRelocationItem.GameEngineRelocationGroup),
+        new("UnrealEngineDdc", "UE-LocalDataCachePath", IsHeavyBuildCache: true, ["UnrealEditor", "UE4Editor", "UnrealEditor-Cmd", "EpicGamesLauncher"], DiskSpaceRelocationItem.GameEngineRelocationGroup),
+        new("UnrealEngineZen", "UE-ZenDataPath", IsHeavyBuildCache: true, ["UnrealEditor", "UE4Editor", "UnrealEditor-Cmd", "zenserver", "EpicGamesLauncher"], DiskSpaceRelocationItem.GameEngineRelocationGroup),
     ];
 
     internal static readonly string[] Kinds = Specs.Select(s => s.Kind).ToArray();
@@ -85,7 +88,7 @@ internal sealed class DeveloperCacheRelocationStorage
     internal string Roaming { get; }
     internal string Shared { get; }
     private readonly IEnvironmentStore _env;
-    private readonly Func<string, bool> _isBusy;
+    private readonly Func<string, (bool IsBusy, IReadOnlyList<string> Processes)> _checkBusy;
 
     internal DeveloperCacheRelocationStorage()
         : this(
@@ -94,7 +97,11 @@ internal sealed class DeveloperCacheRelocationStorage
             Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
             Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
             new WindowsEnvironmentStore(),
-            IsProcessRunning
+            kind =>
+            {
+                var running = GetRunningBusyProcesses(kind);
+                return (running.Count > 0, running);
+            }
         )
     { }
 
@@ -106,13 +113,46 @@ internal sealed class DeveloperCacheRelocationStorage
         IEnvironmentStore env,
         Func<string, bool> isBusy
     )
+        : this(user, local, roaming, shared, env, kind => (isBusy(kind), []))
+    { }
+
+    internal DeveloperCacheRelocationStorage(
+        string user,
+        string local,
+        string roaming,
+        string shared,
+        IEnvironmentStore env,
+        Func<string, IReadOnlyList<string>> getBusyProcesses
+    )
+        : this(
+            user,
+            local,
+            roaming,
+            shared,
+            env,
+            kind =>
+            {
+                var running = getBusyProcesses(kind);
+                return (running.Count > 0, running);
+            }
+        )
+    { }
+
+    private DeveloperCacheRelocationStorage(
+        string user,
+        string local,
+        string roaming,
+        string shared,
+        IEnvironmentStore env,
+        Func<string, (bool IsBusy, IReadOnlyList<string> Processes)> checkBusy
+    )
     {
         User = user;
         Local = local;
         Roaming = roaming;
         Shared = shared;
         _env = env;
-        _isBusy = isBusy;
+        _checkBusy = checkBusy;
     }
 
     internal static KindSpec GetSpec(string kind) =>
@@ -120,15 +160,16 @@ internal sealed class DeveloperCacheRelocationStorage
             ? spec
             : throw new ArgumentException("Unknown developer relocation kind: " + kind, nameof(kind));
 
-    internal static bool IsProcessRunning(string kind)
+    internal static IReadOnlyList<string> GetRunningBusyProcesses(string kind)
     {
+        List<string>? running = null;
         foreach (var name in GetSpec(kind).BusyProcesses)
         {
             var processes = Process.GetProcessesByName(name);
             try
             {
                 if (processes.Length > 0)
-                    return true;
+                    (running ??= []).Add(name);
             }
             finally
             {
@@ -136,7 +177,39 @@ internal sealed class DeveloperCacheRelocationStorage
                     process.Dispose();
             }
         }
-        return false;
+        return running ?? (IReadOnlyList<string>)[];
+    }
+
+    internal static bool IsProcessRunning(string kind) =>
+        GetRunningBusyProcesses(kind).Count > 0;
+
+    private void ThrowIfBusy(string kind)
+    {
+        var (isBusy, processes) = _checkBusy(kind);
+        if (!isBusy)
+            return;
+        if (processes.Count > 0)
+            throw new IOException(string.Format(Localizer.Get("DeveloperCacheBusyProcesses"), string.Join(", ", processes)));
+        throw new IOException(Localizer.Get("DeveloperCacheBusy"));
+    }
+
+    internal static bool IsCompatJunctionTo(string junctionPath, string expectedTarget)
+    {
+        if (string.IsNullOrWhiteSpace(junctionPath) || string.IsNullOrWhiteSpace(expectedTarget))
+            return false;
+        var target = DirectoryJunction.TryGetTarget(junctionPath);
+        return !string.IsNullOrWhiteSpace(target) && PathsEqual(target, expectedTarget);
+    }
+
+    internal bool IsExactCompatJunction(string kind, string path, string? junctionTarget)
+    {
+        if (string.IsNullOrWhiteSpace(path) || string.IsNullOrWhiteSpace(junctionTarget))
+            return false;
+        var defaultPath = GetDefaultLocation(kind);
+        if (!PathsEqual(path, defaultPath))
+            return false;
+        var (current, isConfigured) = ResolveCurrent(kind);
+        return isConfigured && !string.IsNullOrEmpty(current) && PathsEqual(junctionTarget, current);
     }
 
     internal static List<DeveloperCacheRelocationItem> Discover()
@@ -267,8 +340,7 @@ internal sealed class DeveloperCacheRelocationStorage
 
     internal void ValidateMove(string kind, string expectedSource, string target, bool isRestore, long estimatedBytes)
     {
-        if (_isBusy(kind))
-            throw new IOException(Localizer.Get("DeveloperCacheBusy"));
+        ThrowIfBusy(kind);
 
         var (source, _) = ResolveCurrent(kind);
         if (string.IsNullOrEmpty(source) || !PathsEqual(source, expectedSource))
@@ -285,15 +357,22 @@ internal sealed class DeveloperCacheRelocationStorage
                 || source.StartsWith(target + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)))
             throw new IOException(Localizer.Get("VirtualDiskMigrationInvalidPath"));
 
+        var defaultPath = GetDefaultLocation(kind);
+        var allowCompatJunctionTarget = isRestore && PathsEqual(target, defaultPath) ? source : null;
+
         ValidateLocation(source);
-        ValidateLocation(target);
+        ValidateLocation(target, allowCompatJunctionTarget);
 
         if (!PathsEqual(source, target))
         {
-            if (File.Exists(target))
-                throw new IOException(Localizer.Get("VirtualDiskMigrationTargetExists"));
-            if (Directory.Exists(target) && Directory.EnumerateFileSystemEntries(target).Any())
-                throw new IOException(Localizer.Get("VirtualDiskMigrationTargetExists"));
+            var targetIsCompatJunction = allowCompatJunctionTarget is not null && IsCompatJunctionTo(target, source);
+            if (!targetIsCompatJunction)
+            {
+                if (File.Exists(target))
+                    throw new IOException(Localizer.Get("VirtualDiskMigrationTargetExists"));
+                if (Directory.Exists(target) && Directory.EnumerateFileSystemEntries(target).Any())
+                    throw new IOException(Localizer.Get("VirtualDiskMigrationTargetExists"));
+            }
 
             var driveRoot = Path.GetPathRoot(target);
             if (string.IsNullOrEmpty(driveRoot))
@@ -310,7 +389,7 @@ internal sealed class DeveloperCacheRelocationStorage
 
     private sealed record SymlinkEntry(string Source, string Target, string LinkTarget, bool IsDirectory);
 
-    internal Task MoveAsync(
+    internal Task<MoveResult> MoveAsync(
         string kind,
         string expectedSource,
         string target,
@@ -323,7 +402,7 @@ internal sealed class DeveloperCacheRelocationStorage
         cancellationToken
     );
 
-    private void MoveCore(
+    private MoveResult MoveCore(
         string kind,
         string expectedSource,
         string target,
@@ -339,6 +418,8 @@ internal sealed class DeveloperCacheRelocationStorage
         // Validate cheap preconditions first (busy process, paths, target empty, drive NTFS) before walking the tree.
         ValidateMove(kind, source, target, isRestore, estimatedBytes: 0);
 
+        var defaultPath = GetDefaultLocation(kind);
+
         // If already at the exact default folder (just clearing an explicit override pointing to default),
         // only update the config without touching any files.
         if (PathsEqual(source, target))
@@ -348,15 +429,21 @@ internal sealed class DeveloperCacheRelocationStorage
                 beforeConfigSwitch?.Invoke();
                 ClearConfiguration(kind);
             }
-            return;
+            return new MoveResult(CompatJunctionActive: false, defaultPath, target);
         }
+
+        var isMovingFromDefault = !isRestore && PathsEqual(source, defaultPath);
+        var isRestoringOverCompatJunction = isRestore && PathsEqual(target, defaultPath) && IsCompatJunctionTo(target, source);
+        var copyDest = isRestoringOverCompatJunction
+            ? target + ".jeek-restore-" + Guid.NewGuid().ToString("N")
+            : target;
 
         FastFileOperations.CollectedTree tree;
         var symlinks = new List<SymlinkEntry>();
 
         if (Directory.Exists(source))
         {
-            tree = FastFileOperations.CollectTreeParallel(source, target, cancellationToken);
+            tree = FastFileOperations.CollectTreeParallel(source, copyDest, cancellationToken);
 
             // Validate every reparse point stays strictly inside source before creating or copying anything.
             foreach (var link in tree.Links)
@@ -368,12 +455,13 @@ internal sealed class DeveloperCacheRelocationStorage
                 FileSystemInfo linkInfo = link.IsDirectory
                     ? new DirectoryInfo(linkSource)
                     : new FileInfo(linkSource);
+                // Rewritten internal absolute links must reference final `target` (not temporary staging `copyDest`).
                 var resolvedTarget = ResolveInternalLinkTarget(source, currentSource, target, linkInfo);
                 symlinks.Add(new SymlinkEntry(linkSource, linkTargetPath, resolvedTarget, link.IsDirectory));
             }
 
             // Check disk space with exact collected byte count (single-pass walk, no redundant pre-scan).
-            var drive = new DriveInfo(Path.GetPathRoot(target)!);
+            var drive = new DriveInfo(Path.GetPathRoot(copyDest)!);
             if (tree.TotalBytes > 0 && drive.AvailableFreeSpace < tree.TotalBytes)
                 throw new IOException(Localizer.Get("VirtualDiskMigrationNoSpace"));
         }
@@ -387,22 +475,28 @@ internal sealed class DeveloperCacheRelocationStorage
         var createdDirs = new ConcurrentBag<(string ExtendedPath, int Depth)>();
         var createdLinks = new ConcurrentBag<(string ExtendedPath, bool IsDirectory)>();
         var switched = false;
+        var compatJunctionActive = false;
+        var placedNewJunctionAtDefault = false;
+        var movedStagingToDefault = false;
+        string? preparedLink = null;
+        string? backupSourceDir = null;
+        string? backupOldLink = null;
         long copiedBytes = 0;
 
         try
         {
-            if (!Directory.Exists(target))
+            if (!Directory.Exists(copyDest))
             {
-                Directory.CreateDirectory(target);
-                createdDirs.Add((FastFileOperations.ToExtendedPath(target), 0));
+                Directory.CreateDirectory(copyDest);
+                createdDirs.Add((FastFileOperations.ToExtendedPath(copyDest), 0));
             }
 
-            FastFileOperations.CreateTargetDirectoriesByDepth(tree.Directories, target, createdDirs, cancellationToken);
+            FastFileOperations.CreateTargetDirectoriesByDepth(tree.Directories, copyDest, createdDirs, cancellationToken);
 
             FastFileOperations.CopyFilesParallel(
                 tree.Files,
                 source,
-                target,
+                copyDest,
                 preserveAllAttributes: false,
                 skipIfIdenticalTarget: false,
                 verifyExactLength: true,
@@ -438,7 +532,7 @@ internal sealed class DeveloperCacheRelocationStorage
                 if (!string.IsNullOrEmpty(parent) && !Directory.Exists(parent))
                 {
                     Directory.CreateDirectory(parent);
-                    var relativeDepth = Path.GetRelativePath(target, parent)
+                    var relativeDepth = Path.GetRelativePath(copyDest, parent)
                         .Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar], StringSplitOptions.RemoveEmptyEntries).Length;
                     createdDirs.Add((FastFileOperations.ToExtendedPath(parent), relativeDepth));
                 }
@@ -457,8 +551,7 @@ internal sealed class DeveloperCacheRelocationStorage
 
             // Re-verify process guard and source before committing the configuration switch.
             cancellationToken.ThrowIfCancellationRequested();
-            if (_isBusy(kind))
-                throw new IOException(Localizer.Get("DeveloperCacheBusy"));
+            ThrowIfBusy(kind);
 
             var (currentBeforeSwitch, _) = ResolveCurrent(kind);
             if (!PathsEqual(currentBeforeSwitch, source))
@@ -466,22 +559,149 @@ internal sealed class DeveloperCacheRelocationStorage
 
             beforeConfigSwitch?.Invoke();
 
-            if (isRestore)
+            if (isRestoringOverCompatJunction)
+            {
+                var defaultExt = FastFileOperations.ToExtendedPath(target);
+                backupOldLink = target + ".jeek-oldlink-" + Guid.NewGuid().ToString("N");
+                Directory.Move(defaultExt, FastFileOperations.ToExtendedPath(backupOldLink));
+                Directory.Move(FastFileOperations.ToExtendedPath(copyDest), defaultExt);
+                movedStagingToDefault = true;
                 ClearConfiguration(kind);
-            else
+            }
+            else if (isRestore)
+            {
+                ClearConfiguration(kind);
+            }
+            else if (isMovingFromDefault)
+            {
+                if (CanCreateCompatJunctionAt(defaultPath))
+                {
+                    var defaultParent = Path.GetDirectoryName(defaultPath)!;
+                    Directory.CreateDirectory(defaultParent);
+                    preparedLink = defaultPath + ".jeek-link-" + Guid.NewGuid().ToString("N");
+                    DirectoryJunction.Create(preparedLink, target, overwrite: false);
+
+                    var defaultExt = FastFileOperations.ToExtendedPath(defaultPath);
+                    if (Directory.Exists(defaultPath))
+                    {
+                        backupSourceDir = defaultPath + ".jeek-backup-" + Guid.NewGuid().ToString("N");
+                        Directory.Move(defaultExt, FastFileOperations.ToExtendedPath(backupSourceDir));
+                    }
+
+                    Directory.Move(FastFileOperations.ToExtendedPath(preparedLink), defaultExt);
+                    preparedLink = null;
+                    placedNewJunctionAtDefault = true;
+                    compatJunctionActive = true;
+                }
                 ApplyConfiguration(kind, target);
+            }
+            else
+            {
+                // Secondary move (D -> E): update existing compat junction or create one if default path is vacant.
+                if (!PathsEqual(target, defaultPath))
+                {
+                    if (IsCompatJunctionTo(defaultPath, source))
+                    {
+                        preparedLink = defaultPath + ".jeek-link-" + Guid.NewGuid().ToString("N");
+                        DirectoryJunction.Create(preparedLink, target, overwrite: false);
+
+                        var defaultExt = FastFileOperations.ToExtendedPath(defaultPath);
+                        backupOldLink = defaultPath + ".jeek-oldlink-" + Guid.NewGuid().ToString("N");
+                        Directory.Move(defaultExt, FastFileOperations.ToExtendedPath(backupOldLink));
+                        Directory.Move(FastFileOperations.ToExtendedPath(preparedLink), defaultExt);
+                        preparedLink = null;
+                        placedNewJunctionAtDefault = true;
+                        compatJunctionActive = true;
+                    }
+                    else if (!Directory.Exists(defaultPath) && !File.Exists(defaultPath) && !DirectoryJunction.Exists(defaultPath))
+                    {
+                        if (CanCreateCompatJunctionAt(defaultPath))
+                        {
+                            var defaultParent = Path.GetDirectoryName(defaultPath)!;
+                            Directory.CreateDirectory(defaultParent);
+                            preparedLink = defaultPath + ".jeek-link-" + Guid.NewGuid().ToString("N");
+                            DirectoryJunction.Create(preparedLink, target, overwrite: false);
+                            Directory.Move(FastFileOperations.ToExtendedPath(preparedLink), FastFileOperations.ToExtendedPath(defaultPath));
+                            preparedLink = null;
+                            placedNewJunctionAtDefault = true;
+                            compatJunctionActive = true;
+                        }
+                    }
+                    else
+                    {
+                        Log.ZLogWarning($"Developer cache relocation '{kind}' moved {source} -> {target}, but left unrelated entry at default path {defaultPath} untouched.");
+                    }
+                }
+                ApplyConfiguration(kind, target);
+            }
 
             switched = true;
         }
         catch
         {
             if (!switched)
-                FastFileOperations.RollBackCreatedParallel(target, createdFiles, createdDirs, createdLinks);
+            {
+                try
+                {
+                    if (movedStagingToDefault)
+                        Directory.Move(FastFileOperations.ToExtendedPath(target), FastFileOperations.ToExtendedPath(copyDest));
+                }
+                catch { }
+                try
+                {
+                    if (placedNewJunctionAtDefault && DirectoryJunction.Exists(defaultPath))
+                        DirectoryJunction.Delete(defaultPath);
+                }
+                catch { }
+                try
+                {
+                    if (backupOldLink is not null && DirectoryJunction.Exists(backupOldLink))
+                        Directory.Move(FastFileOperations.ToExtendedPath(backupOldLink), FastFileOperations.ToExtendedPath(defaultPath));
+                }
+                catch { }
+                try
+                {
+                    if (backupSourceDir is not null && Directory.Exists(backupSourceDir))
+                        Directory.Move(FastFileOperations.ToExtendedPath(backupSourceDir), FastFileOperations.ToExtendedPath(defaultPath));
+                }
+                catch { }
+                try
+                {
+                    if (preparedLink is not null && DirectoryJunction.Exists(preparedLink))
+                        DirectoryJunction.Delete(preparedLink);
+                }
+                catch { }
+
+                FastFileOperations.RollBackCreatedParallel(copyDest, createdFiles, createdDirs, createdLinks);
+            }
             throw;
         }
 
+        // Clean up displaced old compat junction (never touches target data).
+        if (backupOldLink is not null && DirectoryJunction.Exists(backupOldLink))
+        {
+            try
+            {
+                DirectoryJunction.Delete(backupOldLink);
+            }
+            catch (Exception ex)
+            {
+                Log.ZLogWarning(ex, $"Developer cache relocation '{kind}' switched to {target}, but could not remove temporary old junction {backupOldLink}");
+            }
+        }
+
         // Source is now obsolete; delete it in parallel on a best-effort basis without ever rolling back the committed target.
-        if (Directory.Exists(source))
+        if (backupSourceDir is not null && Directory.Exists(backupSourceDir))
+        {
+            var finalCopied = Volatile.Read(ref copiedBytes);
+            progress?.Report(new ProgressUpdate(() => Localizer.Get("DiskSpaceMoveProgressDeleting"), 90, finalCopied));
+            FastFileOperations.DeleteDirectoryContentsParallel(backupSourceDir, removeLinks: true, CancellationToken.None);
+            if (!FastFileOperations.TryDeleteEmptyDirectoryFast(FastFileOperations.ToExtendedPath(backupSourceDir), 0, out _))
+            {
+                Log.ZLogWarning($"Developer cache relocation '{kind}' switched to {target}, but left locked item(s) at backup {backupSourceDir}");
+            }
+        }
+        else if (!(PathsEqual(source, defaultPath) && placedNewJunctionAtDefault) && Directory.Exists(source))
         {
             var finalCopied = Volatile.Read(ref copiedBytes);
             progress?.Report(new ProgressUpdate(() => Localizer.Get("DiskSpaceMoveProgressDeleting"), 90, finalCopied));
@@ -498,6 +718,29 @@ internal sealed class DeveloperCacheRelocationStorage
         }
 
         progress?.Report(new ProgressUpdate(() => "", 100, Volatile.Read(ref copiedBytes)));
+        return new MoveResult(compatJunctionActive, defaultPath, target);
+    }
+
+    private static bool CanCreateCompatJunctionAt(string defaultPath)
+    {
+        try
+        {
+            var parent = Path.GetDirectoryName(defaultPath);
+            if (string.IsNullOrEmpty(parent))
+                return false;
+            var root = Path.GetPathRoot(defaultPath);
+            if (string.IsNullOrEmpty(root))
+                return false;
+            var drive = new DriveInfo(root);
+            if (!drive.IsReady || drive.DriveType != DriveType.Fixed || !string.Equals(drive.DriveFormat, "NTFS", StringComparison.OrdinalIgnoreCase))
+                return false;
+            // Verify every existing ancestor along parent chain is a plain directory (no reparse points).
+            return FileSystemCleaner.IsPlainDirectoryPath(parent);
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     /// <summary>
@@ -573,7 +816,7 @@ internal sealed class DeveloperCacheRelocationStorage
             ClearNpmrcCache();
     }
 
-    internal void ValidateLocation(string path)
+    internal void ValidateLocation(string path, string? allowLeafJunctionTo = null)
     {
         if (string.IsNullOrWhiteSpace(path) || !Path.IsPathFullyQualified(path))
             throw new IOException(Localizer.Get("DeveloperCacheUnsafePath"));
@@ -612,6 +855,15 @@ internal sealed class DeveloperCacheRelocationStorage
             if (full.Equals(normalizedRoot, StringComparison.OrdinalIgnoreCase)
                 || normalizedRoot.StartsWith(full + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
                 throw new IOException(Localizer.Get("DeveloperCacheUnsafePath"));
+        }
+
+        var isAllowedCompatJunction = allowLeafJunctionTo is not null && IsCompatJunctionTo(full, allowLeafJunctionTo);
+        if (isAllowedCompatJunction)
+        {
+            var parent = Path.GetDirectoryName(full);
+            if (string.IsNullOrEmpty(parent) || !FileSystemCleaner.IsPlainDirectoryPath(parent))
+                throw new IOException(Localizer.Get("DeveloperCacheUnsafePath"));
+            return;
         }
 
         if (Directory.Exists(full))
