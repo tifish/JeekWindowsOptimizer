@@ -22,14 +22,6 @@ public static class Battery
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool GetSystemPowerStatus(out SystemPowerStatus lpSystemPowerStatus);
 
-    public static Task<bool> HasBatteryAsync()
-    {
-        return OptimizationExecutionScheduler.RunAsync(
-            OptimizationExecutionAffinity.Background,
-            HasBattery
-        );
-    }
-
     public static bool HasBattery()
     {
         if (!GetSystemPowerStatus(out var status))

@@ -35,9 +35,11 @@ public sealed class DeveloperCacheRelocationItem : DiskSpaceRelocationItem
             var baseNotice = Localizer.Get(
                 spec.GroupNameKey == GameEngineRelocationGroup
                     ? "GameEngineRelocationEnvNotice"
-                    : spec.EnvVarName is not null
-                        ? "DeveloperRelocationEnvNotice"
-                        : "DeveloperRelocationMavenNotice"
+                    : spec.JunctionOnly
+                        ? "DeveloperRelocationJunctionOnlyNotice"
+                        : spec.EnvVarName is not null
+                            ? "DeveloperRelocationEnvNotice"
+                            : "DeveloperRelocationMavenNotice"
             );
             var ssdHint = Localizer.Get(
                 spec.IsHeavyBuildCache

@@ -56,12 +56,16 @@ internal sealed class DeveloperCacheRelocationStorage
         string? EnvVarName,
         bool IsHeavyBuildCache,
         string[] BusyProcesses,
-        string GroupNameKey = DiskSpaceRelocationItem.DeveloperRelocationGroup
+        string GroupNameKey = DiskSpaceRelocationItem.DeveloperRelocationGroup,
+        bool JunctionOnly = false
     );
 
     internal static readonly KindSpec[] Specs =
     [
         new("HuggingFace", "HF_HOME", IsHeavyBuildCache: false, ["python", "pythonw", "huggingface-cli"]),
+        new("Ollama", "OLLAMA_MODELS", IsHeavyBuildCache: false, ["ollama", "ollama app"]),
+        new("LmStudio", null, IsHeavyBuildCache: false, ["LM Studio", "lms"], JunctionOnly: true),
+        new("AndroidAvd", "ANDROID_AVD_HOME", IsHeavyBuildCache: false, ["emulator", "qemu-system-x86_64", "studio64"]),
         new("NuGet", "NUGET_PACKAGES", IsHeavyBuildCache: true, ["devenv", "dotnet", "msbuild", "rider64"]),
         new("Gradle", "GRADLE_USER_HOME", IsHeavyBuildCache: true, ["java", "javaw"]),
         new("Maven", null, IsHeavyBuildCache: true, ["java", "javaw"]),
@@ -249,6 +253,9 @@ internal sealed class DeveloperCacheRelocationStorage
         "HuggingFace" => HasHuggingFaceHubOverride()
             ? Normalize(Path.Join(User, ".cache", "huggingface", "hub"))
             : Normalize(Path.Join(User, ".cache", "huggingface")),
+        "Ollama" => Normalize(Path.Join(User, ".ollama", "models")),
+        "LmStudio" => DefaultLmStudioLocation(),
+        "AndroidAvd" => Normalize(Path.Join(User, ".android", "avd")),
         "NuGet" => Normalize(Path.Join(User, ".nuget", "packages")),
         "Gradle" => Normalize(Path.Join(User, ".gradle")),
         "Maven" => Normalize(Path.Join(User, ".m2", "repository")),
@@ -298,7 +305,17 @@ internal sealed class DeveloperCacheRelocationStorage
         if (kind == "Playwright" && string.Equals(_env.GetEffective("PLAYWRIGHT_BROWSERS_PATH")?.Trim(), "0", StringComparison.Ordinal))
             return ("", false);
 
-        var envName = GetSpec(kind).EnvVarName!;
+        var spec = GetSpec(kind);
+        if (spec.JunctionOnly)
+        {
+            var defaultPath = GetDefaultLocation(kind);
+            var junctionTarget = DirectoryJunction.TryGetTarget(defaultPath);
+            return !string.IsNullOrWhiteSpace(junctionTarget)
+                ? (Normalize(junctionTarget), true)
+                : (defaultPath, false);
+        }
+
+        var envName = spec.EnvVarName!;
         if (TryExpandConfiguredPath(_env.GetEffective(envName)) is { } envPath)
             return (envPath, true);
 
@@ -324,7 +341,11 @@ internal sealed class DeveloperCacheRelocationStorage
             return string.IsNullOrWhiteSpace(_env.GetUser("HUGGINGFACE_HUB_CACHE"))
                 && string.IsNullOrWhiteSpace(_env.GetUser("HF_HOME"));
 
-        var envName = GetSpec(kind).EnvVarName!;
+        var spec = GetSpec(kind);
+        if (spec.JunctionOnly)
+            return DirectoryJunction.TryGetTarget(defaultPath) is null;
+
+        var envName = spec.EnvVarName!;
         if (kind == "Npm")
             return string.IsNullOrWhiteSpace(_env.GetUser(envName)) && ReadNpmrcCache() is null;
         return string.IsNullOrWhiteSpace(_env.GetUser(envName));
@@ -359,6 +380,9 @@ internal sealed class DeveloperCacheRelocationStorage
 
         var defaultPath = GetDefaultLocation(kind);
         var allowCompatJunctionTarget = isRestore && PathsEqual(target, defaultPath) ? source : null;
+
+        if (!isRestore && GetSpec(kind).JunctionOnly && PathsEqual(source, defaultPath) && !CanCreateCompatJunctionAt(defaultPath))
+            throw new IOException(Localizer.Get("DeveloperRelocationJunctionRequired"));
 
         ValidateLocation(source);
         ValidateLocation(target, allowCompatJunctionTarget);
@@ -593,6 +617,10 @@ internal sealed class DeveloperCacheRelocationStorage
                     placedNewJunctionAtDefault = true;
                     compatJunctionActive = true;
                 }
+                else if (GetSpec(kind).JunctionOnly)
+                {
+                    throw new IOException(Localizer.Get("DeveloperRelocationJunctionRequired"));
+                }
                 ApplyConfiguration(kind, target);
             }
             else
@@ -631,6 +659,9 @@ internal sealed class DeveloperCacheRelocationStorage
                     {
                         Log.ZLogWarning($"Developer cache relocation '{kind}' moved {source} -> {target}, but left unrelated entry at default path {defaultPath} untouched.");
                     }
+
+                    if (GetSpec(kind).JunctionOnly && !compatJunctionActive)
+                        throw new IOException(Localizer.Get("DeveloperRelocationJunctionRequired"));
                 }
                 ApplyConfiguration(kind, target);
             }
@@ -791,7 +822,11 @@ internal sealed class DeveloperCacheRelocationStorage
             return;
         }
 
-        _env.SetUser(GetSpec(kind).EnvVarName!, target);
+        var spec = GetSpec(kind);
+        if (spec.JunctionOnly)
+            return;
+
+        _env.SetUser(spec.EnvVarName!, target);
     }
 
     private void ClearConfiguration(string kind)
@@ -811,7 +846,11 @@ internal sealed class DeveloperCacheRelocationStorage
             return;
         }
 
-        _env.SetUser(GetSpec(kind).EnvVarName!, null);
+        var spec = GetSpec(kind);
+        if (spec.JunctionOnly)
+            return;
+
+        _env.SetUser(spec.EnvVarName!, null);
         if (kind == "Npm")
             ClearNpmrcCache();
     }
@@ -900,6 +939,17 @@ internal sealed class DeveloperCacheRelocationStorage
             return localCache;
         var roamingCache = Normalize(Path.Join(Roaming, "npm-cache"));
         return Directory.Exists(roamingCache) ? roamingCache : localCache;
+    }
+
+    private string DefaultLmStudioLocation()
+    {
+        var primary = Normalize(Path.Join(User, ".lmstudio", "models"));
+        if (Directory.Exists(primary) || DirectoryJunction.Exists(primary))
+            return primary;
+        var legacy = Normalize(Path.Join(User, ".cache", "lm-studio", "models"));
+        if (Directory.Exists(legacy) || DirectoryJunction.Exists(legacy))
+            return legacy;
+        return primary;
     }
 
     private string ResolveNpmrcPath() =>

@@ -294,7 +294,7 @@ public static class DebugMcpContract
             }),
         Tool("disk_space_cleanup_probe",
             "Run isolated cleanup regression checks in the app. Does not clean user data.",
-            new() { ["scenario"] = Prop("string", "Scenario: accuracy | fast_file_ops | browser | nuget | user_dumps | queue | pause | progress | exit_guard | shadows | hibernation | drivers | graphics | installer_baseline | lcu | developer | ai_tools | app_caches | pnpm | selection | services | disk_cleanup | previous_installation | mft | large_size | confirm_dialog | move_confirm_dialog.") }),
+            new() { ["scenario"] = Prop("string", "Scenario: accuracy | fast_file_ops | browser | nuget | user_dumps | queue | pause | progress | exit_guard | shadows | hibernation | drivers | graphics | installer_baseline | lcu | developer | ai_tools | app_caches | pnpm | selection | services | disk_cleanup | previous_installation | reserved_storage | search_index | virtual_disk_compact | docker_build_cache | mft | large_size | confirm_dialog | move_confirm_dialog.") }),
         Tool("disk_space_clean_confirm_preview",
             "Render the Disk Space cleanup confirmation dialog to PNG and return layout metrics without cleaning anything or persisting theme/language overrides.",
             new()

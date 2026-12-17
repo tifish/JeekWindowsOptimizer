@@ -26,6 +26,10 @@ internal static class DiskSpaceCleanupProbe
         if (scenario == "services") return VerifyServiceRestoration();
         if (scenario == "disk_cleanup") return await DiskCleanupAsync();
         if (scenario == "previous_installation") return await PreviousInstallationAsync();
+        if (scenario == "reserved_storage") return await NewCleanupItemsProbe.RunReservedStorageAsync();
+        if (scenario == "search_index") return await NewCleanupItemsProbe.RunSearchIndexAsync();
+        if (scenario == "virtual_disk_compact") return await NewCleanupItemsProbe.RunVirtualDiskCompactAsync();
+        if (scenario == "docker_build_cache") return await NewCleanupItemsProbe.RunDockerBuildCacheAsync();
         if (scenario == "mft") return await Task.Run(MftAsync);
         if (scenario == "drivers")
         {

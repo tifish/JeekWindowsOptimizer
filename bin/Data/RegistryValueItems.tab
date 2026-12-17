@@ -149,9 +149,10 @@ Storage	DisableNtfs8Dot3NameCreation		HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSe
 Storage	IncreaseNtfsMemoryUsage		HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\FileSystem	NtfsMemoryUsage	int	0	2				TRUE	
 Performance	DisableBackgroundApps		HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\BackgroundAccessApplications	GlobalUserDisabled	int	0	1	TRUE				
 UpdatesAndMaintenance	DisableAutomaticMaintenance		HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Schedule\Maintenance	MaintenanceDisabled	int	0	1	TRUE				
-Power	DisablePowerThrottling		HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\Power\PowerThrottling	PowerThrottlingOff	int	0	1	TRUE			TRUE	
+UpdatesAndMaintenance	ExcludeWUDriversInQualityUpdate		HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate	ExcludeWUDriversInQualityUpdate	int	0	1	TRUE				
+Storage	EnableLongPaths		HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\FileSystem	LongPathsEnabled	int	0	1					
+Power	DisablePowerThrottling	Personal	HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\Power\PowerThrottling	PowerThrottlingOff	int	0	1	TRUE			TRUE	
 Performance	EnableHardwareAcceleratedGpuScheduling		HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\GraphicsDrivers	HwSchMode	int	1	2				TRUE	
-Performance	PreferProgramsProcessorScheduling		HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\PriorityControl	Win32PrioritySeparation	int	24	2					
 Privacy	DisableNearbySharing		HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\CDP	NearShareChannelUserAuthzPolicy	int	1	0					
 Privacy	DisableCloudClipboardSync		HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows\System	AllowCrossDeviceClipboard	int	1	0	TRUE		FALSE		
 	DisableCloudClipboardSync		HKEY_CURRENT_USER\Software\Microsoft\Clipboard	EnableCloudClipboard	int	0	0	TRUE				

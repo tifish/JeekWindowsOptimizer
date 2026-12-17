@@ -8,7 +8,7 @@ namespace JeekWindowsOptimizer;
 /// <summary>Fixed cache allowlists, with explicit user environment/configuration overrides.</summary>
 internal sealed class DeveloperCachePaths
 {
-    internal static readonly string[] Kinds = ["Pip", "Uv", "Npm", "Npx", "Yarn", "Bun", "Gradle", "GradleDistributions",
+    internal static readonly string[] Kinds = ["Pip", "Uv", "Conda", "Npm", "Npx", "Yarn", "Bun", "Gradle", "GradleDistributions",
         "Maven", "Cargo", "GoBuild", "GoMod", "Pub", "Playwright", "HuggingFace", "AzureFunctionsTools",
         "JetBrains", "VsComponentModel", "VsCode", "PackageCache", "PackageManagers"];
     internal string User { get; }
@@ -73,6 +73,7 @@ internal sealed class DeveloperCachePaths
     {
         "Pip" => [Override("PIP_CACHE_DIR", Path.Join(Local, "pip", "Cache"))],
         "Uv" => [Override("UV_CACHE_DIR", Path.Join(Local, "uv", "cache"))],
+        "Conda" => CondaRoots(),
         "Npm" => NpmRoots().SelectMany(root => new[] { Path.Join(root, "_cacache"), Path.Join(root, "_logs") }).ToArray(),
         "Npx" => NpmRoots().Select(root => Path.Join(root, "_npx")).ToArray(),
         "Yarn" => [Override("YARN_CACHE_FOLDER", Path.Join(Local, "Yarn", "Cache"))],
@@ -116,6 +117,31 @@ internal sealed class DeveloperCachePaths
         _environment("SCOOP_CACHE") is { Length: > 0 } cache
             ? Absolute(cache)
             : Path.Join(Override("SCOOP", Path.Join(User, "scoop")), "cache");
+
+    private string[] CondaRoots()
+    {
+        if (_environment("CONDA_PKGS_DIRS") is { Length: > 0 } env)
+        {
+            return env.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Select(Absolute)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToArray();
+        }
+
+        return
+        [
+            Path.Join(User, ".conda", "pkgs"),
+            Path.Join(User, "miniconda3", "pkgs"),
+            Path.Join(User, "anaconda3", "pkgs"),
+            Path.Join(User, "miniforge3", "pkgs"),
+            Path.Join(User, "mambaforge", "pkgs"),
+            Path.Join(Local, "miniconda3", "pkgs"),
+            Path.Join(Local, "anaconda3", "pkgs"),
+            Path.Join(Shared, "miniconda3", "pkgs"),
+            Path.Join(Shared, "anaconda3", "pkgs"),
+            Path.Join(Shared, "miniforge3", "pkgs"),
+        ];
+    }
 
     private string[] JetBrainsCaches()
     {

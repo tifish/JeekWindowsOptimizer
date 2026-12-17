@@ -87,6 +87,8 @@ public static class DiskSpaceItemManager
             new OldDriversCleanupItem(),
             new PreviousInstallationCleanupItem(),
             new ShadowCopiesCleanupItem(),
+            new ReservedStorageCleanupItem(),
+            new SearchIndexCleanupItem(),
             new HibernationDiskSpaceItem(),
 
             // Developer caches are separate from routine system cleanup; low-risk leftovers and download caches default checked.
@@ -96,6 +98,7 @@ public static class DiskSpaceItemManager
             // kind list, and slicing that list moves rows whenever a kind is added.
             new DeveloperCacheCleanupItem("Pip"),
             new DeveloperCacheCleanupItem("Uv"),
+            new DeveloperCacheCleanupItem("Conda"),
             new DeveloperCacheCleanupItem("Npm"),
             new DeveloperCacheCleanupItem("Npx"),
             new PnpmStoreCleanupItem(),
@@ -117,6 +120,8 @@ public static class DiskSpaceItemManager
             new AppCacheCleanupItem("ElectronAiEditors"),
             new DeveloperCacheCleanupItem("PackageCache"),
             new DeveloperCacheCleanupItem("PackageManagers"),
+            new DockerBuildCacheCleanupItem(),
+            new VirtualDiskCompactCleanupItem(),
 
             // AI CLI and developer tool historical versions & updater leftovers (keep latest only).
             new AiToolVersionCleanupItem("CodexStandalone"),

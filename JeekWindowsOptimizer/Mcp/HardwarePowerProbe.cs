@@ -291,19 +291,6 @@ internal static class HardwarePowerProbe
             OptimizationExecutionAffinity.ExclusiveBackground,
             () =>
             {
-                Check(
-                    MainViewModel.ResolvePowerThrottlingCategory(hasBattery: false)
-                        == OptimizationItemCategory.Default,
-                    "DisablePowerThrottling should be Default (Optimizing) when no battery",
-                    failures
-                );
-                Check(
-                    MainViewModel.ResolvePowerThrottlingCategory(hasBattery: true)
-                        == OptimizationItemCategory.Personal,
-                    "DisablePowerThrottling should be Personal when battery is present",
-                    failures
-                );
-
                 var probePath = $@"{SyntheticOverlayProbeKeyPrefix}\{Guid.NewGuid():N}";
                 using var hkcu = RegistryKey.OpenBaseKey(
                     RegistryHive.CurrentUser,
@@ -350,7 +337,7 @@ internal static class HardwarePowerProbe
                     );
 
                     sb.AppendLine(
-                        "synthetic_battery_and_ac_overlay_probe: checked PowerThrottling category split and AC-only overlay write preserving DC overlay."
+                        "synthetic_ac_overlay_probe: checked AC-only overlay write preserving DC overlay."
                     );
                 }
                 finally

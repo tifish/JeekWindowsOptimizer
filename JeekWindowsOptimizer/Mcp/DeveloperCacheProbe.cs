@@ -131,6 +131,15 @@ internal static class DeveloperCacheProbe
             Check(paths.Resolve("Playwright").Count == 0, "project-local Playwright browsers skipped");
             environment["UV_CACHE_DIR"] = Path.Join(root, "custom uv");
             Check(paths.Resolve("Uv").Single() == environment["UV_CACHE_DIR"], "uv environment override");
+            environment["CONDA_PKGS_DIRS"] = Path.Join(root, "conda1") + ";" + Path.Join(root, "conda2");
+            var condaResolved = paths.Resolve("Conda");
+            Check(condaResolved.Count == 2
+                && condaResolved[0] == Path.Join(root, "conda1")
+                && condaResolved[1] == Path.Join(root, "conda2"),
+                "CONDA_PKGS_DIRS multi-path override");
+            var condaItem = new DeveloperCacheCleanupItem("Conda", paths, () => false);
+            Check(condaItem.IsReclaimableUpperBound && !condaItem.IsChecked,
+                "Conda cleanup item reports upper bound and defaults unchecked");
             environment["GOPATH"] = Path.Join(root, "gopath1") + Path.PathSeparator + Path.Join(root, "gopath2");
             Check(paths.Resolve("GoMod").Single() == Path.Join(root, "gopath1", "pkg", "mod"), "GOPATH first entry for GoMod");
             environment["GOMODCACHE"] = Path.Join(root, "custom gomod");
@@ -165,9 +174,9 @@ internal static class DeveloperCacheProbe
                 "UnrealEngine cleanup kind removed");
             Check(items.All(i => !string.Equals(i.NameKey, "DeveloperUnrealEngineCleanupName", StringComparison.Ordinal)),
                 "UnrealEngine cleanup item not registered");
-            Check(developer.Count == DeveloperCachePaths.Kinds.Length + 3 + AiToolVersionCleanup.Kinds.Length + 1
+            Check(developer.Count == DeveloperCachePaths.Kinds.Length + 5 + AiToolVersionCleanup.Kinds.Length + 1
                 && developer.All(i => !i.HasExplicitCheckedChoice && i.IsChecked == expectedDefaultChecked.Contains(i.NameKey)),
-                "NuGet, AI tools, and Electron AI editor caches included with expected default checked states");
+                "NuGet, Docker build cache, virtual disk compact, AI tools, and Electron AI editor caches included with expected default checked states");
             return $"PASS developer: all {DeveloperCachePaths.Kinds.Length} caches measured/cleaned in isolation (UnrealEngine cleanup removed); settings, HF token, sources, IDE backups and installer metadata preserved; locked files/retry, process guard, links, protected/project overrides, npm/Maven/env paths, unique rows and expected default selections";
         }
         finally { Directory.Delete(root, recursive: true); }

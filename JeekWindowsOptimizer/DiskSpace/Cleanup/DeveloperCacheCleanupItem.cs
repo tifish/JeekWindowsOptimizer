@@ -10,6 +10,7 @@ public sealed class DeveloperCacheCleanupItem : DiskSpaceCleanupItem
     public override string NameKey => "Developer" + Kind + "CleanupName";
     public override string DescriptionKey => "Developer" + Kind + "CleanupDescription";
     protected override bool DefaultChecked => IsDefaultChecked(Kind);
+    public override bool IsReclaimableUpperBound => Kind == "Conda";
     public override bool RequiresCaution => Kind is "Maven" or "PackageCache";
     public override string? CleanupConfirmNote => Kind switch
     {
@@ -43,6 +44,7 @@ public sealed class DeveloperCacheCleanupItem : DiskSpaceCleanupItem
         {
             "Pip" => ["pip", "python", "pythonw"],
             "Uv" => ["uv", "uvx"],
+            "Conda" => ["conda", "mamba", "micromamba", "python", "pythonw"],
             "Npm" or "Npx" or "Yarn" => ["node"],
             "Bun" => ["bun"],
             "Gradle" or "GradleDistributions" or "Maven" => ["java", "javaw"],

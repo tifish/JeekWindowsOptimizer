@@ -110,6 +110,7 @@ internal static class NetworkAndPerformanceProbe
         VerifyRegisteredItems(vm, Check);
 
         await RunIsolatedRegistryProbeAsync(Check);
+        await RunIsolatedBuiltInLogicProbeAsync(Check);
         await RunIsolatedScheduledTaskProbeAsync(Check);
         await RunIsolatedNicLatencyProbeAsync(Check);
 
@@ -192,6 +193,110 @@ internal static class NetworkAndPerformanceProbe
             false,
             required: hasActionCenterTask
         );
+
+        // Verify newly added / adjusted optimization items across all categories.
+        var allByKey = new (string Category, List<OptimizationGroup> Groups)[]
+            {
+                ("Optimizing", vm.OptimizingGroups),
+                ("Antivirus", vm.AntivirusGroups),
+                ("Personal", vm.PersonalGroups),
+            }
+            .SelectMany(c => c.Groups.SelectMany(g => g.Items.Select(i => (c.Category, Item: i))))
+            .ToDictionary(x => x.Item.NameKey, x => x, StringComparer.Ordinal);
+
+        void AssertAnyItem(string key, string expectedCategory, string expectedGroup)
+        {
+            if (!allByKey.TryGetValue(key, out var entry))
+            {
+                check(false, $"item {key} is registered");
+                return;
+            }
+            check(
+                entry.Category == expectedCategory
+                    && entry.Item.GroupNameKey == expectedGroup
+                    && !string.IsNullOrWhiteSpace(entry.Item.Name)
+                    && !string.IsNullOrWhiteSpace(entry.Item.Description),
+                $"item {key} => [{expectedCategory}] {expectedGroup} localized"
+            );
+        }
+
+        AssertAnyItem("DisableDiagnosticPolicyServiceName", "Personal", "Services");
+        AssertAnyItem("DisablePowerThrottlingName", "Personal", "Power");
+        AssertAnyItem("PreferProgramsProcessorSchedulingName", "Optimizing", "Performance");
+        AssertAnyItem("ExcludeWUDriversInQualityUpdateName", "Optimizing", "UpdatesAndMaintenance");
+        AssertAnyItem("EnableLongPathsName", "Optimizing", "Storage");
+        AssertAnyItem("DisableSystemDriveBitLockerName", "Personal", "Storage");
+    }
+
+    private static async Task RunIsolatedBuiltInLogicProbeAsync(Action<bool, string> check)
+    {
+        // 1. PreferProgramsProcessorSchedulingItem bit-field evaluation (client vs server).
+        check(
+            PreferProgramsProcessorSchedulingItem.IsOptimizedValue(2, isClientWindows: true),
+            "Win32PrioritySeparation=2 on client Windows => optimized"
+        );
+        check(
+            PreferProgramsProcessorSchedulingItem.IsOptimizedValue(38, isClientWindows: true),
+            "Win32PrioritySeparation=38 (0x26) on client Windows => optimized"
+        );
+        check(
+            !PreferProgramsProcessorSchedulingItem.IsOptimizedValue(24, isClientWindows: true),
+            "Win32PrioritySeparation=24 (0x18) on client Windows => not optimized"
+        );
+        check(
+            !PreferProgramsProcessorSchedulingItem.IsOptimizedValue(2, isClientWindows: false),
+            "Win32PrioritySeparation=2 on Server Windows => not optimized"
+        );
+        check(
+            PreferProgramsProcessorSchedulingItem.IsOptimizedValue(38, isClientWindows: false),
+            "Win32PrioritySeparation=38 (0x26) on Server Windows => optimized"
+        );
+        check(
+            !PreferProgramsProcessorSchedulingItem.IsOptimizedValue(24, isClientWindows: false),
+            "Win32PrioritySeparation=24 (0x18) on Server Windows => not optimized"
+        );
+
+        // 2. DisableSystemDriveBitLockerItem CIM parsing, status classification, and synthetic toggle (never runs manage-bde).
+        check(
+            DisableSystemDriveBitLockerItem.ParseConversionStatus("0\r\n") == 0
+                && DisableSystemDriveBitLockerItem.ParseConversionStatus("NOT_SUPPORTED") == 0
+                && DisableSystemDriveBitLockerItem.ParseConversionStatus("NOT_FOUND") == 0
+                && DisableSystemDriveBitLockerItem.ParseConversionStatus("") == 0
+                && DisableSystemDriveBitLockerItem.ParseConversionStatus("1") == 1
+                && DisableSystemDriveBitLockerItem.ParseConversionStatus("3") == 3
+                && DisableSystemDriveBitLockerItem.ParseConversionStatus("garbage") is null,
+            "BitLocker ConversionStatus parser handles numeric, unsupported/missing, and invalid outputs"
+        );
+        check(
+            DisableSystemDriveBitLockerItem.IsOptimizedStatus(0)
+                && DisableSystemDriveBitLockerItem.IsOptimizedStatus(3)
+                && !DisableSystemDriveBitLockerItem.IsOptimizedStatus(1)
+                && !DisableSystemDriveBitLockerItem.IsOptimizedStatus(2)
+                && !DisableSystemDriveBitLockerItem.IsOptimizedStatus(4)
+                && !DisableSystemDriveBitLockerItem.IsOptimizedStatus(5)
+                && !DisableSystemDriveBitLockerItem.IsOptimizedStatus(null),
+            "BitLocker IsOptimizedStatus returns true only for 0 (decrypted) and 3 (decrypting)"
+        );
+
+        var decryptCalled = 0;
+        var controlPanelOpened = 0;
+        var syntheticBitLocker = new DisableSystemDriveBitLockerItem(
+            () => Task.FromResult<int?>(1),
+            () => { decryptCalled++; return Task.FromResult(true); },
+            () => controlPanelOpened++
+        );
+        check(
+            syntheticBitLocker.Category == OptimizationItemCategory.Personal,
+            "DisableSystemDriveBitLockerItem defaults to Personal category"
+        );
+        await syntheticBitLocker.Initialize();
+        check(!syntheticBitLocker.IsOptimized, "synthetic BitLocker status=1 initializes as not optimized");
+        var turnedOn = await syntheticBitLocker.SetIsOptimized(true);
+        check(turnedOn && syntheticBitLocker.IsOptimized && decryptCalled == 1,
+            "synthetic BitLocker optimize calls decrypt handler and flips to optimized");
+        var turnedOff = await syntheticBitLocker.SetIsOptimized(false);
+        check(!turnedOff && syntheticBitLocker.IsOptimized && controlPanelOpened == 1,
+            "synthetic BitLocker unoptimize opens Control Panel and returns false without flipping");
     }
 
     private static Task RunIsolatedRegistryProbeAsync(Action<bool, string> check)

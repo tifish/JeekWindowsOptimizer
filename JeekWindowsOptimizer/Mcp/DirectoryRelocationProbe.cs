@@ -217,7 +217,7 @@ internal static partial class DirectoryRelocationProbe
             CleanupDirectory(kfSandbox);
         }
 
-        // Dedicated migrators: WSL (no junction fallback), Docker (exact + ancestor + descendant), all 15 developer & game engine caches (exact + ancestor)
+        // Dedicated migrators: WSL (no junction fallback), Docker (exact + ancestor + descendant), all 18 developer & game engine caches (exact + ancestor)
         var wsl = RelocationPathMapper.Resolve($@"{local}\Packages\Ubuntu\LocalState", "D", ctx);
         Check(wsl.Route == RelocationRouteKind.DedicatedWsl && !wsl.AllowJunctionFallback,
             "WSL distro detected as DedicatedWsl with AllowJunctionFallback=false");
@@ -234,7 +234,7 @@ internal static partial class DirectoryRelocationProbe
         Check(dockerWslAncestor.Route == RelocationRouteKind.DedicatedDocker,
             "Docker\\wsl ancestor directory detected as DedicatedDocker");
 
-        Check(DeveloperCacheRelocationStorage.Specs.Length == 15, "15 dedicated cache relocation specs present");
+        Check(DeveloperCacheRelocationStorage.Specs.Length == 18, "18 dedicated cache relocation specs present");
         foreach (var spec in DeveloperCacheRelocationStorage.Specs)
         {
             var defPath = devStorage.GetDefaultLocation(spec.Kind);
@@ -274,7 +274,7 @@ internal static partial class DirectoryRelocationProbe
                 $"developer cache ancestor '{ancestorPath}' detected as DedicatedDeveloperCache (got {ancRoute.Route})");
         }
 
-        return "PASS path_rules: 6 user folders, KnownFolder restore plan, %USERPROFILE% subdirs, Alice2 & C:\\UserProfile boundaries, other-user/Public/Games/ProgramData, cross-drive/restore, WSL/Docker+ancestor/15 dev & game-engine caches+ancestor (incl. independent UE DDC & UE Zen)";
+        return "PASS path_rules: 6 user folders, KnownFolder restore plan, %USERPROFILE% subdirs, Alice2 & C:\\UserProfile boundaries, other-user/Public/Games/ProgramData, cross-drive/restore, WSL/Docker+ancestor/18 dev & game-engine caches+ancestor (incl. independent UE DDC & UE Zen)";
     }
 
     // -------------------- 2. guard --------------------

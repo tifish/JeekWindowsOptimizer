@@ -1,6 +1,6 @@
 GroupName	Name	Category	ServiceName	DefaultStartMode	TargetStartMode
 Services	DisableProgramCompatibilityAssistantService		PcaSvc	Automatic	Disabled
-Services	DisableDiagnosticPolicyService		DPS	Automatic	Disabled
+Services	DisableDiagnosticPolicyService	Personal	DPS	Automatic	Disabled
 Services	DisableWindowsSearchService		WSearch	Automatic	Disabled
 Services	DisableSysMainService		SysMain	Automatic	Disabled
 Services	DisableConnectedUserExperiencesAndTelemetryService		DiagTrack	Automatic	Disabled

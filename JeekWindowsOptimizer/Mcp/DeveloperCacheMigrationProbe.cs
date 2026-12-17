@@ -521,6 +521,104 @@ internal static class DeveloperCacheMigrationProbe
                 && mvnNotice.Message.Contains(Localizer.Get("DiskSpaceRelocationRestartMavenHint"), StringComparison.Ordinal),
                 "Maven-only notice uses Maven settings.xml hint");
 
+            // 7c. Junction-only mode (LmStudio): roundtrip default -> driveD -> driveE -> restore,
+            //     legacy path fallback, refusal when compat junction cannot be created, and dedicated notice text.
+            var lmDefault = Path.Join(user, ".lmstudio", "models");
+            var lmLegacy = Path.Join(user, ".cache", "lm-studio", "models");
+            Check(!storage.ShouldDiscover("LmStudio"), "LmStudio stays hidden when neither primary nor legacy directory exists");
+
+            // Legacy fallback path discovery when only .cache\lm-studio\models exists.
+            var lmLegacyFile = Write(Path.Join(lmLegacy, "legacy.gguf"), 512);
+            Check(storage.GetDefaultLocation("LmStudio") == lmLegacy && storage.ShouldDiscover("LmStudio"),
+                "LmStudio falls back to .cache\\lm-studio\\models when .lmstudio\\models is absent");
+            Directory.Delete(Path.Join(user, ".cache", "lm-studio"), recursive: true);
+
+            // Primary path roundtrip: default -> driveD -> driveE -> restore.
+            var lmModelFile = Write(Path.Join(lmDefault, "org", "model.gguf"), 4096);
+            Check(storage.GetDefaultLocation("LmStudio") == lmDefault
+                && storage.ShouldDiscover("LmStudio")
+                && storage.IsAtDefaultLocation("LmStudio", lmDefault),
+                "LmStudio discovers primary .lmstudio\\models at default location");
+
+            var lmItem = new DeveloperCacheRelocationItem("LmStudio", storage);
+            await lmItem.RefreshAsync();
+            Check(lmItem.MoveNotice.Contains(Localizer.Get("DeveloperRelocationJunctionOnlyNotice"), StringComparison.Ordinal)
+                && !lmItem.MoveNotice.Contains(Localizer.Get("DeveloperRelocationMavenNotice"), StringComparison.Ordinal),
+                "LmStudio MoveNotice uses junction-only notice rather than Maven notice");
+
+            var lmTargetD = Path.Join(driveD, "UserProfile", ".lmstudio", "models");
+            var lmTargetE = Path.Join(driveE, "UserProfile", ".lmstudio", "models");
+            var lmMoveD = await storage.MoveAsync("LmStudio", lmDefault, lmTargetD, isRestore: false, null, CancellationToken.None);
+            var (lmCurD, lmCfgD) = storage.ResolveCurrent("LmStudio");
+            Check(lmMoveD.CompatJunctionActive
+                && lmCfgD
+                && DeveloperCacheRelocationStorage.PathsEqual(lmCurD, lmTargetD)
+                && !storage.IsAtDefaultLocation("LmStudio", lmCurD)
+                && DeveloperCacheRelocationStorage.IsCompatJunctionTo(lmDefault, lmTargetD)
+                && File.Exists(Path.Join(lmTargetD, "org", "model.gguf"))
+                && new FileInfo(lmModelFile).Length == 4096,
+                "LmStudio move to driveD creates mandatory junction and preserves model data");
+
+            var lmMoveE = await storage.MoveAsync("LmStudio", lmTargetD, lmTargetE, isRestore: false, null, CancellationToken.None);
+            var (lmCurE, lmCfgE) = storage.ResolveCurrent("LmStudio");
+            Check(lmMoveE.CompatJunctionActive
+                && lmCfgE
+                && DeveloperCacheRelocationStorage.PathsEqual(lmCurE, lmTargetE)
+                && !storage.IsAtDefaultLocation("LmStudio", lmCurE)
+                && DeveloperCacheRelocationStorage.IsCompatJunctionTo(lmDefault, lmTargetE)
+                && File.Exists(Path.Join(lmTargetE, "org", "model.gguf"))
+                && !Directory.Exists(lmTargetD),
+                "LmStudio secondary move to driveE repoints junction and cleans up previous target");
+
+            await storage.MoveAsync("LmStudio", lmTargetE, lmDefault, isRestore: true, null, CancellationToken.None);
+            var (lmCurRestored, lmCfgRestored) = storage.ResolveCurrent("LmStudio");
+            Check(!lmCfgRestored
+                && DeveloperCacheRelocationStorage.PathsEqual(lmCurRestored, lmDefault)
+                && storage.IsAtDefaultLocation("LmStudio", lmCurRestored)
+                && !DirectoryJunction.Exists(lmDefault)
+                && FileSystemCleaner.IsPlainDirectoryPath(lmDefault)
+                && File.Exists(lmModelFile)
+                && new FileInfo(lmModelFile).Length == 4096
+                && !Directory.Exists(lmTargetE),
+                "LmStudio restore replaces junction with plain directory and preserves model data");
+
+            // Junction-only move must throw when compat junction cannot be created (e.g. reparse point in parent chain).
+            var realUserDir = Path.Join(root, "lmUserReal");
+            var linkUserDir = Path.Join(root, "lmUserLink");
+            Directory.CreateDirectory(realUserDir);
+            DirectoryJunction.Create(linkUserDir, realUserDir, overwrite: false);
+            try
+            {
+                var blockedStorage = new DeveloperCacheRelocationStorage(linkUserDir, local, roaming, shared, env, _ => false);
+                var blockedLmDefault = blockedStorage.GetDefaultLocation("LmStudio");
+                Write(Path.Join(blockedLmDefault, "blocked.gguf"), 256);
+                var junctionRefused = false;
+                try
+                {
+                    await blockedStorage.MoveAsync("LmStudio", blockedLmDefault, Path.Join(driveD, "BlockedLm"), isRestore: false, null, CancellationToken.None);
+                }
+                catch (IOException ex) when (ex.Message.Contains(Localizer.Get("DeveloperRelocationJunctionRequired"), StringComparison.Ordinal))
+                {
+                    junctionRefused = true;
+                }
+                Check(junctionRefused, "LmStudio refuses relocation when default path parent cannot host a compat junction");
+            }
+            finally
+            {
+                if (DirectoryJunction.Exists(linkUserDir))
+                    Directory.Delete(linkUserDir);
+            }
+
+            var lmNotice = MainViewModel.BuildPostRelocationNotice(
+                [
+                    new MainViewModel.CompletedDeveloperRelocation("LmStudio", "LM Studio", DiskSpaceRelocationItem.DeveloperRelocationGroup, null, lmTargetD, IsRestore: false, CompatJunctionCreated: true),
+                ],
+                failedCount: 0);
+            Check(lmNotice is { } junctionOnlyNotice
+                && junctionOnlyNotice.Message.Contains(Localizer.Get("DiskSpaceRelocationRestartJunctionOnlyHint"), StringComparison.Ordinal)
+                && !junctionOnlyNotice.Message.Contains(Localizer.Get("DiskSpaceRelocationRestartMavenHint"), StringComparison.Ordinal),
+                "LmStudio-only post-relocation notice uses junction-only hint rather than Maven hint");
+
             // 8. Group target drive selector: SSD preference for all relocation groups, single-item header hiding,
             //    saved drive precedence, bulk sync across rows, and MachineSettings roundtrip.
             var cleanupGroup = new DiskSpaceGroup("DiskSpaceCleanup", [new TempFilesCleanupItem()]);

@@ -681,7 +681,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
     public long StorePackageSnapshotMilliseconds => MicrosoftStore.InitializeMilliseconds;
     public long StoreSnapshotWaitMilliseconds { get; private set; }
     public long DataLoadMilliseconds { get; private set; }
-    public long BatteryCheckMilliseconds { get; private set; }
     public long DetectionMilliseconds { get; private set; }
 
     private async Task InitializeItems()
@@ -722,14 +721,10 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 var totalStopwatch = Stopwatch.StartNew();
 
                 // The Store snapshot (Windows PowerShell session, several seconds) already started
-                // in App; it overlaps the battery query, data loads and detection.
+                // in App; it overlaps the data loads and detection.
                 var storeSnapshot = MeasureAsync(
                     MicrosoftStore.Initialize(),
                     ms => StoreSnapshotWaitMilliseconds = ms
-                );
-                var batteryCheck = MeasureAsync(
-                    Battery.HasBatteryAsync(),
-                    ms => BatteryCheckMilliseconds = ms
                 );
                 await Task.WhenAll(
                     RegistryItemManager.Load(),
@@ -741,10 +736,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 );
                 DataLoadMilliseconds = totalStopwatch.ElapsedMilliseconds;
 
-                // Global power-throttling disable affects battery life, so on battery-equipped PCs
-                // move it to Personal rather than hiding it (supports plugged-in laptop / UPS desktop use).
                 // AC-only power plan tweaks and wired Ethernet power saving are shown for all PCs.
-                var hasBattery = await batteryCheck;
                 var (hasPhysicalWiredEthernet, hasTunablePhysicalNetworkAdapters) =
                     await OptimizationExecutionScheduler.RunAsync(
                         OptimizationExecutionAffinity.Background,
@@ -755,11 +747,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
                     );
 
                 foreach (var item in RegistryItemManager.Items)
-                {
-                    if (item.NameKey is "DisablePowerThrottlingName")
-                        item.Category = ResolvePowerThrottlingCategory(hasBattery);
                     AddOptimizationItem(item);
-                }
 
                 foreach (var item in DriverItemManager.Items)
                     AddOptimizationItem(item);
@@ -789,6 +777,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 AddOptimizationItem(new DisableHibernationItem());
                 AddOptimizationItem(new DisableNtfsLastAccessUpdateItem());
                 AddOptimizationItem(new EnableNtfsTrimItem());
+                AddOptimizationItem(new DisableSystemDriveBitLockerItem());
+                AddOptimizationItem(new PreferProgramsProcessorSchedulingItem());
                 AddOptimizationItem(new DisableVbsItem());
                 AddOptimizationItem(new DisableSearchHistoryItem());
 
@@ -823,7 +813,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
                 ItemsInitializationMilliseconds = totalStopwatch.ElapsedMilliseconds;
                 Log.ZLogInformation(
-                    $"Optimization items initialized in {ItemsInitializationMilliseconds} ms (data load {DataLoadMilliseconds} ms, battery {BatteryCheckMilliseconds} ms, detection {DetectionMilliseconds} ms, store snapshot {StorePackageSnapshotMilliseconds} ms, waited {StoreSnapshotWaitMilliseconds} ms)"
+                    $"Optimization items initialized in {ItemsInitializationMilliseconds} ms (data load {DataLoadMilliseconds} ms, detection {DetectionMilliseconds} ms, store snapshot {StorePackageSnapshotMilliseconds} ms, waited {StoreSnapshotWaitMilliseconds} ms)"
                 );
             }
             finally
@@ -847,11 +837,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
             IsBusy = false;
             SetStatus("InitializationFailed");
         }
-    }
-
-    internal static OptimizationItemCategory ResolvePowerThrottlingCategory(bool hasBattery)
-    {
-        return hasBattery ? OptimizationItemCategory.Personal : OptimizationItemCategory.Default;
     }
 
     private bool CanRefreshOptimizationItemStates() => !IsBusy && IsOptimizationTabSelected;

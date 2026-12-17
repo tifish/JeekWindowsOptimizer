@@ -1005,9 +1005,9 @@ public partial class MainViewModel
         var hasDevEnvVar = entries.Any(e =>
             e.GroupNameKey != DiskSpaceRelocationItem.GameEngineRelocationGroup
             && !string.IsNullOrWhiteSpace(e.EnvVarName));
-        var hasMavenOnly = !hasDevEnvVar && entries.Any(e =>
-            e.GroupNameKey != DiskSpaceRelocationItem.GameEngineRelocationGroup
-            && string.IsNullOrWhiteSpace(e.EnvVarName));
+        var hasMavenOnly = !hasDevEnvVar && entries.Any(e => e.Kind == "Maven");
+        var hasJunctionOnly = !hasGameEngine && !hasDevEnvVar && !hasMavenOnly
+            && entries.Any(e => DeveloperCacheRelocationStorage.GetSpec(e.Kind).JunctionOnly);
 
         if (hasGameEngine && hasDevEnvVar)
         {
@@ -1029,6 +1029,11 @@ public partial class MainViewModel
         {
             lines.Add("");
             lines.Add(Localizer.Get("DiskSpaceRelocationRestartMavenHint"));
+        }
+        else if (hasJunctionOnly)
+        {
+            lines.Add("");
+            lines.Add(Localizer.Get("DiskSpaceRelocationRestartJunctionOnlyHint"));
         }
 
         if (failedCount > 0)
