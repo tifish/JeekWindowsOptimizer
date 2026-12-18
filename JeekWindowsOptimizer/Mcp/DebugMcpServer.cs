@@ -227,6 +227,11 @@ internal static class DebugMcpServer
             var text = await DirectoryRelocationProbe.RunAsync(args["scenario"]?.GetValue<string>() ?? "all");
             return ToolText(text, isError: !text.StartsWith("ALL PASSED", StringComparison.Ordinal));
         });
+        host.AddTool("directory_lock_probe", async args =>
+        {
+            var text = await DirectoryLockProbe.RunAsync(args["scenario"]?.GetValue<string>() ?? "all");
+            return ToolText(text, isError: !text.StartsWith("ALL PASSED", StringComparison.Ordinal));
+        });
         host.AddTool("disk_space_tree_action", DiskSpaceTreeActionAsync);
         host.AddTool("disk_space_select_subview", DiskSpaceSelectSubViewAsync);
         host.AddTool("disk_space_tree_switch_timings", DiskSpaceTreeSwitchTimingsAsync);

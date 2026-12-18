@@ -1892,6 +1892,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
         if (_switchingStorageLocation)
             return;
         _switchingStorageLocation = true;
+        var moveFiles = false;
+        var oldRoot = AppSettingsStore.CurrentRoamingConfigDir;
         try
         {
             var current = AppSettingsStore.EffectiveStorageLocation;
@@ -1908,7 +1910,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
             if (isSameLocation)
                 return;
 
-            bool moveFiles;
             if (current == StorageLocation.ProgramDirectory)
             {
                 var result = await ShowMessageDialogAsync(
@@ -1935,13 +1936,23 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 moveFiles = result == ButtonResult.Yes;
             }
 
+            if (moveFiles)
+            {
+                var lockOutcome = await EnsureDirectoriesUnlockedBeforeMigrationAsync([oldRoot]);
+                if (lockOutcome == DirectoryLockCheckOutcome.Cancelled)
+                    return;
+            }
+
             await AppSettingsStore.SwitchStorageLocationAsync(newLocation, customDir, moveFiles, ChooseStorageConflictAsync);
         }
         catch (Exception ex)
         {
             Log.ZLogError(ex, $"Failed to switch storage location");
+            var errorDetail = moveFiles
+                ? FileLockDetector.AppendFileLockAttribution(ex.Message, oldRoot, ex)
+                : ex.Message;
             await ShowMessageDialogAsync(Localizer.Get("StorageSwitchTitle"),
-                string.Format(Localizer.Get("StorageSwitchFailed"), ex.Message),
+                string.Format(Localizer.Get("StorageSwitchFailed"), errorDetail),
                 ButtonEnum.Ok, MsBox.Avalonia.Enums.Icon.Warning);
         }
         finally

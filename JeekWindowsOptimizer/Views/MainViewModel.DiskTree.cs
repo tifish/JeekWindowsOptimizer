@@ -779,6 +779,16 @@ public partial class MainViewModel : IDiskTreeCommandHost
         if (result != DiskTreeRelocateDialogResult.Confirmed)
             return;
 
+        var lockDirs = new List<string> { plan.SourcePath };
+        if (plan.IsSourceJunction && !string.IsNullOrWhiteSpace(plan.CurrentJunctionTarget))
+            lockDirs.Add(plan.CurrentJunctionTarget);
+        if (!string.IsNullOrWhiteSpace(plan.Route.CurrentRelocatedTarget))
+            lockDirs.Add(plan.Route.CurrentRelocatedTarget);
+
+        var lockOutcome = await EnsureDirectoriesUnlockedBeforeMigrationAsync(lockDirs, dialogOwner);
+        if (lockOutcome == DirectoryLockCheckOutcome.Cancelled)
+            return;
+
         var chosenDrive = action == DiskPathAction.Restore
             ? sourceRoot
             : dialogVm.SelectedDrive?.Root ?? initialDrive;
@@ -790,7 +800,8 @@ public partial class MainViewModel : IDiskTreeCommandHost
             confirmHighRisk: true,
             allowJunctionForDedicated: dialogVm.AllowJunctionFallbackChecked,
             targetTreeIndex: treeIndex,
-            showCompletionNotice: true
+            showCompletionNotice: true,
+            skipPreLockCheck: lockOutcome == DirectoryLockCheckOutcome.ProceedIgnoringLocks
         );
 
         if (!outcome.Succeeded && !outcome.Cancelled && !string.IsNullOrWhiteSpace(outcome.Error))

@@ -1,5 +1,8 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.ServiceProcess;
+using Jeek.Avalonia.Localization;
 using JeekWindowsOptimizer.Startup;
 using Microsoft.Win32;
 using Microsoft.Win32.SafeHandles;
@@ -22,34 +25,248 @@ internal readonly record struct RegisteredServiceMatch(
     bool IsRunning
 );
 
+internal enum DirectoryLockProcessKind
+{
+    Normal = 0,
+    Explorer = 1,
+    StoppableService = 2,
+    CriticalSystem = 3,
+    ProtectedProcess = 4,
+    CriticalService = 5,
+}
+
+internal sealed record DirectoryLockServiceInfo(
+    string ServiceName,
+    string DisplayName,
+    bool AcceptsStop,
+    bool IsSharedProcess
+);
+
+internal sealed record DirectoryLockProcess(
+    int ProcessId,
+    string ProcessName,
+    string DisplayName,
+    string? ExecutablePath,
+    IReadOnlyList<DirectoryLockServiceInfo> Services,
+    IReadOnlyList<string> SamplePaths,
+    int TotalLockedHandleCount,
+    bool IsCritical,
+    bool IsProtected,
+    bool IsExplorer,
+    bool CanTerminate,
+    string? CannotTerminateReasonKey,
+    DirectoryLockProcessKind Kind,
+    string DetectionSource
+);
+
+internal sealed record ProcessTerminationResult(
+    bool Succeeded,
+    bool ExplorerRestarted = false,
+    bool ServiceStopped = false,
+    bool AlreadyExited = false,
+    string? ErrorMessage = null
+);
+
 /// <summary>
-///     Detects running processes and registered Windows services that reference or hold open handles
-///     inside a file or directory, combining Windows Restart Manager (<c>RmStartSession</c> /
-///     <c>RmRegisterResources</c> / <c>RmGetList</c>), process executable path matching
-///     (<c>QueryFullProcessImageNameW</c>), and <c>HKLM\SYSTEM\CurrentControlSet\Services</c> inspection.
+///     Native AOT-safe directory/file lock detector and process terminator:
+///     1. Primary pre-migration scan: <c>NtQuerySystemInformation(SystemExtendedHandleInformation)</c>
+///        with <c>SeDebugPrivilege</c>, filtering File objects by <c>GetFileType == FILE_TYPE_DISK</c>
+///        with per-handle timeout protection, matching normalized final paths against target directory
+///        prefixes (catches open files, directory handles, and process working-directory locks).
+///     2. Supplementary attribution: Windows Restart Manager (<c>rstrtmgr.dll</c>) for precise
+///        in-migration file sharing-violation attribution, plus <c>QueryFullProcessImageNameW</c>
+///        and SCM active-service mapping (<c>EnumServicesStatusExW</c>).
 /// </summary>
 internal static partial class FileLockDetector
 {
+    private const uint ProcessTerminate = 0x0001;
+    private const uint ProcessDupHandle = 0x0040;
     private const uint ProcessQueryLimitedInformation = 0x1000;
-    private const uint FileReadData = 0x00000001;
+    private const uint DuplicateSameAccess = 0x00000002;
+    private const uint FileTypeDisk = 0x0001;
+    private const uint FileNameNormalized = 0x00000000;
+    private const uint VolumeNameDos = 0x00000000;
+    private const uint FileFlagBackupSemantics = 0x02000000;
+    private const uint FileShareAll = 0x00000007;
     private const uint OpenExisting = 3;
-    private const uint FileFlagOpenReparsePoint = 0x00200000;
+
+    private const int SystemExtendedHandleInformation = 64;
+    private const int ProcessProtectionInformation = 61;
+    private const int StatusInfoLengthMismatch = unchecked((int)0xC0000004);
+
+    private const uint TokenAdjustPrivileges = 0x0020;
+    private const uint TokenQuery = 0x0008;
+    private const uint SePrivilegeEnabled = 0x00000002;
+
+    private const uint ScManagerEnumerateService = 0x0004;
+    private const uint ScManagerConnect = 0x0001;
+    private const uint ServiceWin32 = 0x00000030;
+    private const uint ServiceWin32ShareProcess = 0x00000020;
+    private const uint ServiceActive = 0x00000001;
+    private const uint ServiceAcceptStop = 0x00000001;
+
+    private const int ErrorAccessDenied = 5;
     private const int ErrorSharingViolation = 32;
     private const int ErrorLockViolation = 33;
     private const int ErrorMoreData = 234;
+    private const int ErrorUserMappedFile = 1224;
 
-    private const int MaxCandidateFilesToProbe = 512;
     private const int MaxLockedFilesForRm = 32;
-    private const int DirectoryProbeBudgetMs = 450;
+    private const int MaxSamplePathsPerProcess = 5;
+    private const int DefaultPerHandleTimeoutMs = 150;
+    private const int DefaultTotalBudgetMs = 5000;
+    private const int MaxHandleSnapshotBytes = 256 * 1024 * 1024;
 
+    private static readonly HashSet<string> CriticalProcessNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Idle",
+        "System",
+        "Registry",
+        "MemCompression",
+        "Secure System",
+        "smss",
+        "csrss",
+        "wininit",
+        "winlogon",
+        "lsass",
+        "lsaiso",
+        "services",
+        "fontdrvhost",
+        "ntoskrnl",
+        "dwm",
+        "sihost",
+    };
+
+    private static readonly HashSet<string> CriticalServiceNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "RpcSs",
+        "RpcEptMapper",
+        "DcomLaunch",
+        "LSM",
+        "SamSs",
+        "PlugPlay",
+        "Power",
+        "BrokerInfrastructure",
+        "SystemEventsBroker",
+        "EventLog",
+        "BFE",
+        "mpssvc",
+        "ProfSvc",
+        "UserManager",
+        "WinDefend",
+        "SecurityHealthService",
+        "WdNisSvc",
+        "MDCoreSvc",
+        "CryptSvc",
+        "Schedule",
+        "TrustedInstaller",
+        "Winmgmt",
+        "Netman",
+        "nsi",
+        "Dhcp",
+        "Dnscache",
+        "LanmanServer",
+        "LanmanWorkstation",
+        "Appinfo",
+        "StateRepository",
+    };
+
+    private static int _debugPrivilegeAttempted;
     private static readonly Lock ServiceCacheLock = new();
     private static long _serviceCacheTick;
     private static List<(string Name, string DisplayName, string ExpandedImagePath)> _cachedServices = [];
     private const long ServiceCacheTtlMs = 15_000;
 
     /// <summary>
-    ///     Detects running processes whose executable sits inside <paramref name="path" /> or that hold
-    ///     open file handles reported by Windows Restart Manager.
+    ///     Primary pre-migration directory lock scan for one path.
+    /// </summary>
+    public static List<DirectoryLockProcess> DetectDirectoryLocks(
+        string path,
+        bool includeCurrentProcess = false,
+        CancellationToken cancellationToken = default,
+        int perHandleTimeoutMs = DefaultPerHandleTimeoutMs,
+        int totalBudgetMs = DefaultTotalBudgetMs
+    ) => string.IsNullOrWhiteSpace(path)
+        ? []
+        : DetectDirectoryLocks([path], includeCurrentProcess, cancellationToken, perHandleTimeoutMs, totalBudgetMs);
+
+    /// <summary>
+    ///     Primary pre-migration directory lock scan across one or more target directories in a single
+    ///     system handle-table pass. Aggregates results per process with service mapping, safety
+    ///     classification, and representative locked paths.
+    /// </summary>
+    public static List<DirectoryLockProcess> DetectDirectoryLocks(
+        IReadOnlyList<string> paths,
+        bool includeCurrentProcess = false,
+        CancellationToken cancellationToken = default,
+        int perHandleTimeoutMs = DefaultPerHandleTimeoutMs,
+        int totalBudgetMs = DefaultTotalBudgetMs
+    )
+    {
+        var prefixes = BuildNormalizedTargetPrefixes(paths);
+        if (prefixes.Count == 0)
+            return [];
+
+        EnsureDebugPrivilege();
+
+        var currentPid = Environment.ProcessId;
+        var aggregated = new Dictionary<int, ProcessLockAccumulator>();
+        var deadline = Environment.TickCount64 + Math.Max(500, totalBudgetMs);
+
+        // 1. Primary: SystemExtendedHandleInformation prefix scan (catches files, dir handles, CWD locks).
+        ScanSystemHandleTable(
+            prefixes,
+            aggregated,
+            includeCurrentProcess,
+            currentPid,
+            Math.Clamp(perHandleTimeoutMs, 30, 2000),
+            deadline,
+            cancellationToken
+        );
+
+        // 2. Executable image path match (catches running executables inside the directory even if handle dup failed).
+        DetectProcessesByExecutablePath(prefixes, aggregated, includeCurrentProcess, currentPid, cancellationToken);
+
+        // 3. If any target is a single file, also consult Restart Manager as a fast supplementary check.
+        var directFiles = prefixes.Where(File.Exists).Take(MaxLockedFilesForRm).ToList();
+        if (directFiles.Count > 0 && !cancellationToken.IsCancellationRequested)
+        {
+            var rmMatches = QueryRestartManagerForFiles(directFiles, includeCurrentProcess);
+            foreach (var m in rmMatches)
+            {
+                var acc = GetOrCreateAccumulator(aggregated, m.ProcessId);
+                acc.AddSource("RestartManager");
+                if (!string.IsNullOrWhiteSpace(m.ApplicationName))
+                    acc.HintDisplayName ??= m.ApplicationName;
+                if (!string.IsNullOrWhiteSpace(m.ExecutablePath))
+                    acc.ExecutablePath ??= m.ExecutablePath;
+                if (!string.IsNullOrWhiteSpace(m.LockedSamplePath))
+                    acc.AddPath(m.LockedSamplePath);
+            }
+        }
+
+        if (aggregated.Count == 0)
+            return [];
+
+        // 4. Map active Windows services by PID and classify every matched process.
+        var servicesByPid = EnumerateActiveServicesByPid();
+        var results = new List<DirectoryLockProcess>(aggregated.Count);
+        foreach (var (pid, acc) in aggregated)
+        {
+            results.Add(BuildLockProcess(pid, acc, servicesByPid, currentPid));
+        }
+
+        return results
+            .OrderByDescending(p => p.CanTerminate)
+            .ThenBy(p => p.IsExplorer ? 1 : 0)
+            .ThenBy(p => p.ProcessName, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(p => p.ProcessId)
+            .ToList();
+    }
+
+    /// <summary>
+    ///     Compatibility entry point used by <see cref="DiskPathGuard" /> and
+    ///     <see cref="DirectoryJunctionRelocator" />.
     /// </summary>
     public static List<LockingProcessInfo> DetectLockingProcesses(
         string path,
@@ -60,28 +277,16 @@ internal static partial class FileLockDetector
         if (string.IsNullOrWhiteSpace(path))
             return [];
 
-        string normalized;
-        try
-        {
-            normalized = DirectoryJunction.NormalizeDisplayPath(path);
-        }
-        catch
-        {
-            return [];
-        }
-
-        var results = new Dictionary<int, LockingProcessInfo>();
-        var currentPid = Environment.ProcessId;
-
-        // 1. Running processes whose executable image sits inside this path.
-        DetectProcessesByExecutablePath(normalized, results, includeCurrentProcess, currentPid, cancellationToken);
-
-        // 2. Restart Manager lock detection on the file or locked files inside the directory.
-        var filesToQuery = CollectFilesForRestartManager(normalized, cancellationToken);
-        if (filesToQuery.Count > 0)
-            QueryRestartManager(filesToQuery, results, includeCurrentProcess, currentPid);
-
-        return results.Values
+        var detailed = DetectDirectoryLocks(path, includeCurrentProcess, cancellationToken);
+        return detailed
+            .Select(p => new LockingProcessInfo(
+                p.ProcessId,
+                p.ProcessName,
+                p.DisplayName,
+                p.ExecutablePath,
+                p.DetectionSource,
+                p.SamplePaths.FirstOrDefault()
+            ))
             .OrderBy(p => p.ProcessName, StringComparer.OrdinalIgnoreCase)
             .ThenBy(p => p.ProcessId)
             .ToList();
@@ -129,6 +334,14 @@ internal static partial class FileLockDetector
         return matches;
     }
 
+    /// <summary>Queries Restart Manager directly for a single locked file path.</summary>
+    internal static List<LockingProcessInfo> QueryRestartManagerForFile(
+        string filePath,
+        bool includeCurrentProcess = false
+    ) => string.IsNullOrWhiteSpace(filePath)
+        ? []
+        : QueryRestartManagerForFiles([filePath], includeCurrentProcess);
+
     /// <summary>Queries Restart Manager directly for a known set of file paths.</summary>
     internal static List<LockingProcessInfo> QueryRestartManagerForFiles(
         IReadOnlyList<string> filePaths,
@@ -138,12 +351,1098 @@ internal static partial class FileLockDetector
         var results = new Dictionary<int, LockingProcessInfo>();
         if (filePaths.Count > 0)
             QueryRestartManager(filePaths, results, includeCurrentProcess, Environment.ProcessId);
-        return results.Values.ToList();
+        return results.Values
+            .OrderBy(p => p.ProcessName, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(p => p.ProcessId)
+            .ToList();
+    }
+
+    /// <summary>Returns true when <paramref name="ex" /> indicates a file sharing, lock, or access-denied failure.</summary>
+    internal static bool IsLikelyLockException(Exception ex)
+    {
+        var win32 = ex.HResult & 0xFFFF;
+        if (win32 is ErrorSharingViolation or ErrorLockViolation or ErrorAccessDenied or ErrorUserMappedFile)
+            return true;
+        return ex is IOException or UnauthorizedAccessException;
+    }
+
+    /// <summary>
+    ///     Enriches a migration error message with precise locking-process attribution via Restart Manager
+    ///     (for specific files) or handle-table scan (for directories), when the exception is a lock/sharing failure.
+    /// </summary>
+    internal static string AppendFileLockAttribution(
+        string baseMessage,
+        string? fileOrDirPath,
+        Exception ex,
+        bool includeCurrentProcess = false
+    )
+    {
+        if (string.IsNullOrWhiteSpace(fileOrDirPath) || !IsLikelyLockException(ex))
+            return baseMessage;
+
+        try
+        {
+            var normalized = DirectoryJunction.NormalizeDisplayPath(FastFileOperations.StripExtendedPrefix(fileOrDirPath));
+            var formattedProcesses = DescribeLockingProcessesForPath(normalized, includeCurrentProcess);
+            if (string.IsNullOrWhiteSpace(formattedProcesses))
+                return baseMessage;
+
+            var template = Localizer.Get("DirectoryLockErrorAttribution");
+            if (string.IsNullOrWhiteSpace(template) || template == "DirectoryLockErrorAttribution")
+                template = "Locked by: {0}";
+
+            return $"{baseMessage} ({string.Format(template, formattedProcesses)})";
+        }
+        catch
+        {
+            return baseMessage;
+        }
+    }
+
+    internal static string? DescribeLockingProcessesForPath(string normalizedPath, bool includeCurrentProcess = false)
+    {
+        if (File.Exists(normalizedPath))
+        {
+            var rmLocks = QueryRestartManagerForFile(normalizedPath, includeCurrentProcess);
+            if (rmLocks.Count > 0)
+                return FormatLockingProcessSummary(rmLocks);
+
+            // Fallback to handle scan if RM returned nothing (e.g. non-standard handle or kernel lock).
+            var handleLocks = DetectDirectoryLocks(normalizedPath, includeCurrentProcess, totalBudgetMs: 1200);
+            if (handleLocks.Count > 0)
+                return FormatDirectoryLockSummary(handleLocks);
+            return null;
+        }
+
+        if (Directory.Exists(normalizedPath))
+        {
+            var dirLocks = DetectDirectoryLocks(normalizedPath, includeCurrentProcess, totalBudgetMs: 1500);
+            if (dirLocks.Count > 0)
+                return FormatDirectoryLockSummary(dirLocks);
+        }
+
+        return null;
+    }
+
+    private static string FormatLockingProcessSummary(IReadOnlyList<LockingProcessInfo> locks)
+    {
+        var items = locks.Take(5).Select(p =>
+            !string.IsNullOrWhiteSpace(p.ApplicationName)
+            && !string.Equals(p.ApplicationName, p.ProcessName, StringComparison.OrdinalIgnoreCase)
+                ? $"{p.ApplicationName} [{p.ProcessName}, PID {p.ProcessId}]"
+                : $"{p.ProcessName} (PID {p.ProcessId})"
+        );
+        var joined = string.Join(", ", items);
+        return locks.Count > 5 ? $"{joined} (+{locks.Count - 5})" : joined;
+    }
+
+    private static string FormatDirectoryLockSummary(IReadOnlyList<DirectoryLockProcess> locks)
+    {
+        var items = locks.Take(5).Select(p =>
+            !string.IsNullOrWhiteSpace(p.DisplayName)
+            && !string.Equals(p.DisplayName, p.ProcessName, StringComparison.OrdinalIgnoreCase)
+                ? $"{p.DisplayName} [{p.ProcessName}, PID {p.ProcessId}]"
+                : $"{p.ProcessName} (PID {p.ProcessId})"
+        );
+        var joined = string.Join(", ", items);
+        return locks.Count > 5 ? $"{joined} (+{locks.Count - 5})" : joined;
+    }
+
+    /// <summary>
+    ///     Safely terminates a non-critical locking process, stops a stoppable Windows service via SCM
+    ///     (to prevent immediate respawn), or terminates and restarts <c>explorer.exe</c>.
+    /// </summary>
+    public static Task<ProcessTerminationResult> TerminateLockingProcessAsync(
+        DirectoryLockProcess target,
+        CancellationToken cancellationToken = default
+    ) => Task.Run(() => TerminateLockingProcessCore(target, cancellationToken), CancellationToken.None);
+
+    private static ProcessTerminationResult TerminateLockingProcessCore(
+        DirectoryLockProcess target,
+        CancellationToken cancellationToken
+    )
+    {
+        if (!target.CanTerminate || target.IsCritical || target.ProcessId <= 4 || target.ProcessId == Environment.ProcessId)
+        {
+            var reason = !string.IsNullOrWhiteSpace(target.CannotTerminateReasonKey)
+                ? Localizer.Get(target.CannotTerminateReasonKey)
+                : Localizer.Get("DirectoryLockReasonCritical");
+            return new ProcessTerminationResult(false, ErrorMessage: reason);
+        }
+
+        // 1. Stoppable Windows service: stop cleanly through SCM first so recovery doesn't respawn it immediately.
+        if (target.Kind == DirectoryLockProcessKind.StoppableService && target.Services.Count > 0)
+        {
+            var stoppedAll = true;
+            string? lastError = null;
+            foreach (var svc in target.Services)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                try
+                {
+                    using var controller = new ServiceController(svc.ServiceName);
+                    if (controller.Status is not (ServiceControllerStatus.Stopped or ServiceControllerStatus.StopPending))
+                    {
+                        if (!controller.CanStop)
+                        {
+                            stoppedAll = false;
+                            lastError = string.Format(Localizer.Get("DirectoryLockServiceStopFailed"), svc.ServiceName);
+                            continue;
+                        }
+                        controller.Stop();
+                    }
+                    controller.WaitForStatus(ServiceControllerStatus.Stopped, TimeSpan.FromSeconds(6));
+                }
+                catch (Exception ex)
+                {
+                    stoppedAll = false;
+                    lastError = $"{svc.ServiceName}: {ex.Message}";
+                }
+            }
+
+            if (stoppedAll)
+            {
+                WaitForProcessExitBestEffort(target.ProcessId, 2000);
+                return new ProcessTerminationResult(true, ServiceStopped: true);
+            }
+
+            return new ProcessTerminationResult(
+                false,
+                ErrorMessage: lastError ?? Localizer.Get("DirectoryLockTerminateFailedGeneric")
+            );
+        }
+
+        // 2. Normal process or explorer.exe
+        try
+        {
+            using var proc = Process.GetProcessById(target.ProcessId);
+
+            // Guard against PID reuse between scan and kill.
+            var liveName = SafeProcessName(proc, TryGetProcessImagePath(target.ProcessId));
+            if (!string.IsNullOrWhiteSpace(target.ProcessName)
+                && !string.Equals(liveName, target.ProcessName, StringComparison.OrdinalIgnoreCase))
+            {
+                return new ProcessTerminationResult(true, AlreadyExited: true);
+            }
+
+            // Re-check OS critical flag right before terminating.
+            if (IsOsProcessCritical(target.ProcessId))
+            {
+                return new ProcessTerminationResult(false, ErrorMessage: Localizer.Get("DirectoryLockReasonCritical"));
+            }
+
+            proc.Kill(entireProcessTree: false);
+            proc.WaitForExit(3500);
+        }
+        catch (ArgumentException)
+        {
+            // Process already exited.
+            return new ProcessTerminationResult(true, AlreadyExited: true);
+        }
+        catch (Win32Exception ex)
+        {
+            var msg = ex.NativeErrorCode == ErrorAccessDenied
+                ? Localizer.Get("DirectoryLockTerminateAccessDenied")
+                : ex.Message;
+            return new ProcessTerminationResult(false, ErrorMessage: msg);
+        }
+        catch (InvalidOperationException)
+        {
+            return new ProcessTerminationResult(true, AlreadyExited: true);
+        }
+        catch (Exception ex)
+        {
+            return new ProcessTerminationResult(false, ErrorMessage: ex.Message);
+        }
+
+        if (target.IsExplorer)
+        {
+            var restarted = EnsureExplorerRestarted(cancellationToken);
+            return new ProcessTerminationResult(true, ExplorerRestarted: restarted);
+        }
+
+        return new ProcessTerminationResult(true);
+    }
+
+    private static void WaitForProcessExitBestEffort(int pid, int timeoutMs)
+    {
+        try
+        {
+            using var proc = Process.GetProcessById(pid);
+            proc.WaitForExit(timeoutMs);
+        }
+        catch
+        {
+            // Already exited or inaccessible.
+        }
+    }
+
+    private static bool EnsureExplorerRestarted(CancellationToken cancellationToken)
+    {
+        // Windows Winlogon (AutoRestartShell) often restarts explorer.exe automatically within ~500-1000ms.
+        for (var i = 0; i < 8; i++)
+        {
+            if (cancellationToken.IsCancellationRequested)
+                break;
+            Thread.Sleep(150);
+            if (IsAnyExplorerRunning())
+                return true;
+        }
+
+        try
+        {
+            var explorerExe = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
+            if (!File.Exists(explorerExe))
+                return false;
+
+            using var started = Process.Start(new ProcessStartInfo
+            {
+                FileName = explorerExe,
+                WorkingDirectory = Environment.SystemDirectory,
+                UseShellExecute = false,
+            });
+            Thread.Sleep(350);
+            return started is not null || IsAnyExplorerRunning();
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static bool IsAnyExplorerRunning()
+    {
+        var procs = Process.GetProcessesByName("explorer");
+        try
+        {
+            return procs.Length > 0;
+        }
+        finally
+        {
+            foreach (var p in procs)
+            {
+                try { p.Dispose(); }
+                catch { }
+            }
+        }
+    }
+
+    // ==================== Primary Handle Table Prefix Scanner ====================
+
+    private static List<string> BuildNormalizedTargetPrefixes(IReadOnlyList<string> rawPaths)
+    {
+        var prefixes = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        void AddNormalized(string? p)
+        {
+            if (string.IsNullOrWhiteSpace(p))
+                return;
+            try
+            {
+                var norm = DirectoryJunction.NormalizeDisplayPath(FastFileOperations.StripExtendedPrefix(p));
+                if (seen.Add(norm))
+                    prefixes.Add(norm);
+            }
+            catch
+            {
+                // Ignore invalid path.
+            }
+        }
+
+        foreach (var raw in rawPaths)
+        {
+            if (string.IsNullOrWhiteSpace(raw))
+                continue;
+            AddNormalized(raw);
+
+            // Also resolve final DOS path (handles junctions / 8.3 short names / parent symlinks).
+            try
+            {
+                var resolved = TryResolveFinalPath(raw);
+                if (!string.IsNullOrWhiteSpace(resolved))
+                    AddNormalized(resolved);
+            }
+            catch
+            {
+                // Best effort.
+            }
+        }
+
+        return prefixes;
+    }
+
+    private static unsafe string? TryResolveFinalPath(string path)
+    {
+        var extPath = FastFileOperations.ToExtendedPath(path);
+        using var handle = CreateFileW(
+            extPath,
+            0,
+            FileShareAll,
+            IntPtr.Zero,
+            OpenExisting,
+            FileFlagBackupSemantics,
+            IntPtr.Zero
+        );
+        if (handle.IsInvalid)
+            return null;
+
+        return TryGetFinalPathFromHandle(handle.DangerousGetHandle());
+    }
+
+    private static unsafe void ScanSystemHandleTable(
+        IReadOnlyList<string> targetPrefixes,
+        Dictionary<int, ProcessLockAccumulator> aggregated,
+        bool includeCurrentProcess,
+        int currentPid,
+        int perHandleTimeoutMs,
+        long deadlineTick,
+        CancellationToken cancellationToken
+    )
+    {
+        // Open a probe directory handle in our own process so we can identify the exact
+        // kernel ObjectTypeIndex for "File" objects directly from the snapshot.
+        using var probeHandle = CreateFileW(
+            Environment.SystemDirectory,
+            0,
+            FileShareAll,
+            IntPtr.Zero,
+            OpenExisting,
+            FileFlagBackupSemantics,
+            IntPtr.Zero
+        );
+        var probeHandleRaw = probeHandle.IsInvalid ? UIntPtr.Zero : (UIntPtr)(ulong)probeHandle.DangerousGetHandle();
+
+        var buffer = QueryExtendedHandleSnapshot(out var entryCount);
+        if (buffer == IntPtr.Zero || entryCount == 0)
+            return;
+
+        Dictionary<int, List<UIntPtr>> handlesByPid;
+        try
+        {
+            var entries = (SystemHandleTableEntryInfoEx*)((byte*)buffer + sizeof(SystemHandleInformationExHeader));
+
+            // Determine kernel File ObjectTypeIndex via our probe handle.
+            ushort fileTypeIndex = 0;
+            var foundFileTypeIndex = false;
+            if (probeHandleRaw != UIntPtr.Zero)
+            {
+                var curPidPtr = (UIntPtr)(uint)currentPid;
+                for (nuint i = 0; i < entryCount; i++)
+                {
+                    if (entries[i].UniqueProcessId == curPidPtr && entries[i].HandleValue == probeHandleRaw)
+                    {
+                        fileTypeIndex = entries[i].ObjectTypeIndex;
+                        foundFileTypeIndex = true;
+                        break;
+                    }
+                }
+            }
+
+            // Close probe handle now that we have the snapshot.
+            probeHandle.Dispose();
+
+            if (!foundFileTypeIndex)
+                return;
+
+            // Group File handles by PID, deduplicating identical kernel FILE_OBJECT pointers per PID.
+            handlesByPid = new Dictionary<int, List<UIntPtr>>(256);
+            var seenObjectsByPid = new Dictionary<int, HashSet<nint>>(256);
+
+            for (nuint i = 0; i < entryCount; i++)
+            {
+                if (entries[i].ObjectTypeIndex != fileTypeIndex)
+                    continue;
+
+                var pidU = entries[i].UniqueProcessId;
+                if (pidU == UIntPtr.Zero || pidU > (UIntPtr)int.MaxValue)
+                    continue;
+
+                var pid = (int)pidU;
+                if (pid == currentPid)
+                {
+                    if (!includeCurrentProcess)
+                        continue;
+                    if (entries[i].HandleValue == probeHandleRaw)
+                        continue;
+                }
+
+                if (!handlesByPid.TryGetValue(pid, out var list))
+                {
+                    list = new List<UIntPtr>(16);
+                    handlesByPid[pid] = list;
+                    seenObjectsByPid[pid] = new HashSet<nint>();
+                }
+
+                var objPtr = entries[i].Object;
+                if (objPtr != IntPtr.Zero && !seenObjectsByPid[pid].Add(objPtr))
+                    continue;
+
+                list.Add(entries[i].HandleValue);
+            }
+        }
+        finally
+        {
+            NativeMemory.Free((void*)buffer);
+        }
+
+        if (handlesByPid.Count == 0)
+            return;
+
+        var currentProcessHandle = GetCurrentProcess();
+        using var resolver = new TimeoutProtectedHandleResolver(perHandleTimeoutMs);
+
+        foreach (var (pid, rawHandles) in handlesByPid)
+        {
+            if (cancellationToken.IsCancellationRequested || Environment.TickCount64 >= deadlineTick)
+                break;
+
+            if (pid == currentPid)
+            {
+                // Current process: inspect handles directly without OpenProcess/DuplicateHandle.
+                resolver.ResolveHandles(
+                    rawHandles,
+                    ownsHandles: false,
+                    targetPrefixes,
+                    matchedPath =>
+                    {
+                        var acc = GetOrCreateAccumulator(aggregated, pid);
+                        acc.AddSource("HandleTable");
+                        acc.AddPath(matchedPath);
+                    },
+                    deadlineTick,
+                    cancellationToken
+                );
+                continue;
+            }
+
+            using var procHandle = OpenProcess(ProcessDupHandle, false, (uint)pid);
+            if (procHandle.IsInvalid)
+                continue;
+
+            var duplicated = new List<UIntPtr>(rawHandles.Count);
+            foreach (var h in rawHandles)
+            {
+                if (DuplicateHandle(
+                    procHandle.DangerousGetHandle(),
+                    (IntPtr)(nuint)h,
+                    currentProcessHandle,
+                    out var dupHandle,
+                    0,
+                    false,
+                    DuplicateSameAccess))
+                {
+                    if (dupHandle != IntPtr.Zero && dupHandle != new IntPtr(-1))
+                        duplicated.Add((UIntPtr)(ulong)dupHandle);
+                }
+            }
+
+            if (duplicated.Count == 0)
+                continue;
+
+            resolver.ResolveHandles(
+                duplicated,
+                ownsHandles: true,
+                targetPrefixes,
+                matchedPath =>
+                {
+                    var acc = GetOrCreateAccumulator(aggregated, pid);
+                    acc.AddSource("HandleTable");
+                    acc.AddPath(matchedPath);
+                },
+                deadlineTick,
+                cancellationToken
+            );
+        }
+    }
+
+    private static unsafe IntPtr QueryExtendedHandleSnapshot(out nuint entryCount)
+    {
+        entryCount = 0;
+        var bufferSize = 2 * 1024 * 1024; // 2 MiB initial buffer
+
+        for (var attempt = 0; attempt < 10; attempt++)
+        {
+            var ptr = NativeMemory.Alloc((nuint)bufferSize);
+            try
+            {
+                var status = NtQuerySystemInformation(
+                    SystemExtendedHandleInformation,
+                    (IntPtr)ptr,
+                    (uint)bufferSize,
+                    out var returnLength
+                );
+
+                if (status == 0)
+                {
+                    var header = (SystemHandleInformationExHeader*)ptr;
+                    var count = header->NumberOfHandles;
+                    var maxPossible = (nuint)(bufferSize - sizeof(SystemHandleInformationExHeader))
+                        / (nuint)sizeof(SystemHandleTableEntryInfoEx);
+                    entryCount = count <= maxPossible ? count : maxPossible;
+                    return (IntPtr)ptr;
+                }
+
+                NativeMemory.Free(ptr);
+                ptr = null;
+
+                if (status != StatusInfoLengthMismatch)
+                    return IntPtr.Zero;
+
+                var needed = returnLength > 0 ? (long)returnLength + (1024 * 1024) : (long)bufferSize * 2;
+                if (needed > MaxHandleSnapshotBytes)
+                    return IntPtr.Zero;
+                bufferSize = (int)Math.Max(needed, bufferSize * 2L);
+            }
+            catch
+            {
+                if (ptr != null)
+                    NativeMemory.Free(ptr);
+                return IntPtr.Zero;
+            }
+        }
+
+        return IntPtr.Zero;
+    }
+
+    /// <summary>
+    ///     Reusable single background worker that resolves <c>GetFileType == FILE_TYPE_DISK</c> and
+    ///     <c>GetFinalPathNameByHandleW</c> at native speed with zero per-handle context switches,
+    ///     while guaranteeing that any individual hung handle is abandoned after <c>perHandleTimeoutMs</c>
+    ///     without deadlocking the scan.
+    /// </summary>
+    private sealed class TimeoutProtectedHandleResolver(int perHandleTimeoutMs) : IDisposable
+    {
+        private readonly int _perHandleTimeoutMs = perHandleTimeoutMs;
+        private WorkerSlot? _worker;
+
+        public void ResolveHandles(
+            IReadOnlyList<UIntPtr> handles,
+            bool ownsHandles,
+            IReadOnlyList<string> targetPrefixes,
+            Action<string> onMatch,
+            long deadlineTick,
+            CancellationToken cancellationToken
+        )
+        {
+            var startIndex = 0;
+            while (startIndex < handles.Count
+                && !cancellationToken.IsCancellationRequested
+                && Environment.TickCount64 < deadlineTick)
+            {
+                var worker = _worker ??= new WorkerSlot();
+                var job = new BatchJob(handles, startIndex, ownsHandles, targetPrefixes, onMatch);
+                worker.StartJob(job);
+
+                var abandoned = false;
+                while (!job.DoneEvent.Wait(40))
+                {
+                    if (cancellationToken.IsCancellationRequested || Environment.TickCount64 >= deadlineTick)
+                    {
+                        // Abandon worker so we don't block cancellation; worker finishes or exits in background.
+                        _worker = null;
+                        CloseRemainingHandles(handles, Math.Max(startIndex, job.CurrentIndex + 1), ownsHandles);
+                        return;
+                    }
+
+                    var elapsedSinceBeat = Environment.TickCount64 - Volatile.Read(ref job.LastBeatTick);
+                    if (elapsedSinceBeat >= _perHandleTimeoutMs)
+                    {
+                        // This specific handle is blocked in kernel mode (e.g. hung pipe/driver).
+                        // Abandon the stuck thread, skip this handle, and continue from the next index.
+                        var stuckIndex = Volatile.Read(ref job.CurrentIndex);
+                        job.AbortFlag = 1;
+                        _worker = null;
+                        startIndex = Math.Max(startIndex + 1, stuckIndex + 1);
+                        abandoned = true;
+                        break;
+                    }
+                }
+
+                if (!abandoned)
+                    return;
+            }
+
+            if (ownsHandles && startIndex < handles.Count)
+                CloseRemainingHandles(handles, startIndex, ownsHandles);
+        }
+
+        private static void CloseRemainingHandles(IReadOnlyList<UIntPtr> handles, int fromIndex, bool ownsHandles)
+        {
+            if (!ownsHandles)
+                return;
+            for (var i = fromIndex; i < handles.Count; i++)
+            {
+                var h = (IntPtr)(nuint)handles[i];
+                if (h != IntPtr.Zero && h != new IntPtr(-1))
+                    CloseHandle(h);
+            }
+        }
+
+        public void Dispose()
+        {
+            _worker?.Shutdown();
+            _worker = null;
+        }
+
+        private sealed class BatchJob(
+            IReadOnlyList<UIntPtr> handles,
+            int startIndex,
+            bool ownsHandles,
+            IReadOnlyList<string> targetPrefixes,
+            Action<string> onMatch
+        )
+        {
+            public readonly IReadOnlyList<UIntPtr> Handles = handles;
+            public readonly int StartIndex = startIndex;
+            public readonly bool OwnsHandles = ownsHandles;
+            public readonly IReadOnlyList<string> TargetPrefixes = targetPrefixes;
+            public readonly Action<string> OnMatch = onMatch;
+            public readonly ManualResetEventSlim DoneEvent = new(false);
+            public int CurrentIndex = startIndex;
+            public long LastBeatTick = Environment.TickCount64;
+            public volatile int AbortFlag;
+        }
+
+        private sealed class WorkerSlot
+        {
+            private readonly AutoResetEvent _workAvailable = new(false);
+            private readonly Thread _thread;
+            private volatile BatchJob? _currentJob;
+            private volatile bool _shutdown;
+
+            public WorkerSlot()
+            {
+                _thread = new Thread(RunLoop)
+                {
+                    IsBackground = true,
+                    Name = "HandlePathResolver",
+                };
+                _thread.Start();
+            }
+
+            public void StartJob(BatchJob job)
+            {
+                _currentJob = job;
+                _workAvailable.Set();
+            }
+
+            public void Shutdown()
+            {
+                _shutdown = true;
+                _workAvailable.Set();
+            }
+
+            private void RunLoop()
+            {
+                var pathBuffer = new ushort[1024];
+                while (true)
+                {
+                    _workAvailable.WaitOne();
+                    if (_shutdown)
+                        return;
+
+                    var job = _currentJob;
+                    _currentJob = null;
+                    if (job is null)
+                        continue;
+
+                    try
+                    {
+                        var handles = job.Handles;
+                        for (var i = job.StartIndex; i < handles.Count; i++)
+                        {
+                            if (job.AbortFlag != 0)
+                                return;
+
+                            Volatile.Write(ref job.CurrentIndex, i);
+                            Volatile.Write(ref job.LastBeatTick, Environment.TickCount64);
+
+                            var h = (IntPtr)(nuint)handles[i];
+                            try
+                            {
+                                // Filter strictly to disk files/directories; skips pipes, consoles, sockets.
+                                if (GetFileType(h) != FileTypeDisk)
+                                    continue;
+
+                                var finalPath = TryGetFinalPathFromHandle(h, ref pathBuffer);
+                                if (string.IsNullOrEmpty(finalPath))
+                                    continue;
+
+                                var stripped = FastFileOperations.StripExtendedPrefix(finalPath);
+                                if (stripped.Length == 0)
+                                    continue;
+
+                                var normalized = stripped.Length > 3
+                                    ? stripped.TrimEnd('\\', '/')
+                                    : stripped;
+
+                                if (job.AbortFlag != 0)
+                                    return;
+
+                                for (var p = 0; p < job.TargetPrefixes.Count; p++)
+                                {
+                                    if (IsPathSameOrDescendant(normalized, job.TargetPrefixes[p]))
+                                    {
+                                        job.OnMatch(normalized);
+                                        break;
+                                    }
+                                }
+                            }
+                            finally
+                            {
+                                if (job.OwnsHandles && h != IntPtr.Zero && h != new IntPtr(-1))
+                                    CloseHandle(h);
+                            }
+                        }
+                    }
+                    finally
+                    {
+                        job.DoneEvent.Set();
+                    }
+                }
+            }
+        }
+    }
+
+    private static unsafe string? TryGetFinalPathFromHandle(IntPtr handle)
+    {
+        var buf = new ushort[1024];
+        return TryGetFinalPathFromHandle(handle, ref buf);
+    }
+
+    private static unsafe string? TryGetFinalPathFromHandle(IntPtr handle, ref ushort[] buffer)
+    {
+        fixed (ushort* ptr = buffer)
+        {
+            var len = GetFinalPathNameByHandleW(handle, ptr, (uint)buffer.Length, FileNameNormalized | VolumeNameDos);
+            if (len == 0)
+                return null;
+            if (len < buffer.Length)
+                return new string((char*)ptr, 0, (int)len);
+
+            if (len > 32768)
+                return null;
+
+            buffer = new ushort[len + 16];
+        }
+
+        fixed (ushort* ptr = buffer)
+        {
+            var len = GetFinalPathNameByHandleW(handle, ptr, (uint)buffer.Length, FileNameNormalized | VolumeNameDos);
+            if (len == 0 || len >= buffer.Length)
+                return null;
+            return new string((char*)ptr, 0, (int)len);
+        }
+    }
+
+    // ==================== Process Aggregation, Services & Safety Classification ====================
+
+    private sealed class ProcessLockAccumulator
+    {
+        private readonly List<string> _samplePaths = [];
+        private readonly HashSet<string> _seenPaths = new(StringComparer.OrdinalIgnoreCase);
+        private readonly HashSet<string> _sources = new(StringComparer.OrdinalIgnoreCase);
+
+        public string? ExecutablePath { get; set; }
+        public string? HintDisplayName { get; set; }
+        public int TotalCount { get; private set; }
+        public IReadOnlyList<string> SamplePaths => _samplePaths;
+        public string CombinedSource => _sources.Count == 0 ? "HandleTable" : string.Join("+", _sources);
+
+        public void AddSource(string source) => _sources.Add(source);
+
+        public void AddPath(string path)
+        {
+            TotalCount++;
+            if (_seenPaths.Add(path) && _samplePaths.Count < MaxSamplePathsPerProcess)
+                _samplePaths.Add(path);
+        }
+    }
+
+    private static ProcessLockAccumulator GetOrCreateAccumulator(
+        Dictionary<int, ProcessLockAccumulator> map,
+        int pid
+    )
+    {
+        if (!map.TryGetValue(pid, out var acc))
+        {
+            acc = new ProcessLockAccumulator();
+            map[pid] = acc;
+        }
+        return acc;
+    }
+
+    private static DirectoryLockProcess BuildLockProcess(
+        int pid,
+        ProcessLockAccumulator acc,
+        Dictionary<int, List<DirectoryLockServiceInfo>> servicesByPid,
+        int currentPid
+    )
+    {
+        var exePath = acc.ExecutablePath ?? TryGetProcessImagePath(pid);
+        var procName = TryGetProcessName(pid, exePath, acc.HintDisplayName ?? "");
+        var services = servicesByPid.TryGetValue(pid, out var svcList)
+            ? (IReadOnlyList<DirectoryLockServiceInfo>)svcList
+            : [];
+
+        var displayName = ResolveFriendlyDisplayName(procName, exePath, acc.HintDisplayName, services);
+
+        var isSelf = pid == currentPid;
+        var isCriticalName = pid <= 4 || CriticalProcessNames.Contains(procName);
+        var isOsCritical = !isSelf && pid > 4 && IsOsProcessCritical(pid);
+        var isProtected = !isSelf && pid > 4 && IsProcessProtected(pid);
+        var canOpenTerminate = !isSelf && pid > 4 && CanOpenProcessForTerminate(pid);
+        var isExplorer = string.Equals(procName, "explorer", StringComparison.OrdinalIgnoreCase);
+
+        var isCritical = isCriticalName || isOsCritical;
+        var hasCriticalService = services.Any(s => CriticalServiceNames.Contains(s.ServiceName));
+        var isSvchost = string.Equals(procName, "svchost", StringComparison.OrdinalIgnoreCase);
+        var allServicesStoppable = services.Count > 0 && services.All(s => s.AcceptsStop) && !hasCriticalService;
+
+        bool canTerminate;
+        string? cannotReasonKey = null;
+        DirectoryLockProcessKind kind;
+
+        if (isSelf)
+        {
+            canTerminate = false;
+            cannotReasonKey = "DirectoryLockReasonCurrentProcess";
+            kind = DirectoryLockProcessKind.ProtectedProcess;
+        }
+        else if (isCritical)
+        {
+            canTerminate = false;
+            cannotReasonKey = "DirectoryLockReasonCritical";
+            kind = DirectoryLockProcessKind.CriticalSystem;
+        }
+        else if (services.Count > 0)
+        {
+            if (hasCriticalService || (isSvchost && services.Count > 1) || !allServicesStoppable)
+            {
+                canTerminate = false;
+                cannotReasonKey = hasCriticalService
+                    ? "DirectoryLockReasonCriticalService"
+                    : "DirectoryLockReasonUnstoppableService";
+                kind = DirectoryLockProcessKind.CriticalService;
+            }
+            else
+            {
+                canTerminate = true;
+                kind = DirectoryLockProcessKind.StoppableService;
+            }
+        }
+        else if (isProtected || !canOpenTerminate)
+        {
+            isProtected = true;
+            canTerminate = false;
+            cannotReasonKey = "DirectoryLockReasonProtected";
+            kind = DirectoryLockProcessKind.ProtectedProcess;
+        }
+        else if (isExplorer)
+        {
+            canTerminate = true;
+            kind = DirectoryLockProcessKind.Explorer;
+        }
+        else
+        {
+            canTerminate = true;
+            kind = DirectoryLockProcessKind.Normal;
+        }
+
+        return new DirectoryLockProcess(
+            ProcessId: pid,
+            ProcessName: procName,
+            DisplayName: displayName,
+            ExecutablePath: exePath,
+            Services: services,
+            SamplePaths: acc.SamplePaths.ToList(),
+            TotalLockedHandleCount: Math.Max(acc.TotalCount, acc.SamplePaths.Count),
+            IsCritical: isCritical,
+            IsProtected: isProtected,
+            IsExplorer: isExplorer,
+            CanTerminate: canTerminate,
+            CannotTerminateReasonKey: cannotReasonKey,
+            Kind: kind,
+            DetectionSource: acc.CombinedSource
+        );
+    }
+
+    private static string ResolveFriendlyDisplayName(
+        string procName,
+        string? exePath,
+        string? hintDisplayName,
+        IReadOnlyList<DirectoryLockServiceInfo> services
+    )
+    {
+        if (services.Count == 1 && !string.IsNullOrWhiteSpace(services[0].DisplayName))
+            return services[0].DisplayName;
+
+        if (!string.IsNullOrWhiteSpace(hintDisplayName))
+            return hintDisplayName;
+
+        if (!string.IsNullOrWhiteSpace(exePath))
+        {
+            try
+            {
+                var info = FileVersionInfo.GetVersionInfo(exePath);
+                if (!string.IsNullOrWhiteSpace(info.FileDescription))
+                    return info.FileDescription.Trim();
+            }
+            catch
+            {
+                // Ignore unreadable version resource.
+            }
+        }
+
+        return procName;
+    }
+
+    private static bool IsOsProcessCritical(int pid)
+    {
+        try
+        {
+            using var handle = OpenProcess(ProcessQueryLimitedInformation, false, (uint)pid);
+            if (handle.IsInvalid)
+                return false;
+            return IsProcessCritical(handle, out var isCritical) && isCritical;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static unsafe bool IsProcessProtected(int pid)
+    {
+        try
+        {
+            using var handle = OpenProcess(ProcessQueryLimitedInformation, false, (uint)pid);
+            if (handle.IsInvalid)
+                return false;
+            byte protection = 0;
+            var status = NtQueryInformationProcess(
+                handle.DangerousGetHandle(),
+                ProcessProtectionInformation,
+                &protection,
+                1,
+                out _
+            );
+            // PS_PROTECTION.Type occupies low 3 bits; 0 = PsProtectedTypeNone.
+            return status == 0 && (protection & 0x07) != 0;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static bool CanOpenProcessForTerminate(int pid)
+    {
+        try
+        {
+            using var handle = OpenProcess(ProcessTerminate, false, (uint)pid);
+            return !handle.IsInvalid;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static unsafe Dictionary<int, List<DirectoryLockServiceInfo>> EnumerateActiveServicesByPid()
+    {
+        var map = new Dictionary<int, List<DirectoryLockServiceInfo>>();
+        var scm = OpenSCManagerW(null, null, ScManagerConnect | ScManagerEnumerateService);
+        if (scm == IntPtr.Zero)
+            return map;
+
+        try
+        {
+            uint bytesNeeded = 0;
+            uint servicesReturned = 0;
+            uint resumeHandle = 0;
+
+            EnumServicesStatusExW(
+                scm,
+                0, // SC_ENUM_PROCESS_INFO
+                ServiceWin32,
+                ServiceActive,
+                IntPtr.Zero,
+                0,
+                out bytesNeeded,
+                out servicesReturned,
+                ref resumeHandle,
+                null
+            );
+
+            if (bytesNeeded == 0)
+                return map;
+
+            var bufSize = bytesNeeded + 4096;
+            var buffer = NativeMemory.Alloc(bufSize);
+            try
+            {
+                resumeHandle = 0;
+                if (!EnumServicesStatusExW(
+                    scm,
+                    0,
+                    ServiceWin32,
+                    ServiceActive,
+                    (IntPtr)buffer,
+                    bufSize,
+                    out _,
+                    out servicesReturned,
+                    ref resumeHandle,
+                    null))
+                {
+                    return map;
+                }
+
+                var entries = (EnumServiceStatusProcess*)buffer;
+                for (uint i = 0; i < servicesReturned; i++)
+                {
+                    var pid = (int)entries[i].ServiceStatusProcess.dwProcessId;
+                    if (pid <= 0)
+                        continue;
+
+                    var svcName = Marshal.PtrToStringUni(entries[i].lpServiceName) ?? "";
+                    var dispName = Marshal.PtrToStringUni(entries[i].lpDisplayName) ?? svcName;
+                    if (string.IsNullOrWhiteSpace(svcName))
+                        continue;
+
+                    var acceptsStop = (entries[i].ServiceStatusProcess.dwControlsAccepted & ServiceAcceptStop) != 0;
+                    var isShared = (entries[i].ServiceStatusProcess.dwServiceType & ServiceWin32ShareProcess) != 0;
+
+                    if (!map.TryGetValue(pid, out var list))
+                    {
+                        list = [];
+                        map[pid] = list;
+                    }
+
+                    list.Add(new DirectoryLockServiceInfo(svcName, dispName, acceptsStop, isShared));
+                }
+            }
+            finally
+            {
+                NativeMemory.Free(buffer);
+            }
+        }
+        catch
+        {
+            // Best effort.
+        }
+        finally
+        {
+            CloseServiceHandle(scm);
+        }
+
+        return map;
     }
 
     private static void DetectProcessesByExecutablePath(
-        string normalizedPath,
-        Dictionary<int, LockingProcessInfo> results,
+        IReadOnlyList<string> targetPrefixes,
+        Dictionary<int, ProcessLockAccumulator> aggregated,
         bool includeCurrentProcess,
         int currentPid,
         CancellationToken cancellationToken
@@ -174,20 +1473,16 @@ internal static partial class FileLockDetector
                 if (string.IsNullOrEmpty(exePath))
                     continue;
 
-                if (IsPathSameOrDescendant(exePath, normalizedPath))
+                for (var i = 0; i < targetPrefixes.Count; i++)
                 {
-                    var name = SafeProcessName(proc, exePath);
-                    results.TryAdd(
-                        pid,
-                        new LockingProcessInfo(
-                            pid,
-                            name,
-                            name,
-                            exePath,
-                            "ProcessImage",
-                            exePath
-                        )
-                    );
+                    if (IsPathSameOrDescendant(exePath, targetPrefixes[i]))
+                    {
+                        var acc = GetOrCreateAccumulator(aggregated, pid);
+                        acc.AddSource("ProcessImage");
+                        acc.ExecutablePath ??= exePath;
+                        acc.AddPath(exePath);
+                        break;
+                    }
                 }
             }
         }
@@ -201,105 +1496,7 @@ internal static partial class FileLockDetector
         }
     }
 
-    private static List<string> CollectFilesForRestartManager(string normalizedPath, CancellationToken cancellationToken)
-    {
-        var result = new List<string>();
-        try
-        {
-            if (File.Exists(normalizedPath))
-            {
-                result.Add(normalizedPath);
-                return result;
-            }
-
-            if (!Directory.Exists(normalizedPath) || FileSystemCleaner.IsReparsePoint(normalizedPath))
-                return result;
-        }
-        catch
-        {
-            return result;
-        }
-
-        // BFS directory walk with tight file count & wall-clock budget.
-        // Fast-probe each file for sharing conflicts using CreateFileW(FILE_READ_DATA, dwShareMode=0),
-        // which does not modify timestamps and immediately catches files held open by any process.
-        var deadline = Environment.TickCount64 + DirectoryProbeBudgetMs;
-        var queue = new Queue<string>();
-        queue.Enqueue(normalizedPath);
-        var probed = 0;
-
-        while (queue.Count > 0 && probed < MaxCandidateFilesToProbe && result.Count < MaxLockedFilesForRm)
-        {
-            if (cancellationToken.IsCancellationRequested || Environment.TickCount64 >= deadline)
-                break;
-
-            var dir = queue.Dequeue();
-            IEnumerable<string> entries;
-            try
-            {
-                entries = Directory.EnumerateFileSystemEntries(dir);
-            }
-            catch
-            {
-                continue;
-            }
-
-            foreach (var entry in entries)
-            {
-                if (cancellationToken.IsCancellationRequested
-                    || probed >= MaxCandidateFilesToProbe
-                    || result.Count >= MaxLockedFilesForRm
-                    || Environment.TickCount64 >= deadline)
-                    break;
-
-                FileAttributes attrs;
-                try
-                {
-                    attrs = File.GetAttributes(entry);
-                }
-                catch
-                {
-                    continue;
-                }
-
-                if ((attrs & FileAttributes.ReparsePoint) != 0)
-                    continue;
-
-                if ((attrs & FileAttributes.Directory) != 0)
-                {
-                    if (queue.Count < 256)
-                        queue.Enqueue(entry);
-                    continue;
-                }
-
-                probed++;
-                if (IsFileLikelyLocked(entry))
-                    result.Add(entry);
-            }
-        }
-
-        return result;
-    }
-
-    private static bool IsFileLikelyLocked(string filePath)
-    {
-        var extPath = FastFileOperations.ToExtendedPath(filePath);
-        using var handle = CreateFileW(
-            extPath,
-            FileReadData,
-            0, // Exclusive share mode: fails with ERROR_SHARING_VIOLATION if ANY handle is open.
-            IntPtr.Zero,
-            OpenExisting,
-            FileFlagOpenReparsePoint,
-            IntPtr.Zero
-        );
-
-        if (!handle.IsInvalid)
-            return false;
-
-        var err = Marshal.GetLastWin32Error();
-        return err is ErrorSharingViolation or ErrorLockViolation;
-    }
+    // ==================== Restart Manager API (In-Migration File Attribution) ====================
 
     private static unsafe void QueryRestartManager(
         IReadOnlyList<string> files,
@@ -391,6 +1588,41 @@ internal static partial class FileLockDetector
         }
     }
 
+    // ==================== Privilege & Process Helpers ====================
+
+    private static void EnsureDebugPrivilege()
+    {
+        if (Interlocked.Exchange(ref _debugPrivilegeAttempted, 1) != 0)
+            return;
+
+        try
+        {
+            if (!OpenProcessToken(GetCurrentProcess(), TokenAdjustPrivileges | TokenQuery, out var token))
+                return;
+            try
+            {
+                if (!LookupPrivilegeValueW(null, "SeDebugPrivilege", out var luid))
+                    return;
+
+                var tp = new TokenPrivileges
+                {
+                    PrivilegeCount = 1,
+                    Luid = luid,
+                    Attributes = SePrivilegeEnabled,
+                };
+                AdjustTokenPrivileges(token, false, ref tp, 0, IntPtr.Zero, IntPtr.Zero);
+            }
+            finally
+            {
+                CloseHandle(token);
+            }
+        }
+        catch
+        {
+            // Best effort; non-elevated runs still scan same-user handles.
+        }
+    }
+
     internal static unsafe string? TryGetProcessImagePath(int pid)
     {
         using var handle = OpenProcess(ProcessQueryLimitedInformation, false, (uint)pid);
@@ -421,6 +1653,10 @@ internal static partial class FileLockDetector
 
     private static string TryGetProcessName(int pid, string? exePath, string appName)
     {
+        if (pid == 4)
+            return "System";
+        if (pid == 0)
+            return "Idle";
         if (!string.IsNullOrEmpty(exePath))
             return Path.GetFileNameWithoutExtension(exePath);
         try
@@ -513,6 +1749,65 @@ internal static partial class FileLockDetector
         return candidate.StartsWith(prefix, StringComparison.OrdinalIgnoreCase);
     }
 
+    // ==================== Native Structs & P/Invokes ====================
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct SystemHandleInformationExHeader
+    {
+        public UIntPtr NumberOfHandles;
+        public UIntPtr Reserved;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct SystemHandleTableEntryInfoEx
+    {
+        public IntPtr Object;
+        public UIntPtr UniqueProcessId;
+        public UIntPtr HandleValue;
+        public uint GrantedAccess;
+        public ushort CreatorBackTraceIndex;
+        public ushort ObjectTypeIndex;
+        public uint HandleAttributes;
+        public uint Reserved;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Luid
+    {
+        public uint LowPart;
+        public int HighPart;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct TokenPrivileges
+    {
+        public uint PrivilegeCount;
+        public Luid Luid;
+        public uint Attributes;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ServiceStatusProcess
+    {
+        public uint dwServiceType;
+        public uint dwCurrentState;
+        public uint dwControlsAccepted;
+        public uint dwWin32ExitCode;
+        public uint dwServiceSpecificExitCode;
+        public uint dwCheckPoint;
+        public uint dwWaitHint;
+        public uint dwProcessId;
+        public uint dwServiceFlags;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct EnumServiceStatusProcess
+    {
+        public IntPtr lpServiceName;
+        public IntPtr lpDisplayName;
+        public ServiceStatusProcess ServiceStatusProcess;
+    }
+
     [StructLayout(LayoutKind.Sequential)]
     private struct RmUniqueProcess
     {
@@ -532,6 +1827,23 @@ internal static partial class FileLockDetector
         public uint TSSessionId;
         public int bRestartable;
     }
+
+    [LibraryImport("ntdll.dll", EntryPoint = "NtQuerySystemInformation")]
+    private static partial int NtQuerySystemInformation(
+        int systemInformationClass,
+        IntPtr systemInformation,
+        uint systemInformationLength,
+        out uint returnLength
+    );
+
+    [LibraryImport("ntdll.dll", EntryPoint = "NtQueryInformationProcess")]
+    private static unsafe partial int NtQueryInformationProcess(
+        IntPtr processHandle,
+        int processInformationClass,
+        void* processInformation,
+        uint processInformationLength,
+        out uint returnLength
+    );
 
     [LibraryImport("rstrtmgr.dll", EntryPoint = "RmStartSession")]
     private static unsafe partial int RmStartSession(out uint pSessionHandle, int dwSessionFlags, ushort* strSessionKey);
@@ -559,11 +1871,48 @@ internal static partial class FileLockDetector
     [LibraryImport("rstrtmgr.dll", EntryPoint = "RmEndSession")]
     private static partial int RmEndSession(uint dwSessionHandle);
 
+    [LibraryImport("kernel32.dll", EntryPoint = "GetCurrentProcess")]
+    private static partial IntPtr GetCurrentProcess();
+
     [LibraryImport("kernel32.dll", EntryPoint = "OpenProcess", SetLastError = true)]
     private static partial SafeProcessHandle OpenProcess(
         uint dwDesiredAccess,
         [MarshalAs(UnmanagedType.Bool)] bool bInheritHandle,
         uint dwProcessId
+    );
+
+    [LibraryImport("kernel32.dll", EntryPoint = "DuplicateHandle", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool DuplicateHandle(
+        IntPtr hSourceProcessHandle,
+        IntPtr hSourceHandle,
+        IntPtr hTargetProcessHandle,
+        out IntPtr lpTargetHandle,
+        uint dwDesiredAccess,
+        [MarshalAs(UnmanagedType.Bool)] bool bInheritHandle,
+        uint dwOptions
+    );
+
+    [LibraryImport("kernel32.dll", EntryPoint = "CloseHandle", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool CloseHandle(IntPtr hObject);
+
+    [LibraryImport("kernel32.dll", EntryPoint = "GetFileType", SetLastError = true)]
+    private static partial uint GetFileType(IntPtr hFile);
+
+    [LibraryImport("kernel32.dll", EntryPoint = "GetFinalPathNameByHandleW", SetLastError = true)]
+    private static unsafe partial uint GetFinalPathNameByHandleW(
+        IntPtr hFile,
+        ushort* lpszFilePath,
+        uint cchFilePath,
+        uint dwFlags
+    );
+
+    [LibraryImport("kernel32.dll", EntryPoint = "IsProcessCritical", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool IsProcessCritical(
+        SafeProcessHandle hProcess,
+        [MarshalAs(UnmanagedType.Bool)] out bool critical
     );
 
     [LibraryImport("kernel32.dll", EntryPoint = "QueryFullProcessImageNameW", SetLastError = true)]
@@ -585,4 +1934,57 @@ internal static partial class FileLockDetector
         uint dwFlagsAndAttributes,
         IntPtr hTemplateFile
     );
+
+    [LibraryImport("advapi32.dll", EntryPoint = "OpenProcessToken", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool OpenProcessToken(
+        IntPtr processHandle,
+        uint desiredAccess,
+        out IntPtr tokenHandle
+    );
+
+    [LibraryImport("advapi32.dll", EntryPoint = "LookupPrivilegeValueW", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool LookupPrivilegeValueW(
+        string? lpSystemName,
+        string lpName,
+        out Luid lpLuid
+    );
+
+    [LibraryImport("advapi32.dll", EntryPoint = "AdjustTokenPrivileges", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool AdjustTokenPrivileges(
+        IntPtr tokenHandle,
+        [MarshalAs(UnmanagedType.Bool)] bool disableAllPrivileges,
+        ref TokenPrivileges newState,
+        uint bufferLength,
+        IntPtr previousState,
+        IntPtr returnLength
+    );
+
+    [LibraryImport("advapi32.dll", EntryPoint = "OpenSCManagerW", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
+    private static partial IntPtr OpenSCManagerW(
+        string? lpMachineName,
+        string? lpDatabaseName,
+        uint dwDesiredAccess
+    );
+
+    [LibraryImport("advapi32.dll", EntryPoint = "EnumServicesStatusExW", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool EnumServicesStatusExW(
+        IntPtr hSCManager,
+        int infoLevel,
+        uint dwServiceType,
+        uint dwServiceState,
+        IntPtr lpServices,
+        uint cbBufSize,
+        out uint pcbBytesNeeded,
+        out uint lpServicesReturned,
+        ref uint lpResumeHandle,
+        string? pszGroupName
+    );
+
+    [LibraryImport("advapi32.dll", EntryPoint = "CloseServiceHandle", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool CloseServiceHandle(IntPtr hSCObject);
 }

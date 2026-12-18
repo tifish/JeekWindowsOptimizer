@@ -213,6 +213,12 @@ public static class DebugMcpContract
             {
                 ["scenario"] = Prop("string", "all (default) | path_rules | guard | unicode_junction | relocate_and_restore | cross_drive_or_retarget | locked_file | cancel_rollback | permanent_delete_and_junction_modes | tree_mft_and_refresh | queue_path_conflict"),
             }),
+        Tool("directory_lock_probe",
+            "Run isolated directory lock detection, process termination, Restart Manager attribution, critical-process guard, and Light/Dark EN/ZH DirectoryLockWindow UI checks using temporary directories and controlled child processes.",
+            new()
+            {
+                ["scenario"] = Prop("string", "all (default) | file_handle_and_rm | cwd_lock_and_kill | critical_guard | ui_dialog"),
+            }),
         Tool("disk_space_tree_action",
             "Execute a relocate, restore, or permanent delete operation on a directory/file through DiskSpaceOperationQueue with path conflict protection and O(Depth) tree refresh. Enforces Tier 0 blocks (unbypassable) and requires confirm=true (and confirm_high_risk=true for Tier 1). Destructive; debug surface only.",
             new()

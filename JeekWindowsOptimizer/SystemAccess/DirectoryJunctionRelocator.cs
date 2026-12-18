@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Security.AccessControl;
+using Jeek.Avalonia.Localization;
 using JeekTools;
 using Microsoft.Extensions.Logging;
 using ZLogger;
@@ -622,7 +623,15 @@ internal static class DirectoryJunctionRelocator
                 skipIfIdenticalTarget: false,
                 verifyExactLength: true,
                 verificationFailedMessage: "File size changed during relocation copy.",
-                wrapCopyError: null,
+                wrapCopyError: (src, ex) => new IOException(
+                    FileLockDetector.AppendFileLockAttribution(
+                        string.Format(Localizer.Get("UserFolderCopyFileFailed"), src, ex.Message),
+                        src,
+                        ex,
+                        includeCurrentProcess: options.DetectCurrentProcessLocks
+                    ),
+                    ex
+                ),
                 createdFiles,
                 bytes =>
                 {
@@ -686,7 +695,17 @@ internal static class DirectoryJunctionRelocator
             var backupPathExt = FastFileOperations.ToExtendedPath(backupPath);
             var preparedLinkExt = FastFileOperations.ToExtendedPath(preparedLink);
 
-            Directory.Move(sourceAnchorExt, backupPathExt);
+            try
+            {
+                Directory.Move(sourceAnchorExt, backupPathExt);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                throw new IOException(
+                    FileLockDetector.AppendFileLockAttribution(ex.Message, sourceAnchor, ex, options.DetectCurrentProcessLocks),
+                    ex
+                );
+            }
             movedAnchor = true;
             try
             {

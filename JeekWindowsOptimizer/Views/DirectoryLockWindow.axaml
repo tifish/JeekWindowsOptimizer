@@ -1,0 +1,545 @@
+<Window
+    x:Class="JeekWindowsOptimizer.Views.DirectoryLockWindow"
+    xmlns="https://github.com/avaloniaui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:v="using:JeekWindowsOptimizer.Views"
+    x:DataType="v:DirectoryLockViewModel"
+    Title="{Binding TitleText}"
+    Icon="/Assets/App.ico"
+    Width="640"
+    MinWidth="540"
+    MaxWidth="720"
+    MaxHeight="660"
+    SizeToContent="Height"
+    CanResize="False"
+    ShowInTaskbar="False"
+    WindowStartupLocation="CenterOwner"
+    Background="{DynamicResource AppCanvasBackgroundBrush}">
+
+    <Window.Styles>
+        <Style Selector="TextBlock.glyph">
+            <Setter Property="FontFamily" Value="Segoe Fluent Icons,Segoe MDL2 Assets" />
+            <Setter Property="HorizontalAlignment" Value="Center" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+
+        <Style Selector="Border.lock-header-icon">
+            <Setter Property="Width" Value="36" />
+            <Setter Property="Height" Value="36" />
+            <Setter Property="CornerRadius" Value="9" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Background" Value="{DynamicResource WarningTintBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource WarningBorderBrush}" />
+        </Style>
+        <Style Selector="Border.lock-header-icon.cleared">
+            <Setter Property="Background" Value="{DynamicResource SuccessTintBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource SuccessBorderBrush}" />
+        </Style>
+        <Style Selector="TextBlock.lock-header-glyph">
+            <Setter Property="FontSize" Value="16" />
+            <Setter Property="Foreground" Value="{DynamicResource WarningForegroundBrush}" />
+        </Style>
+        <Style Selector="TextBlock.lock-header-glyph.cleared">
+            <Setter Property="Foreground" Value="{DynamicResource SuccessForegroundBrush}" />
+        </Style>
+
+        <Style Selector="TextBlock.metric-count">
+            <Setter Property="FontSize" Value="18" />
+            <Setter Property="FontWeight" Value="Bold" />
+            <Setter Property="Foreground" Value="{DynamicResource WarningForegroundBrush}" />
+        </Style>
+        <Style Selector="TextBlock.metric-count.cleared">
+            <Setter Property="Foreground" Value="{DynamicResource SuccessForegroundBrush}" />
+        </Style>
+
+        <Style Selector="Border.feedback-banner">
+            <Setter Property="Padding" Value="12,9" />
+            <Setter Property="CornerRadius" Value="8" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Background" Value="{DynamicResource AccentTintBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource AccentTintBorderBrush}" />
+        </Style>
+        <Style Selector="Border.feedback-banner.success">
+            <Setter Property="Background" Value="{DynamicResource SuccessTintBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource SuccessBorderBrush}" />
+        </Style>
+        <Style Selector="Border.feedback-banner.error">
+            <Setter Property="Background" Value="{DynamicResource DangerTintBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource DangerBorderBrush}" />
+        </Style>
+
+        <Style Selector="Border.lock-row">
+            <Setter Property="Padding" Value="14,11" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderBrush" Value="{DynamicResource DividerBrush}" />
+            <Setter Property="BorderThickness" Value="0,0,0,1" />
+        </Style>
+        <Style Selector="ScrollViewer.scrollable Border.lock-row">
+            <Setter Property="Padding" Value="14,11,26,11" />
+        </Style>
+        <Style Selector="ScrollViewer#ProcessesScrollViewer ScrollBar">
+            <Setter Property="Margin" Value="0,4,2,4" />
+        </Style>
+        <Style Selector="Border.lock-row.last">
+            <Setter Property="BorderThickness" Value="0" />
+        </Style>
+
+        <Style Selector="Border.pid-badge">
+            <Setter Property="Padding" Value="6,1" />
+            <Setter Property="CornerRadius" Value="4" />
+            <Setter Property="Background" Value="{DynamicResource NeutralBadgeBackgroundBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource NeutralBadgeBorderBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+
+        <Style Selector="Border.status-badge">
+            <Setter Property="Padding" Value="6,1" />
+            <Setter Property="CornerRadius" Value="4" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Background" Value="{DynamicResource AccentTintBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource AccentTintBorderBrush}" />
+        </Style>
+        <Style Selector="Border.status-badge.danger">
+            <Setter Property="Background" Value="{DynamicResource DangerTintBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource DangerBorderBrush}" />
+        </Style>
+        <Style Selector="Border.status-badge.warning">
+            <Setter Property="Background" Value="{DynamicResource WarningTintBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource WarningBorderBrush}" />
+        </Style>
+
+        <Style Selector="TextBlock.status-badge-text">
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+        </Style>
+        <Style Selector="TextBlock.status-badge-text.danger">
+            <Setter Property="Foreground" Value="{DynamicResource DangerForegroundBrush}" />
+        </Style>
+        <Style Selector="TextBlock.status-badge-text.warning">
+            <Setter Property="Foreground" Value="{DynamicResource WarningForegroundBrush}" />
+        </Style>
+
+        <Style Selector="TextBlock.row-hint">
+            <Setter Property="FontSize" Value="11.5" />
+            <Setter Property="LineHeight" Value="16" />
+            <Setter Property="Foreground" Value="{DynamicResource WarningForegroundBrush}" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
+        <Style Selector="TextBlock.row-hint.danger">
+            <Setter Property="Foreground" Value="{DynamicResource DangerForegroundBrush}" />
+        </Style>
+
+        <Style Selector="Button.row-end-btn">
+            <Setter Property="MinWidth" Value="88" />
+            <Setter Property="Height" Value="28" />
+            <Setter Property="Padding" Value="11,0" />
+            <Setter Property="CornerRadius" Value="6" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="HorizontalContentAlignment" Value="Center" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="Background" Value="{DynamicResource DangerTintBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource DangerBorderBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Foreground" Value="{DynamicResource DangerForegroundBrush}" />
+            <Setter Property="Cursor" Value="Hand" />
+        </Style>
+        <Style Selector="Button.row-end-btn:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource DangerBorderBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
+        </Style>
+        <Style Selector="Button.row-end-btn:disabled /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource NeutralBadgeBackgroundBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource NeutralBadgeBorderBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource TertiaryTextBrush}" />
+        </Style>
+
+        <Style Selector="Button.batch-end-btn">
+            <Setter Property="Height" Value="28" />
+            <Setter Property="Padding" Value="11,0" />
+            <Setter Property="CornerRadius" Value="6" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="HorizontalContentAlignment" Value="Center" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="Background" Value="{DynamicResource WarningTintBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource WarningBorderBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Foreground" Value="{DynamicResource WarningForegroundBrush}" />
+            <Setter Property="Cursor" Value="Hand" />
+        </Style>
+        <Style Selector="Button.batch-end-btn:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource WarningBorderBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
+        </Style>
+        <Style Selector="Button.batch-end-btn:disabled /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource NeutralBadgeBackgroundBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource NeutralBadgeBorderBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource TertiaryTextBrush}" />
+        </Style>
+
+        <Style Selector="Button.dialog-secondary">
+            <Setter Property="MinWidth" Value="84" />
+            <Setter Property="Height" Value="32" />
+            <Setter Property="Padding" Value="14,0" />
+            <Setter Property="CornerRadius" Value="6" />
+            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="HorizontalContentAlignment" Value="Center" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="Background" Value="{DynamicResource CardBackgroundBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource CardBorderBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
+            <Setter Property="Cursor" Value="Hand" />
+        </Style>
+        <Style Selector="Button.dialog-secondary:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource CardHoverBackgroundBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource CardBorderHoverBrush}" />
+        </Style>
+        <Style Selector="Button.dialog-secondary:pressed /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource CardPressedBackgroundBrush}" />
+        </Style>
+
+        <Style Selector="Button.dialog-continue">
+            <Setter Property="MinWidth" Value="108" />
+            <Setter Property="Height" Value="32" />
+            <Setter Property="Padding" Value="16,0" />
+            <Setter Property="CornerRadius" Value="6" />
+            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="HorizontalContentAlignment" Value="Center" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="Background" Value="{DynamicResource CardBackgroundBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource WarningBorderBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Foreground" Value="{DynamicResource WarningForegroundBrush}" />
+            <Setter Property="Cursor" Value="Hand" />
+        </Style>
+        <Style Selector="Button.dialog-continue:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource WarningTintBrush}" />
+        </Style>
+        <Style Selector="Button.dialog-continue.cleared">
+            <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource AccentForegroundBrush}" />
+            <Setter Property="BorderThickness" Value="0" />
+        </Style>
+        <Style Selector="Button.dialog-continue.cleared:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource AccentHoverBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource AccentForegroundBrush}" />
+        </Style>
+        <Style Selector="Button.dialog-continue.cleared:pressed /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource AccentPressedBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource AccentForegroundBrush}" />
+        </Style>
+    </Window.Styles>
+
+    <Grid RowDefinitions="Auto,Auto,*,Auto">
+        <!-- Header -->
+        <Grid
+            x:Name="DialogHeader"
+            Grid.Row="0"
+            Margin="22,20,22,12"
+            ColumnDefinitions="Auto,*,Auto">
+            <Border
+                Grid.Column="0"
+                Margin="0,2,0,0"
+                VerticalAlignment="Top"
+                Classes="lock-header-icon"
+                Classes.cleared="{Binding IsAllCleared}">
+                <TextBlock
+                    Classes="glyph lock-header-glyph"
+                    Classes.cleared="{Binding IsAllCleared}"
+                    Text="{Binding HeaderIconGlyph}" />
+            </Border>
+
+            <StackPanel
+                Grid.Column="1"
+                Margin="12,0,16,0"
+                VerticalAlignment="Top"
+                Spacing="2">
+                <TextBlock
+                    x:Name="DialogTitleText"
+                    FontSize="16"
+                    FontWeight="SemiBold"
+                    Foreground="{DynamicResource PrimaryTextBrush}"
+                    Text="{Binding TitleText}" />
+                <TextBlock
+                    x:Name="DialogSubtitleText"
+                    FontSize="12.5"
+                    LineHeight="18"
+                    Foreground="{DynamicResource SecondaryTextBrush}"
+                    Text="{Binding SubtitleText}"
+                    TextWrapping="Wrap" />
+            </StackPanel>
+
+            <StackPanel
+                x:Name="SummaryMetricsPanel"
+                Grid.Column="2"
+                VerticalAlignment="Top"
+                HorizontalAlignment="Right"
+                Spacing="2">
+                <TextBlock
+                    x:Name="BlockingCountText"
+                    HorizontalAlignment="Right"
+                    Classes="metric-count"
+                    Classes.cleared="{Binding IsAllCleared}"
+                    Text="{Binding BlockingCountText}" />
+                <TextBlock
+                    x:Name="MetricCaptionText"
+                    HorizontalAlignment="Right"
+                    FontSize="11.5"
+                    Foreground="{DynamicResource SecondaryTextBrush}"
+                    Text="{Binding MetricCaptionText}" />
+            </StackPanel>
+        </Grid>
+
+        <!-- Target Directories + Feedback Banner -->
+        <StackPanel
+            Grid.Row="1"
+            Margin="22,0,22,10"
+            Spacing="8">
+            <Border
+                x:Name="TargetDirsCard"
+                Padding="12,9"
+                CornerRadius="8"
+                Background="{DynamicResource CardBackgroundBrush}"
+                BorderBrush="{DynamicResource CardBorderBrush}"
+                BorderThickness="1">
+                <Grid ColumnDefinitions="Auto,*">
+                    <TextBlock
+                        Grid.Column="0"
+                        Margin="0,1,12,0"
+                        VerticalAlignment="Top"
+                        FontSize="12"
+                        Foreground="{DynamicResource SecondaryTextBrush}"
+                        Text="{Binding TargetDirsLabelText}" />
+                    <TextBlock
+                        x:Name="TargetDirsText"
+                        Grid.Column="1"
+                        FontSize="12"
+                        FontFamily="Consolas, Cascadia Mono, Segoe UI"
+                        Foreground="{DynamicResource PrimaryTextBrush}"
+                        Text="{Binding TargetDirsDisplayText}"
+                        TextWrapping="Wrap" />
+                </Grid>
+            </Border>
+
+            <Border
+                x:Name="FeedbackBanner"
+                Classes="feedback-banner"
+                Classes.success="{Binding IsFeedbackSuccess}"
+                Classes.error="{Binding IsFeedbackError}"
+                IsVisible="{Binding HasFeedback}">
+                <TextBlock
+                    x:Name="FeedbackBannerText"
+                    FontSize="12"
+                    LineHeight="17"
+                    Foreground="{DynamicResource PrimaryTextBrush}"
+                    Text="{Binding FeedbackText}"
+                    TextWrapping="Wrap" />
+            </Border>
+        </StackPanel>
+
+        <!-- Locking Processes Card -->
+        <Border
+            x:Name="ProcessesCard"
+            Grid.Row="2"
+            Margin="22,0,22,14"
+            CornerRadius="8"
+            Background="{DynamicResource CardBackgroundBrush}"
+            BorderBrush="{DynamicResource CardBorderBrush}"
+            BorderThickness="1"
+            ClipToBounds="True">
+            <Grid RowDefinitions="Auto,*">
+                <!-- List Header Toolbar -->
+                <Border
+                    Grid.Row="0"
+                    Padding="14,9"
+                    Background="{DynamicResource SubtleSurfaceBrush}"
+                    BorderBrush="{DynamicResource DividerBrush}"
+                    BorderThickness="0,0,0,1">
+                    <Grid ColumnDefinitions="*,Auto">
+                        <TextBlock
+                            x:Name="ListHeaderText"
+                            Grid.Column="0"
+                            VerticalAlignment="Center"
+                            FontSize="12"
+                            FontWeight="SemiBold"
+                            Foreground="{DynamicResource SecondaryTextBrush}"
+                            Text="{Binding ListHeaderText}"
+                            TextWrapping="Wrap" />
+                        <Button
+                            x:Name="EndAllSafeButton"
+                            Grid.Column="1"
+                            Margin="10,0,0,0"
+                            Classes="batch-end-btn"
+                            Content="{Binding EndAllSafeButtonText}"
+                            Command="{Binding EndAllSafeCommand}"
+                            IsVisible="{Binding HasTerminableProcesses}" />
+                    </Grid>
+                </Border>
+
+                <!-- Process Rows -->
+                <ScrollViewer
+                    x:Name="ProcessesScrollViewer"
+                    Grid.Row="1"
+                    MaxHeight="300"
+                    VerticalScrollBarVisibility="Auto"
+                    HorizontalScrollBarVisibility="Disabled"
+                    IsVisible="{Binding HasLocks}">
+                    <ItemsControl ItemsSource="{Binding Rows}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="v:DirectoryLockProcessRowViewModel">
+                                <Border
+                                    Classes="lock-row"
+                                    Classes.last="{Binding IsLast}">
+                                    <Grid ColumnDefinitions="*,Auto">
+                                        <StackPanel
+                                            Grid.Column="0"
+                                            Margin="0,0,12,0"
+                                            Spacing="4">
+                                            <!-- Name + PID + Badge -->
+                                            <WrapPanel Orientation="Horizontal">
+                                                <TextBlock
+                                                    Margin="0,0,7,2"
+                                                    VerticalAlignment="Center"
+                                                    FontSize="13"
+                                                    FontWeight="SemiBold"
+                                                    Foreground="{DynamicResource PrimaryTextBrush}"
+                                                    Text="{Binding PrimaryTitle}" />
+                                                <Border
+                                                    Margin="0,0,6,2"
+                                                    Classes="pid-badge">
+                                                    <TextBlock
+                                                        FontSize="11"
+                                                        FontFamily="Consolas, Cascadia Mono, Segoe UI"
+                                                        Foreground="{DynamicResource NeutralBadgeForegroundBrush}"
+                                                        Text="{Binding PidBadgeText}" />
+                                                </Border>
+                                                <Border
+                                                    Margin="0,0,0,2"
+                                                    Classes="status-badge"
+                                                    Classes.danger="{Binding IsBadgeDanger}"
+                                                    Classes.warning="{Binding IsBadgeWarning}"
+                                                    IsVisible="{Binding HasStatusBadge}">
+                                                    <TextBlock
+                                                        Classes="status-badge-text"
+                                                        Classes.danger="{Binding IsBadgeDanger}"
+                                                        Classes.warning="{Binding IsBadgeWarning}"
+                                                        Text="{Binding StatusBadgeText}" />
+                                                </Border>
+                                            </WrapPanel>
+
+                                            <!-- Executable Path -->
+                                            <TextBlock
+                                                FontSize="11.5"
+                                                FontFamily="Consolas, Cascadia Mono, Segoe UI"
+                                                Foreground="{DynamicResource TertiaryTextBrush}"
+                                                Text="{Binding ExecutablePathText}"
+                                                TextWrapping="Wrap"
+                                                IsVisible="{Binding HasExecutablePath}" />
+
+                                            <!-- Representative Locked Paths -->
+                                            <TextBlock
+                                                FontSize="11.5"
+                                                LineHeight="16"
+                                                Foreground="{DynamicResource SecondaryTextBrush}"
+                                                Text="{Binding LockedPathsSummary}"
+                                                TextWrapping="Wrap"
+                                                IsVisible="{Binding HasLockedPaths}" />
+
+                                            <!-- Safety / Behavior Hint -->
+                                            <TextBlock
+                                                Classes="row-hint"
+                                                Classes.danger="{Binding IsRowHintDanger}"
+                                                Text="{Binding RowHintText}"
+                                                IsVisible="{Binding HasRowHint}" />
+                                        </StackPanel>
+
+                                        <Button
+                                            Grid.Column="1"
+                                            VerticalAlignment="Center"
+                                            Classes="row-end-btn"
+                                            Content="{Binding ActionButtonText}"
+                                            Command="{Binding EndCommand}"
+                                            IsEnabled="{Binding CanEndNow}" />
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
+
+                <!-- Cleared Empty State -->
+                <StackPanel
+                    x:Name="ClearedEmptyState"
+                    Grid.Row="1"
+                    Margin="24,26"
+                    HorizontalAlignment="Center"
+                    Spacing="6"
+                    IsVisible="{Binding IsAllCleared}">
+                    <TextBlock
+                        Classes="glyph"
+                        FontSize="26"
+                        Foreground="{DynamicResource SuccessForegroundBrush}"
+                        Text="&#xE73E;" />
+                    <TextBlock
+                        HorizontalAlignment="Center"
+                        FontSize="13.5"
+                        FontWeight="SemiBold"
+                        Foreground="{DynamicResource PrimaryTextBrush}"
+                        Text="{Binding ClearedEmptyTitleText}"
+                        TextWrapping="Wrap" />
+                    <TextBlock
+                        HorizontalAlignment="Center"
+                        FontSize="12"
+                        Foreground="{DynamicResource SecondaryTextBrush}"
+                        Text="{Binding ClearedEmptySubtitleText}"
+                        TextWrapping="Wrap" />
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- Footer -->
+        <Border
+            x:Name="DialogFooter"
+            Grid.Row="3"
+            Padding="22,13"
+            Background="{DynamicResource SubtleSurfaceBrush}"
+            BorderBrush="{DynamicResource DividerBrush}"
+            BorderThickness="0,1,0,0">
+            <Grid ColumnDefinitions="Auto,*,Auto">
+                <Button
+                    x:Name="RescanButton"
+                    Grid.Column="0"
+                    Classes="dialog-secondary"
+                    Content="{Binding RescanButtonText}"
+                    Command="{Binding RescanCommand}" />
+
+                <StackPanel
+                    Grid.Column="2"
+                    Orientation="Horizontal"
+                    Spacing="8">
+                    <Button
+                        x:Name="CancelButton"
+                        Classes="dialog-secondary"
+                        Content="{Binding CancelButtonText}"
+                        IsCancel="True"
+                        Click="CancelButton_OnClick" />
+                    <Button
+                        x:Name="ContinueButton"
+                        Classes="dialog-continue"
+                        Classes.cleared="{Binding IsAllCleared}"
+                        Content="{Binding ContinueButtonText}"
+                        IsDefault="{Binding IsAllCleared}"
+                        IsEnabled="{Binding !IsBusy}"
+                        Click="ContinueButton_OnClick" />
+                </StackPanel>
+            </Grid>
+        </Border>
+    </Grid>
+</Window>

@@ -1175,6 +1175,11 @@ public partial class MainViewModel
                 new DiskSpaceMoveConfirmViewModel([(item, drive)]));
             if (!confirmed)
                 return false;
+
+            var lockOutcome = await EnsureDirectoriesUnlockedBeforeMigrationAsync(
+                CollectMigrationLockDirectories(item, isRestore: false));
+            if (lockOutcome == DirectoryLockCheckOutcome.Cancelled)
+                return false;
         }
 
         var (succeeded, _) = await RunRelocationBatchAsync([(item, drive)], showCompletionNotice, refreshDiskTree);
@@ -1249,6 +1254,14 @@ public partial class MainViewModel
             var confirmed = await ShowDiskSpaceMoveConfirmDialogAsync(
                 new DiskSpaceMoveConfirmViewModel(moves));
             if (!confirmed)
+                return (0, 0);
+
+            var lockDirs = moves
+                .SelectMany(m => CollectMigrationLockDirectories(m.Item, isRestore: false))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            var lockOutcome = await EnsureDirectoriesUnlockedBeforeMigrationAsync(lockDirs);
+            if (lockOutcome == DirectoryLockCheckOutcome.Cancelled)
                 return (0, 0);
         }
 
@@ -1377,6 +1390,11 @@ public partial class MainViewModel
             var confirmed = await ShowDiskSpaceMoveConfirmDialogAsync(
                 DiskSpaceMoveConfirmViewModel.ForRestore(item));
             if (!confirmed)
+                return false;
+
+            var lockOutcome = await EnsureDirectoriesUnlockedBeforeMigrationAsync(
+                CollectMigrationLockDirectories(item, isRestore: true));
+            if (lockOutcome == DirectoryLockCheckOutcome.Cancelled)
                 return false;
         }
         if (!CanRestoreDiskSpaceItem(item))
@@ -1628,7 +1646,8 @@ public partial class MainViewModel
         bool confirmHighRisk = false,
         bool allowJunctionForDedicated = false,
         DiskTreeIndexService? targetTreeIndex = null,
-        bool showCompletionNotice = false
+        bool showCompletionNotice = false,
+        bool skipPreLockCheck = false
     )
     {
         EnsureDiskSpaceItems();
@@ -1841,9 +1860,10 @@ public partial class MainViewModel
             {
                 var progress = new Progress<DirectoryRelocationProgress>(p =>
                     opItem.ReportProgress($"{p.Phase}: {ByteSize.Format(p.CopiedBytes)} / {ByteSize.Format(p.TotalBytes)}", p.Percent));
+                var relocOptions = skipPreLockCheck ? new DirectoryRelocationOptions { SkipPreLockCheck = true } : null;
                 var res = plan.IsSourceJunction
-                    ? await DirectoryJunctionRelocator.RetargetAsync(plan.SourcePath, plan.ResolvedTargetPath!, progress, ct)
-                    : await DirectoryJunctionRelocator.RelocateAsync(plan.SourcePath, plan.ResolvedTargetPath!, progress, ct);
+                    ? await DirectoryJunctionRelocator.RetargetAsync(plan.SourcePath, plan.ResolvedTargetPath!, progress, ct, relocOptions)
+                    : await DirectoryJunctionRelocator.RelocateAsync(plan.SourcePath, plan.ResolvedTargetPath!, progress, ct, relocOptions);
                 if (res.Succeeded && activeIndex.HasIndex)
                 {
                     var kind = plan.IsSourceJunction ? DiskTreeMutationKind.Retargeted : DiskTreeMutationKind.Relocated;
@@ -1859,7 +1879,8 @@ public partial class MainViewModel
             {
                 var progress = new Progress<DirectoryRelocationProgress>(p =>
                     opItem.ReportProgress($"{p.Phase}: {ByteSize.Format(p.CopiedBytes)} / {ByteSize.Format(p.TotalBytes)}", p.Percent));
-                var res = await DirectoryJunctionRelocator.RestoreAsync(plan.SourcePath, progress, ct);
+                var relocOptions = skipPreLockCheck ? new DirectoryRelocationOptions { SkipPreLockCheck = true } : null;
+                var res = await DirectoryJunctionRelocator.RestoreAsync(plan.SourcePath, progress, ct, relocOptions);
                 if (res.Succeeded && activeIndex.HasIndex)
                     await Task.Run(() => activeIndex.RefreshAfterMutation(plan.SourcePath, DiskTreeMutationKind.Restored));
                 opItem.MarkFinished(res.Succeeded, res.Cancelled, res.Error);

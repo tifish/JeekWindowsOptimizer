@@ -98,7 +98,11 @@ public static class KnownFolderManualMove
                 verifyExactLength: false,
                 verificationFailedMessage: null,
                 wrapCopyError: (src, ex) => new IOException(
-                    string.Format(Localizer.Get("UserFolderCopyFileFailed"), src, Describe(ex)),
+                    FileLockDetector.AppendFileLockAttribution(
+                        string.Format(Localizer.Get("UserFolderCopyFileFailed"), src, Describe(ex)),
+                        src,
+                        ex
+                    ),
                     ex
                 ),
                 createdFiles,

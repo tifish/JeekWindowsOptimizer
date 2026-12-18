@@ -525,7 +525,14 @@ internal sealed class DeveloperCacheRelocationStorage
                 skipIfIdenticalTarget: false,
                 verifyExactLength: true,
                 verificationFailedMessage: Localizer.Get("VirtualDiskMigrationVerificationFailed"),
-                wrapCopyError: null,
+                wrapCopyError: (src, ex) => new IOException(
+                    FileLockDetector.AppendFileLockAttribution(
+                        string.Format(Localizer.Get("UserFolderCopyFileFailed"), src, ex.Message),
+                        src,
+                        ex
+                    ),
+                    ex
+                ),
                 createdFiles,
                 bytes =>
                 {
@@ -587,7 +594,14 @@ internal sealed class DeveloperCacheRelocationStorage
             {
                 var defaultExt = FastFileOperations.ToExtendedPath(target);
                 backupOldLink = target + ".jeek-oldlink-" + Guid.NewGuid().ToString("N");
-                Directory.Move(defaultExt, FastFileOperations.ToExtendedPath(backupOldLink));
+                try
+                {
+                    Directory.Move(defaultExt, FastFileOperations.ToExtendedPath(backupOldLink));
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    throw new IOException(FileLockDetector.AppendFileLockAttribution(ex.Message, target, ex), ex);
+                }
                 Directory.Move(FastFileOperations.ToExtendedPath(copyDest), defaultExt);
                 movedStagingToDefault = true;
                 ClearConfiguration(kind);
@@ -609,7 +623,14 @@ internal sealed class DeveloperCacheRelocationStorage
                     if (Directory.Exists(defaultPath))
                     {
                         backupSourceDir = defaultPath + ".jeek-backup-" + Guid.NewGuid().ToString("N");
-                        Directory.Move(defaultExt, FastFileOperations.ToExtendedPath(backupSourceDir));
+                        try
+                        {
+                            Directory.Move(defaultExt, FastFileOperations.ToExtendedPath(backupSourceDir));
+                        }
+                        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                        {
+                            throw new IOException(FileLockDetector.AppendFileLockAttribution(ex.Message, defaultPath, ex), ex);
+                        }
                     }
 
                     Directory.Move(FastFileOperations.ToExtendedPath(preparedLink), defaultExt);
