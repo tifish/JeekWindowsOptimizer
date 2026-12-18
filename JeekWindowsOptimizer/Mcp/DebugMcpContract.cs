@@ -286,7 +286,7 @@ public static class DebugMcpContract
                 ["timeout_seconds"] = Prop("integer", "Timeout in seconds for wait_scan (default 120)."),
             }, ["drive", "action"]),
         Tool("disk_space_tree_ui_probe",
-            "Run isolated UI verification for the Space Analysis tree view (VirtualizingStackPanel container bounding, expand/collapse, <Files> lazy bucket, Quick Jump, Breadcrumbs, Hide <10 MB, Search, keyboard nav, right-click & '...' shared context menus across all row kinds + sidebar relocated entries + safe jump actions, 920/1220/1400px responsive layout) and relocate/delete confirmation dialogs across zh/en and dark/light themes. Restores original state.",
+            "Run isolated UI verification for the Space Analysis tree view (VirtualizingStackPanel container bounding, expand/collapse, <Files> lazy bucket, Quick Jump, Breadcrumbs, Hide <10 MB, Search, keyboard nav, right-click & '...' shared context menus across all row kinds + sidebar relocated entries + safe jump actions, 12-drive wrapping, tree and breadcrumb scrollbar clearance, 920/1220/1400px responsive layout) and relocate/delete confirmation dialogs across zh/en and dark/light themes. Restores original state.",
             new()),
         Tool("disk_space_tree_preview",
             "Render side-effect-free PNG previews of the Space Analysis tree view or the relocate/permanent-delete confirmation dialogs under temporary theme, language, and width overrides, then restore original state.",

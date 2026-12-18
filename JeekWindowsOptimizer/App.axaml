@@ -6,6 +6,8 @@
 
     <Application.Resources>
         <ResourceDictionary>
+            <x:Double x:Key="ScrollBarSize">10</x:Double>
+            <x:Double x:Key="ScrollBarButtonArrowIconFontSize">8</x:Double>
             <StreamGeometry x:Key="AiSparkle">M6.5 3.5 C7.1 7.2 8.8 8.9 12.5 9.5 C8.8 10.1 7.1 11.8 6.5 15.5 C5.9 11.8 4.2 10.1 0.5 9.5 C4.2 8.9 5.9 7.2 6.5 3.5 Z M13 1 C13.3 2.5 14 3.2 15.5 3.5 C14 3.8 13.3 4.5 13 6 C12.7 4.5 12 3.8 10.5 3.5 C12 3.2 12.7 2.5 13 1 Z</StreamGeometry>
             <ResourceDictionary.ThemeDictionaries>
                 <ResourceDictionary x:Key="Dark">
@@ -213,8 +215,19 @@
 
     <Application.Styles>
         <FluentTheme />
-        <Style Selector="ScrollBar">
+        <!-- Fluent reserves space for both axes only when the viewer opts out of overlay scrolling. -->
+        <Style Selector="ScrollViewer">
             <Setter Property="AllowAutoHide" Value="False" />
+        </Style>
+        <!-- Keep the full track width draggable around the narrower thumb. -->
+        <Style Selector="ScrollBar /template/ Thumb">
+            <Setter Property="Template">
+                <ControlTemplate>
+                    <Border Background="Transparent">
+                        <Border Margin="2" CornerRadius="3" Background="{TemplateBinding Background}" />
+                    </Border>
+                </ControlTemplate>
+            </Setter>
         </Style>
     </Application.Styles>
 </Application>

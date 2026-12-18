@@ -373,7 +373,7 @@
     <!-- Disk Tree Virtualized Table -->
     <Style Selector="Border.tree-header">
         <Setter Property="Height" Value="32" />
-        <Setter Property="Padding" Value="10,0,22,0" />
+        <Setter Property="Padding" Value="10,0" />
         <Setter Property="Background" Value="{DynamicResource SubtleSurfaceBrush}" />
         <Setter Property="BorderBrush" Value="{DynamicResource DividerBrush}" />
         <Setter Property="BorderThickness" Value="0,0,0,1" />
@@ -387,7 +387,7 @@
     <Style Selector="Border.tree-row">
         <Setter Property="Height" Value="36" />
         <Setter Property="MinHeight" Value="36" />
-        <Setter Property="Padding" Value="10,0,22,0" />
+        <Setter Property="Padding" Value="10,0" />
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="BorderBrush" Value="{DynamicResource DividerBrush}" />
         <Setter Property="BorderThickness" Value="0,0,0,1" />

@@ -332,7 +332,13 @@ public partial class MainWindow : Window
 
             var margin = items.Margin;
             var targetOffset = position.Y + margin.Top + inset;
-            var missing = targetOffset + scroll.Viewport.Height - scroll.Extent.Height;
+            // The virtualized extent can round past the last row until the next refresh.
+            // Keep enough padding for the measured tail so the saved offset won't be clamped.
+            var extent = scroll.Extent.Height;
+            if (pad && items.ContainerFromIndex(items.ItemCount - 1) is { IsArrangeValid: true } last
+                && last.TranslatePoint(default, items) is { } origin)
+                extent = Math.Min(extent, margin.Top + origin.Y + last.Bounds.Height + margin.Bottom);
+            var missing = targetOffset + scroll.Viewport.Height - extent;
             if (pad && missing > 0.5)
             {
                 _paddedLists.Add(items);

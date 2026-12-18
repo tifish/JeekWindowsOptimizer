@@ -573,9 +573,8 @@ internal static class DiskSpaceTreeUiProbe
                 Rect? headerCountRect = expectCountVisible ? Bounds(countCol, probeWindow) : null;
 
                 var panelRect = Bounds(treePanel, probeWindow);
-                var vBar = treeScrollViewer.GetVisualDescendants().OfType<ScrollBar>()
-                    .FirstOrDefault(sb => sb.Orientation == Orientation.Vertical && sb.IsEffectivelyVisible);
-                Rect? vBarRect = vBar is not null ? Bounds(vBar, probeWindow) : null;
+                var vBar = CheckScrollBar(treeScrollViewer, Orientation.Vertical, scenario);
+                var vBarRect = Bounds(vBar, probeWindow);
 
                 var minExpectedShareBarWidth = width >= 1150 ? 132.0 : 74.0;
                 var relocatedRowsChecked = 0;
@@ -723,11 +722,8 @@ internal static class DiskSpaceTreeUiProbe
                             $"{scenario}/{row.DisplayName}: action button '{btn.Content ?? "..."}' overflows actions column btn={btnRect} col={actionsRect}");
                         Check(btnRect.Right <= panelRect.Right + 0.5,
                             $"{scenario}/{row.DisplayName}: action button overflows tree panel btn={btnRect} panel={panelRect}");
-                        if (vBarRect is { } scrollBarRect)
-                        {
-                            Check(btnRect.Right <= scrollBarRect.Left + 0.5,
-                                $"{scenario}/{row.DisplayName}: action button overlaps scrollbar btn={btnRect} scrollbar={scrollBarRect}");
-                        }
+                        Check(btnRect.Right <= vBarRect.Left + 0.5,
+                            $"{scenario}/{row.DisplayName}: action button overlaps scrollbar btn={btnRect} scrollbar={vBarRect}");
                         if (i > 0)
                         {
                             var prevRect = visibleButtons[i - 1].Rect;
@@ -949,7 +945,8 @@ internal static class DiskSpaceTreeUiProbe
                 + $"expand/collapse + <Files> lazy bucket + QuickJump + Breadcrumbs + Hide<10MB + Search + KeyboardNav verified, "
                 + $"contextMenuChecks={contextMenuChecks} (all row kinds + sidebar relocated + shared '...' parity + zh/en + safe jump actions), "
                 + $"{layoutMatrixCount} responsive tree layouts (920/1220/1400 x zh/en x dark/light with relocated action-button geometry), "
-                + $"{dialogChecks} relocate/delete confirm dialog layouts verified, {tabChecks} in-window multi-drive tab checks passed, live sub-view switch verified.");
+                + $"{dialogChecks} relocate/delete confirm dialog layouts verified, {tabChecks} in-window multi-drive tab checks passed "
+                + "(12-drive wrapping, tree and breadcrumb scrollbar clearance), live sub-view switch verified.");
             return report.ToString();
         }
         finally
@@ -1156,6 +1153,53 @@ internal static class DiskSpaceTreeUiProbe
         }
     }
 
+    private static ScrollBar CheckScrollBar(ScrollViewer viewer, Orientation axis, string scenario)
+    {
+        var bar = viewer.GetVisualDescendants().OfType<ScrollBar>()
+            .FirstOrDefault(b => b.Orientation == axis && b.IsEffectivelyVisible);
+        Check(bar is not null && !viewer.AllowAutoHide, $"{scenario}: missing or overlay {axis} scrollbar");
+        var track = Bounds(bar!, viewer);
+        var viewport = Bounds(viewer.Presenter!, viewer);
+        var vertical = axis == Orientation.Vertical;
+        var thickness = vertical ? track.Width : track.Height;
+        var gap = vertical ? track.Left - viewport.Right : track.Top - viewport.Bottom;
+        Check(thickness is > 0 and <= 11 && gap >= -0.5 && viewport.Width > 0 && viewport.Height > 0,
+            $"{scenario}: {axis} scrollbar={track} viewport={viewport}");
+        return bar!;
+    }
+
+    private static void CheckDriveWrapping(Grid strip, string scenario)
+    {
+        var buttons = strip.GetVisualDescendants().OfType<Button>()
+            .Where(b => b.IsEffectivelyVisible && b.Classes.Contains("drive-tab")).ToArray();
+        Check(buttons.Length == 12 && !strip.GetVisualDescendants().OfType<ScrollViewer>().Any(),
+            $"{scenario}: expected 12 drive buttons without a scroll viewer, got {buttons.Length}");
+        var refresh = Bounds(strip.FindControl<Button>("DiskTreeRefreshDrivesButton")!, strip);
+        var area = new Rect(strip.Bounds.Size);
+        var first = Bounds(buttons[0], strip);
+        Check(area.Inflate(1).Contains(refresh) && Math.Abs(refresh.Center.Y - first.Center.Y) <= 1,
+            $"{scenario}: refresh button misaligned {refresh} first={first}");
+        var previous = first;
+        foreach (var button in buttons)
+        {
+            var rect = Bounds(button, strip);
+            Check(rect.Height >= 31 && rect.Width > 0 && area.Inflate(1).Contains(rect) && rect.Right + 5 <= refresh.Left,
+                $"{scenario}: clipped drive button={rect} strip={area} refresh={refresh}");
+            foreach (var label in button.GetVisualDescendants().OfType<TextBlock>())
+                Check(rect.Inflate(1).Contains(Bounds(label, strip)) && !label.TextLayout.TextLines.Any(l => l.HasCollapsed || l.HasOverflowed),
+                    $"{scenario}: clipped drive label '{label.Text}' in {rect}");
+            if (button != buttons[0])
+            {
+                var sameRow = Math.Abs(rect.Top - previous.Top) <= 1;
+                var gap = sameRow ? rect.Left - previous.Right : rect.Top - previous.Bottom;
+                Check(Math.Abs(gap - 6) <= 1 && (sameRow || Math.Abs(rect.Left - first.Left) <= 1),
+                    $"{scenario}: uneven drive spacing previous={previous} current={rect}");
+            }
+            previous = rect;
+        }
+        Check(previous.Top > first.Bottom, $"{scenario}: drives did not wrap");
+    }
+
     private static async Task<int> VerifyInWindowDriveTabsAsync(MainWindow probeWindow, MainViewModel hostVm, Application? app)
     {
         var checks = 0;
@@ -1260,20 +1304,32 @@ internal static class DiskSpaceTreeUiProbe
         var header = probeWindow.FindControl<Border>("DiskTreeTableHeader")!;
         var scanBtn = probeWindow.FindControl<Button>("DiskTreeScanButton")!;
         var hideToggle = probeWindow.FindControl<ToggleButton>("DiskTreeHideSmallToggle")!;
+        var breadcrumbs = (ScrollViewer)probeWindow.FindControl<Border>("DiskTreeBreadcrumbBar")!.Child!;
+        var tree = probeWindow.FindControl<ScrollViewer>("DiskTreeScrollViewer")!;
+        var extraDrives = "GHIJKLMNO".Select(letter => new AnalyzableDriveOption(
+            $"{letter}:", "Archive", DriveType.Fixed, "NTFS", dInfo.TotalBytes, dInfo.FreeBytes, false, true));
+        hostVm.ApplyAnalyzableDrivesSnapshot([cInfo, dInfo, usbInfo, .. extraDrives]);
+        var deepPath = dInfo.Root + string.Join('\\', Enumerable.Repeat("Long breadcrumb segment", 10));
 
         foreach (var width in new[] { 920, 1220 })
         foreach (var lang in new[] { "zh", "en" })
         foreach (var theme in new[] { ThemeVariant.Dark, ThemeVariant.Light })
         {
             probeWindow.Width = width;
+            probeWindow.Height = width == 920 ? 620 : 900;
             Localizer.Language = lang;
             if (app is not null)
                 app.RequestedThemeVariant = theme;
             dTab.RefreshDiskTreeRows();
+            dTab.DiskTreeBreadcrumbs.Replace(DiskTreeBreadcrumbsBuilder.Build(deepPath, dInfo.Root));
             await Dispatcher.UIThread.InvokeAsync(probeWindow.UpdateLayout, DispatcherPriority.Background);
             await Dispatcher.UIThread.InvokeAsync(probeWindow.UpdateLayout, DispatcherPriority.Background);
 
             var scenario = $"DriveTabs/{width}/{lang}/{theme}";
+            CheckDriveWrapping(tabStrip, scenario);
+            CheckScrollBar(breadcrumbs, Orientation.Horizontal, scenario);
+            Check(tree.IsEffectivelyVisible && tree.Bounds.Height >= 36,
+                $"{scenario}: no room for a tree row below wrapped drives, tree={tree.Bounds}");
             var winRect = new Rect(probeWindow.ClientSize);
             var stripRect = Bounds(tabStrip, probeWindow);
             var scanRect = Bounds(scanBtn, probeWindow);
@@ -1291,6 +1347,8 @@ internal static class DiskSpaceTreeUiProbe
                 $"{scenario}: toolbar overlap scan={scanRect} hide={hideRect}");
             checks++;
         }
+
+        hostVm.ApplyAnalyzableDrivesSnapshot([cInfo, dInfo, usbInfo]);
 
         // 3. Populate non-NTFS removable F: tab and verify Relocate is disabled while Delete stays enabled
         var fRoot = new DiskTreeNode(@"F:\", @"F:\", isDirectory: true, parent: null) { ChildrenLoaded = true, DirectFilesLoaded = true };
