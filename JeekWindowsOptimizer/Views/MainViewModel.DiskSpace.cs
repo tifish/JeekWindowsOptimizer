@@ -24,6 +24,8 @@ public partial class MainViewModel
     public FastObservableCollection<object> DiskSpaceDisplayRows => DiskRows.Rows;
     internal event Action? DiskRowsRefreshing;
     internal event Action? DiskRowsRefreshed;
+    internal event Action<DiskSpaceItem?>? DiskOperationStarting;
+    internal event Action? DiskOperationAborted;
     public FastObservableCollection<GroupNavItem> DiskSpaceGroupNavItems { get; } = [];
 
     internal sealed record CompletedDeveloperRelocation(
@@ -853,11 +855,14 @@ public partial class MainViewModel
             return 0;
         }
 
+        DiskOperationStarting?.Invoke(targets.Count == 1 ? targets[0] : null);
+
         if (confirm)
         {
             var confirmed = await ShowDiskSpaceCleanConfirmDialogAsync(targets);
             if (!confirmed)
             {
+                DiskOperationAborted?.Invoke();
                 onConfirmedOrCancelled?.Invoke();
                 return 0;
             }
@@ -866,6 +871,7 @@ public partial class MainViewModel
         // Another confirmation or a relocation may have completed while the dialog was open.
         if (IsDiskSpaceBusy && !OperationQueue.IsRunning)
         {
+            DiskOperationAborted?.Invoke();
             onConfirmedOrCancelled?.Invoke();
             return 0;
         }
@@ -881,6 +887,8 @@ public partial class MainViewModel
                     );
                 }) is { } completion)
                 completions.Add(completion);
+        if (completions.Count == 0)
+            DiskOperationAborted?.Invoke();
         onConfirmedOrCancelled?.Invoke();
         var results = await Task.WhenAll(completions);
         return results.Sum(result => result.FreedBytes);
@@ -1170,12 +1178,17 @@ public partial class MainViewModel
         if (drive is null || !CanMoveDiskSpaceItem(item))
             return false;
 
+        DiskOperationStarting?.Invoke(item);
+
         if (confirm)
         {
             var confirmed = await ShowDiskSpaceMoveConfirmDialogAsync(
                 new DiskSpaceMoveConfirmViewModel([(item, drive)]));
             if (!confirmed)
+            {
+                DiskOperationAborted?.Invoke();
                 return false;
+            }
         }
 
         if (!locksAlreadyChecked && (confirm || item is DeveloperCacheRelocationItem))
@@ -1183,7 +1196,10 @@ public partial class MainViewModel
             var lockOutcome = await EnsureDirectoriesUnlockedBeforeMigrationAsync(
                 CollectMigrationLockDirectories(item, isRestore: false));
             if (lockOutcome == DirectoryLockCheckOutcome.Cancelled)
+            {
+                DiskOperationAborted?.Invoke();
                 return false;
+            }
         }
 
         var (succeeded, _) = await RunRelocationBatchAsync([(item, drive)], showCompletionNotice, refreshDiskTree);
@@ -1253,12 +1269,17 @@ public partial class MainViewModel
             }
         }
 
+        DiskOperationStarting?.Invoke(null);
+
         if (confirm)
         {
             var confirmed = await ShowDiskSpaceMoveConfirmDialogAsync(
                 new DiskSpaceMoveConfirmViewModel(moves));
             if (!confirmed)
+            {
+                DiskOperationAborted?.Invoke();
                 return (0, 0);
+            }
         }
 
         var lockDirs = moves
@@ -1267,7 +1288,10 @@ public partial class MainViewModel
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
         if (await EnsureDirectoriesUnlockedBeforeMigrationAsync(lockDirs) == DirectoryLockCheckOutcome.Cancelled)
+        {
+            DiskOperationAborted?.Invoke();
             return (0, 0);
+        }
 
         return await RunRelocationBatchAsync(moves, showCompletionNotice: confirm && !_probe, refreshDiskTree: true);
     }
@@ -1294,6 +1318,8 @@ public partial class MainViewModel
             if (OperationQueue.Enqueue(item, () => ExecuteQueuedMoveAsync(item, drive, source, showCompletionNotice, refreshDiskTree)) is { } completion)
                 completions.Add(completion);
         }
+        if (completions.Count == 0)
+            DiskOperationAborted?.Invoke();
         var results = await Task.WhenAll(completions);
         return (results.Count(result => result.Succeeded), results.Count(result => !result.Succeeded));
     }
@@ -1390,12 +1416,18 @@ public partial class MainViewModel
         EnsureDiskSpaceItems();
         if (!CanRestoreDiskSpaceItem(item))
             return false;
+
+        DiskOperationStarting?.Invoke(item);
+
         if (confirm)
         {
             var confirmed = await ShowDiskSpaceMoveConfirmDialogAsync(
                 DiskSpaceMoveConfirmViewModel.ForRestore(item));
             if (!confirmed)
+            {
+                DiskOperationAborted?.Invoke();
                 return false;
+            }
         }
 
         if (!locksAlreadyChecked && (confirm || item is DeveloperCacheRelocationItem))
@@ -1403,13 +1435,24 @@ public partial class MainViewModel
             var lockOutcome = await EnsureDirectoriesUnlockedBeforeMigrationAsync(
                 CollectMigrationLockDirectories(item, isRestore: true));
             if (lockOutcome == DirectoryLockCheckOutcome.Cancelled)
+            {
+                DiskOperationAborted?.Invoke();
                 return false;
+            }
         }
         if (!CanRestoreDiskSpaceItem(item))
+        {
+            DiskOperationAborted?.Invoke();
             return false;
+        }
         var source = item.CurrentLocation;
         var completion = OperationQueue.Enqueue(item, () => ExecuteQueuedMoveAsync(item, null, source, showCompletionNotice, refreshDiskTree));
-        return completion is not null && (await completion).Succeeded;
+        if (completion is null)
+        {
+            DiskOperationAborted?.Invoke();
+            return false;
+        }
+        return (await completion).Succeeded;
     }
 
     [RelayCommand(AllowConcurrentExecutions = true)]
@@ -1419,11 +1462,18 @@ public partial class MainViewModel
         var item = DiskSpaceItems.OfType<HibernationDiskSpaceItem>().Single();
         if (!OperationQueue.CanEnqueue(item) || (IsDiskSpaceBusy && !OperationQueue.IsRunning)) return;
         HibernationDiskSpaceItem.Commands(mode);
+        DiskOperationStarting?.Invoke(item);
         var result = await ShowMessageDialogAsync(Localizer.Get("HibernationDiskSpaceName"),
             Localizer.Get("HibernationConfirm" + mode), ButtonEnum.YesNo, MsBox.Avalonia.Enums.Icon.Question);
-        if (result != ButtonResult.Yes || (IsDiskSpaceBusy && !OperationQueue.IsRunning)) return;
+        if (result != ButtonResult.Yes || (IsDiskSpaceBusy && !OperationQueue.IsRunning))
+        {
+            DiskOperationAborted?.Invoke();
+            return;
+        }
         if (OperationQueue.Enqueue(item, () => item.SetModeAsync(mode)) is { } completion)
             await completion;
+        else
+            DiskOperationAborted?.Invoke();
     }
 
     private void RefreshSystemDriveUsage() =>

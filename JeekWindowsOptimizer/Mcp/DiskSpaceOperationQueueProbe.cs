@@ -582,8 +582,10 @@ internal static class DiskSpaceOperationQueueProbe
     }
 
     /// <summary>
-    ///     Drives the real row button and confirmation dialog for a synthetic cleanup placed in the live
-    ///     list, and checks the operated row stays where it was on screen while working and afterwards.
+    ///     Drives real Clean/Move/Restore/batch buttons and confirmation/lock dialogs on a deep
+    ///     multi-group virtualized Disk Space list, verifying operated rows and viewport anchors
+    ///     keep their on-screen position across dialog reactivation, focus changes, progress bursts,
+    ///     navigation padding, queued re-clicks, and completion.
     /// </summary>
     public static async Task<string> RunOperationScrollAsync(
         IClassicDesktopStyleApplicationLifetime desktop,
@@ -599,11 +601,25 @@ internal static class DiskSpaceOperationQueueProbe
         var restoreLists = window.CaptureProbeListState(vm);
         var savedTab = vm.SelectedTabIndex;
         var savedSearch = vm.SearchText;
+        var savedCleanupChecked = vm.AllDiskSpaceGroups
+            .SelectMany(g => g.Items)
+            .OfType<DiskSpaceCleanupItem>()
+            .Select(i => (Item: i, i.IsChecked))
+            .ToList();
+        var savedRelocChecked = vm.AllDiskSpaceGroups
+            .SelectMany(g => g.Items)
+            .OfType<DiskSpaceRelocationItem>()
+            .Select(i => (Item: i, i.IsChecked))
+            .ToList();
         var viewer = window.FindControl<ScrollViewer>("DiskSpaceContentScrollViewer")!;
         var items = window.FindControl<ItemsControl>("DiskSpaceGroupsItemsControl")!;
         var results = new List<string>();
-        var added = new List<ElapsedOnlyCleanup>();
-        var activeTasks = new List<Task>();
+        var addedCleanups = new List<ElapsedOnlyCleanup>();
+        var addedRelocs = new List<ScrollTestMove>();
+        var addedGroups = new List<DiskSpaceGroup>();
+        var tempDirs = new List<string>();
+        var procs = new List<System.Diagnostics.Process>();
+        var drive = new DriveOption(Path.GetPathRoot(AppPaths.ProgramDir)!, 500L * 1024 * 1024 * 1024, true);
 
         async Task Layout()
         {
@@ -611,94 +627,460 @@ internal static class DiskSpaceOperationQueueProbe
             await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
         }
 
-        async Task Scenario(string scenario, double viewportFraction)
+        async Task<TWin> WaitForWindowAsync<TWin>(HashSet<Window> existing) where TWin : Window
         {
-            var item = new ElapsedOnlyCleanup("OperationScroll-" + scenario);
-            added.Add(item);
-            vm.AddDiskSpaceItem(item);
-            var host = vm.AllDiskSpaceGroups.Single(g => g.Items.Contains(item));
-            host.Items.Move(host.Items.Count - 1, host.Items.Count / 2);
-            vm.RefreshDisplayedDiskSpaceGroups();
-            await Layout();
-
-            await GroupNavigationProbe.RealizeAsync(window, items, item);
-            // The panel may hand the item a different container whenever it re-estimates.
-            Control Row() => items.ContainerFromItem(item) ?? throw new InvalidOperationException($"{scenario}: operated row is no longer realized");
-            double RowTop() => Row().TranslatePoint(default, window)!.Value.Y;
-            double RowInViewer() => Row().TranslatePoint(default, viewer)!.Value.Y;
-            viewer.Offset = new Vector(0, viewer.Offset.Y + RowInViewer()
-                - (viewer.Viewport.Height - Row().Bounds.Height) * viewportFraction);
-            await Layout();
-            var button = Row().GetVisualDescendants().OfType<Button>().Single(b => b.Classes.Contains("cta-compact"));
-            button.Focus(Avalonia.Input.NavigationMethod.Pointer);
-            await Layout();
-
-            string State() => $"y={RowTop():0.#}, height={Row().Bounds.Height:0.#}, offset={viewer.Offset.Y:0.#}, viewport={viewer.Viewport.Height:0.#}";
-            bool Visible()
+            var deadline = Environment.TickCount64 + 8000;
+            while (Environment.TickCount64 < deadline)
             {
-                var y = RowInViewer();
-                // Rows land on whole pixels while offsets do not, so allow one pixel of clipping.
-                return y >= -1.5 && y + Row().Bounds.Height <= viewer.Bounds.Height + 1.5;
+                var found = desktop.Windows.OfType<TWin>().FirstOrDefault(w => !existing.Contains(w));
+                if (found is not null)
+                {
+                    await Layout();
+                    return found;
+                }
+                await Task.Delay(25);
             }
-            Check(Visible(), $"{scenario}: row positioned inside the viewport ({State()})");
-            var before = RowTop();
-            // Held where it was clicked, except that a growing row or the progress banner may not push it out.
-            bool Held()
-            {
-                var top = viewer.TranslatePoint(default, window)!.Value.Y;
-                var expected = Math.Max(top, Math.Min(before, top + viewer.Viewport.Height - Row().Bounds.Height));
-                return Visible() && Math.Abs(RowTop() - expected) <= 1;
-            }
-            var trace = $"{scenario} before[{State()}]";
+            throw new InvalidOperationException($"Timed out waiting for {typeof(TWin).Name}");
+        }
+
+        async Task WaitIdleAsync()
+        {
+            var deadline = Environment.TickCount64 + 10000;
+            while (Environment.TickCount64 < deadline && (vm.OperationQueue.IsRunning || vm.IsDiskSpaceBusy))
+                await Task.Delay(25);
+        }
+
+        static void ClickButton(Button btn)
+        {
+            btn.Focus(Avalonia.Input.NavigationMethod.Pointer);
+            ((Avalonia.Automation.Provider.IInvokeProvider)Avalonia.Automation.Peers.ControlAutomationPeer.CreatePeerForElement(btn)).Invoke();
+        }
+
+        Control Row(object rowItem, string label) =>
+            items.ContainerFromItem(rowItem) ?? throw new InvalidOperationException($"{label}: row is no longer realized (off={viewer.Offset.Y:0.#}, ext={viewer.Extent.Height:0.#})");
+
+        double RowTop(object rowItem, string label) => Row(rowItem, label).TranslatePoint(default, window)!.Value.Y;
+        double RowInViewer(object rowItem, string label) => Row(rowItem, label).TranslatePoint(default, viewer)!.Value.Y;
+
+        string State(object rowItem, string label)
+        {
+            var r = Row(rowItem, label);
+            return $"y={RowTop(rowItem, label):0.#}, h={r.Bounds.Height:0.#}, off={viewer.Offset.Y:0.#}, vp={viewer.Viewport.Height:0.#}, pad={items.Margin.Bottom:0.#}";
+        }
+
+        bool Visible(object rowItem, string label)
+        {
+            var r = Row(rowItem, label);
+            var y = RowInViewer(rowItem, label);
+            return y >= -1.5 && y + r.Bounds.Height <= viewer.Viewport.Height + 1.5;
+        }
+
+        bool Held(object rowItem, double beforeY, string label)
+        {
+            var r = Row(rowItem, label);
+            var top = viewer.TranslatePoint(default, window)!.Value.Y;
+            var expected = Math.Max(top, Math.Min(beforeY, top + viewer.Viewport.Height - r.Bounds.Height));
+            return Visible(rowItem, label) && Math.Abs(RowTop(rowItem, label) - expected) <= 1.5;
+        }
+
+        async Task PositionRow(object rowItem, double viewportFraction, string label)
+        {
+            await GroupNavigationProbe.RealizeAsync(window, items, rowItem);
+            var r = Row(rowItem, label);
+            viewer.Offset = new Vector(0, Math.Max(0, viewer.Offset.Y + RowInViewer(rowItem, label)
+                - (viewer.Viewport.Height - r.Bounds.Height) * viewportFraction));
+            await Layout();
+            Check(Visible(rowItem, label), $"{label}: row positioned inside viewport ({State(rowItem, label)})");
+        }
+
+        async Task CleanupScenario(string label, ElapsedOnlyCleanup item, double viewportFraction, bool cancelDialog = false)
+        {
+            await PositionRow(item, viewportFraction, label);
+            var before = RowTop(item, label);
+            var beforeOff = viewer.Offset.Y;
+            var btn = Row(item, label).GetVisualDescendants().OfType<Button>().Single(b => b.Classes.Contains("cta-compact"));
+            var trace = $"{label} before[{State(item, label)}]";
 
             var existing = desktop.Windows.ToHashSet();
-            var command = vm.CleanDiskSpaceItemCommand.ExecuteAsync(item);
-            activeTasks.Add(command);
-            await Layout();
-            var dialog = desktop.Windows.OfType<DiskSpaceCleanConfirmWindow>().Single(w => !existing.Contains(w));
-            dialog.FindControl<Button>("ConfirmButton")!
+            ClickButton(btn);
+            var dlg = await WaitForWindowAsync<DiskSpaceCleanConfirmWindow>(existing);
+            Check(Math.Abs(viewer.Offset.Y - beforeOff) <= 1.5, $"{label}: offset jumped before confirm ({beforeOff:0.#}->{viewer.Offset.Y:0.#})");
+
+            if (cancelDialog)
+            {
+                dlg.FindControl<Button>("CancelButton")!
+                    .RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                await Task.Delay(MainWindow.DiskOperationPinSettleTime + TimeSpan.FromMilliseconds(150));
+                await Layout();
+                Check(Held(item, before, label) && Math.Abs(viewer.Offset.Y - beforeOff) <= 1.5,
+                    $"{trace} cancelled[{State(item, label)}]");
+                results.Add($"{label}:ok");
+                return;
+            }
+
+            dlg.FindControl<Button>("ConfirmButton")!
                 .RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             await item.Started.Task.WaitAsync(TimeSpan.FromSeconds(10));
             await Layout();
-            trace += $" working[{State()}, visible={Visible()}]";
-            var working = Held();
+            trace += $" working[{State(item, label)}]";
+            var working = Held(item, before, label);
 
             item.FinishGate.TrySetResult();
-            await command.WaitAsync(TimeSpan.FromSeconds(10));
-            // The row is released a moment after the queue drains; measure where it is left.
-            await Task.Delay(MainWindow.DiskOperationPinSettleTime + TimeSpan.FromMilliseconds(200));
+            await WaitIdleAsync();
+            await Task.Delay(MainWindow.DiskOperationPinSettleTime + TimeSpan.FromMilliseconds(150));
             await Layout();
-            trace += $" done[{State()}, visible={Visible()}]";
-            Check(working && Held(), trace);
-            results.Add(trace);
+            trace += $" done[{State(item, label)}]";
+            Check(working && Held(item, before, label), trace);
+            results.Add($"{label}:ok");
+        }
+
+        async Task MoveScenario(string label, ScrollTestMove item, double viewportFraction, bool clickRestoreAfter = false)
+        {
+            await PositionRow(item, viewportFraction, label);
+            var before = RowTop(item, label);
+            var beforeOff = viewer.Offset.Y;
+            var btn = Row(item, label).GetVisualDescendants().OfType<Button>().Single(b => b.Classes.Contains("relocation-move-btn"));
+            var trace = $"{label} before[{State(item, label)}]";
+
+            var existing = desktop.Windows.ToHashSet();
+            ClickButton(btn);
+            var dlg = await WaitForWindowAsync<DiskSpaceMoveConfirmWindow>(existing);
+            Check(Math.Abs(viewer.Offset.Y - beforeOff) <= 1.5, $"{label}: offset jumped before confirm ({beforeOff:0.#}->{viewer.Offset.Y:0.#})");
+            dlg.FindControl<Button>("ConfirmButton")!
+                .RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await item.Started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            await Layout();
+            trace += $" working[{State(item, label)}]";
+            var working = Held(item, before, label);
+
+            // Emit 30 progress updates to verify the pin budget never exhausts mid-operation.
+            for (var p = 1; p <= 30; p++)
+            {
+                item.EmitProgress($"Moving file {p}/30 with a longer path that wraps inside the row card", p * 3.0);
+                if (p % 10 == 0)
+                    await Layout();
+            }
+            trace += $" mid[{State(item, label)}]";
+            var mid = Held(item, before, label);
+
+            item.FinishGate.TrySetResult();
+            await WaitIdleAsync();
+            await Task.Delay(MainWindow.DiskOperationPinSettleTime + TimeSpan.FromMilliseconds(150));
+            await Layout();
+            trace += $" done[{State(item, label)}]";
+            Check(working && mid && Held(item, before, label), trace);
+            results.Add($"{label}:ok");
+
+            if (clickRestoreAfter)
+            {
+                item.ResetForRestore();
+                var rbLabel = label + "_restore";
+                var rbBefore = RowTop(item, rbLabel);
+                var rbTrace = $"{rbLabel} before[{State(item, rbLabel)}]";
+                var restoreBtn = Row(item, rbLabel).GetVisualDescendants().OfType<Button>()
+                    .First(b => b.Classes.Contains("ghost-toolbar") && b.IsVisible);
+                var ex2 = desktop.Windows.ToHashSet();
+                ClickButton(restoreBtn);
+                var dlg2 = await WaitForWindowAsync<DiskSpaceMoveConfirmWindow>(ex2);
+                dlg2.FindControl<Button>("ConfirmButton")!
+                    .RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                await item.Started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+                await Layout();
+                rbTrace += $" working[{State(item, rbLabel)}]";
+                var rw = Held(item, rbBefore, rbLabel);
+                item.FinishGate.TrySetResult();
+                await WaitIdleAsync();
+                await Task.Delay(MainWindow.DiskOperationPinSettleTime + TimeSpan.FromMilliseconds(150));
+                await Layout();
+                rbTrace += $" done[{State(item, rbLabel)}]";
+                Check(rw && Held(item, rbBefore, rbLabel), rbTrace);
+                results.Add($"{rbLabel}:ok");
+            }
         }
 
         try
         {
             vm.SearchText = "";
             vm.SelectedTabIndex = MainViewModel.DiskSpaceTabIndex;
+
+            // Populate realistic multi-group rows (~55+ total) so deep rows experience real
+            // VirtualizingStackPanel height re-estimation (>1000px shifts).
+            var firstGroupTop = new ElapsedOnlyCleanup("OpScroll-CleanTop", "DiskSpaceCleanup");
+            var firstGroupMid = new ElapsedOnlyCleanup("OpScroll-CleanMid", "DiskSpaceCleanup");
+            var firstGroupBot = new ElapsedOnlyCleanup("OpScroll-CleanBot", "DiskSpaceCleanup");
+            var firstGroupCancel = new ElapsedOnlyCleanup("OpScroll-CleanCancel", "DiskSpaceCleanup");
+            foreach (var c in new[] { firstGroupTop, firstGroupMid, firstGroupBot, firstGroupCancel })
+            {
+                addedCleanups.Add(c);
+                vm.AddDiskSpaceItem(c);
+                var host = vm.AllDiskSpaceGroups.Single(g => g.Items.Contains(c));
+                host.Items.Move(host.Items.Count - 1, host.Items.Count / 2);
+            }
+            for (var i = 0; i < 10; i++)
+            {
+                var c = new ElapsedOnlyCleanup($"OpScroll-DevClean-{i}", "DeveloperCacheCleanup");
+                addedCleanups.Add(c);
+                vm.AddDiskSpaceItem(c);
+            }
+            for (var i = 0; i < 12; i++)
+            {
+                var m = new ScrollTestMove($"OpScroll-DevReloc-{i}", DiskSpaceRelocationItem.DeveloperRelocationGroup, drive);
+                addedRelocs.Add(m);
+                vm.AddDiskSpaceItem(m);
+            }
+            for (var i = 0; i < 4; i++)
+            {
+                var m = new ScrollTestMove($"OpScroll-GameReloc-{i}", DiskSpaceRelocationItem.GameEngineRelocationGroup, drive);
+                addedRelocs.Add(m);
+                vm.AddDiskSpaceItem(m);
+            }
+            vm.RefreshDisplayedDiskSpaceGroups();
             await Layout();
-            await Scenario("top", 0);
-            await Scenario("middle", 0.5);
-            await Scenario("bottom", 1);
-            return "PASS operation_scroll: " + string.Join(" | ", results);
+
+            // 1. Cleanup at top, middle, bottom, dialog cancel, and deep DeveloperCacheCleanup group.
+            await CleanupScenario("clean_top", firstGroupTop, 0);
+            await CleanupScenario("clean_middle", firstGroupMid, 0.5);
+            await CleanupScenario("clean_bottom", firstGroupBot, 1.0);
+            await CleanupScenario("clean_cancel", firstGroupCancel, 0.5, cancelDialog: true);
+            await CleanupScenario("clean_deep", addedCleanups[6], 0.5);
+
+            // 2. Second cleanup clicked while first is running, then rapid re-click inside settle window.
+            {
+                var c1 = addedCleanups[7];
+                var c2 = addedCleanups[8];
+                var c3 = addedCleanups[9];
+                await PositionRow(c1, 0.2, "clean_queued");
+                var b1 = Row(c1, "clean_queued").GetVisualDescendants().OfType<Button>().Single(b => b.Classes.Contains("cta-compact"));
+                var ex1 = desktop.Windows.ToHashSet();
+                ClickButton(b1);
+                var d1 = await WaitForWindowAsync<DiskSpaceCleanConfirmWindow>(ex1);
+                d1.FindControl<Button>("ConfirmButton")!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                await c1.Started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+                await Layout();
+
+                var c2Before = RowTop(c2, "clean_queued");
+                var b2 = Row(c2, "clean_queued").GetVisualDescendants().OfType<Button>().Single(b => b.Classes.Contains("cta-compact"));
+                var ex2 = desktop.Windows.ToHashSet();
+                ClickButton(b2);
+                var d2 = await WaitForWindowAsync<DiskSpaceCleanConfirmWindow>(ex2);
+                d2.FindControl<Button>("ConfirmButton")!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                await Layout();
+                var qOk = Held(c2, c2Before, "clean_queued");
+                c1.FinishGate.TrySetResult();
+                await c2.Started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+                await Layout();
+                var wOk = Held(c2, c2Before, "clean_queued");
+                c2.FinishGate.TrySetResult();
+                await WaitIdleAsync();
+                await Layout();
+                Check(qOk && wOk && Held(c2, c2Before, "clean_queued"), $"clean_queued [{State(c2, "clean_queued")}]");
+                results.Add("clean_queued:ok");
+
+                // Rapid re-click within 50ms (inside DiskOperationPinSettleTime) must replace stale settle timer.
+                await Task.Delay(50);
+                var c3Before = RowTop(c3, "clean_rapid");
+                var b3 = Row(c3, "clean_rapid").GetVisualDescendants().OfType<Button>().Single(b => b.Classes.Contains("cta-compact"));
+                var ex3 = desktop.Windows.ToHashSet();
+                ClickButton(b3);
+                var d3 = await WaitForWindowAsync<DiskSpaceCleanConfirmWindow>(ex3);
+                d3.FindControl<Button>("ConfirmButton")!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                await c3.Started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+                await Task.Delay(MainWindow.DiskOperationPinSettleTime + TimeSpan.FromMilliseconds(50));
+                await Layout();
+                var rWork = Held(c3, c3Before, "clean_rapid");
+                c3.FinishGate.TrySetResult();
+                await WaitIdleAsync();
+                await Task.Delay(MainWindow.DiskOperationPinSettleTime + TimeSpan.FromMilliseconds(150));
+                await Layout();
+                Check(rWork && Held(c3, c3Before, "clean_rapid"), $"clean_rapid [{State(c3, "clean_rapid")}]");
+                results.Add("clean_rapid:ok");
+            }
+
+            // 3. Deep relocation Move (with 30 progress ticks) + Restore Default (hiding clicked button) + bottom GameEngine Move.
+            await MoveScenario("move_dev_middle", addedRelocs[6], 0.5, clickRestoreAfter: true);
+            await MoveScenario("move_game_bottom", addedRelocs[^1], 1.0);
+
+            // 4. Padded last group navigation + Move (verifies trailing navigation padding is preserved).
+            {
+                var paddedMove = new ScrollTestMove("OpScroll-PaddedMove", "OpScrollPaddedLastGroup", drive);
+                var shortGroup = new DiskSpaceGroup("OpScrollPaddedLastGroup", [paddedMove]);
+                addedRelocs.Add(paddedMove);
+                addedGroups.Add(shortGroup);
+                vm.AllDiskSpaceGroups.Add(shortGroup);
+                vm.RefreshDisplayedDiskSpaceGroups();
+                await Layout();
+
+                var nav = window.FindControl<ListBox>("DiskSpaceGroupNavigation")!;
+                var lastNav = vm.DiskSpaceGroupNavItems.Single(n => n.DiskSpaceGroup == shortGroup);
+                await GroupNavigationProbe.ClickAsync(window, nav, lastNav);
+                await Layout();
+                var padBefore = items.Margin.Bottom;
+                Check(padBefore > 0, $"padded_last_group: expected navigation padding, got {padBefore:0.#}");
+                var before = RowTop(paddedMove, "padded_last_group");
+                var btn = Row(paddedMove, "padded_last_group").GetVisualDescendants().OfType<Button>().Single(b => b.Classes.Contains("relocation-move-btn"));
+                var ex = desktop.Windows.ToHashSet();
+                ClickButton(btn);
+                var dlg = await WaitForWindowAsync<DiskSpaceMoveConfirmWindow>(ex);
+                dlg.FindControl<Button>("ConfirmButton")!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                await paddedMove.Started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+                await Layout();
+                var wOk = Held(paddedMove, before, "padded_last_group") && Math.Abs(items.Margin.Bottom - padBefore) <= 0.5;
+                paddedMove.FinishGate.TrySetResult();
+                await WaitIdleAsync();
+                await Task.Delay(MainWindow.DiskOperationPinSettleTime + TimeSpan.FromMilliseconds(150));
+                await Layout();
+                Check(wOk && Held(paddedMove, before, "padded_last_group") && Math.Abs(items.Margin.Bottom - padBefore) <= 0.5,
+                    $"padded_last_group pad={padBefore:0.#}->{items.Margin.Bottom:0.#} [{State(paddedMove, "padded_last_group")}]");
+                results.Add("padded_last_group:ok");
+
+                vm.AllDiskSpaceGroups.Remove(shortGroup);
+                addedGroups.Remove(shortGroup);
+                vm.RefreshDisplayedDiskSpaceGroups();
+                await Layout();
+            }
+
+            // 5. Relocation through both DiskSpaceMoveConfirmWindow and DirectoryLockWindow (real child-process lock).
+            {
+                var tempDir = Path.Join(Path.GetTempPath(), "JwoOpScrollLock_" + Guid.NewGuid().ToString("N")[..8]);
+                Directory.CreateDirectory(tempDir);
+                tempDirs.Add(tempDir);
+                var lockFile = Path.Join(tempDir, "held.bin");
+                File.WriteAllText(lockFile, "lock");
+                var psi = new System.Diagnostics.ProcessStartInfo("powershell.exe",
+                    $"-NoProfile -NonInteractive -Command \"$fs=[IO.File]::Open('{lockFile.Replace("'", "''")}','Open','ReadWrite','None'); Write-Output READY; [Console]::Out.Flush(); Start-Sleep 30; $fs.Dispose()\"")
+                {
+                    WorkingDirectory = Environment.SystemDirectory,
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                    RedirectStandardOutput = true,
+                };
+                var proc = System.Diagnostics.Process.Start(psi)!;
+                procs.Add(proc);
+                await proc.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(10));
+
+                var lockItem = new ScrollTestMove("OpScroll-LockMove", DiskSpaceRelocationItem.DeveloperRelocationGroup, drive, tempDir);
+                addedRelocs.Add(lockItem);
+                vm.AddDiskSpaceItem(lockItem);
+                vm.RefreshDisplayedDiskSpaceGroups();
+                await Layout();
+
+                await PositionRow(lockItem, 0.35, "move_lock_dialog");
+                var before = RowTop(lockItem, "move_lock_dialog");
+                var beforeOff = viewer.Offset.Y;
+                var btn = Row(lockItem, "move_lock_dialog").GetVisualDescendants().OfType<Button>().Single(b => b.Classes.Contains("relocation-move-btn"));
+                var exConfirm = desktop.Windows.ToHashSet();
+                ClickButton(btn);
+                var confirmDlg = await WaitForWindowAsync<DiskSpaceMoveConfirmWindow>(exConfirm);
+                var exLock = desktop.Windows.ToHashSet();
+                confirmDlg.FindControl<Button>("ConfirmButton")!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                var lockDlg = await WaitForWindowAsync<DirectoryLockWindow>(exLock);
+                Check(Math.Abs(viewer.Offset.Y - beforeOff) <= 1.5, $"move_lock_dialog: jumped after confirm dialog ({beforeOff:0.#}->{viewer.Offset.Y:0.#})");
+                lockDlg.FindControl<Button>("ContinueButton")!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                await lockItem.Started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+                await Layout();
+                var wOk = Held(lockItem, before, "move_lock_dialog");
+                lockItem.FinishGate.TrySetResult();
+                await WaitIdleAsync();
+                await Task.Delay(MainWindow.DiskOperationPinSettleTime + TimeSpan.FromMilliseconds(150));
+                await Layout();
+                Check(wOk && Held(lockItem, before, "move_lock_dialog"), $"move_lock_dialog [{State(lockItem, "move_lock_dialog")}]");
+                results.Add("move_lock_dialog:ok");
+            }
+
+            // 6. Batch toolbar Clean Checked & Move Checked while scrolled to middle/deep list.
+            {
+                foreach (var (realClean, _) in savedCleanupChecked)
+                    realClean.IsChecked = false;
+                foreach (var (realReloc, _) in savedRelocChecked)
+                    realReloc.IsChecked = false;
+                foreach (var c in addedCleanups)
+                    c.IsChecked = false;
+                foreach (var r in addedRelocs)
+                    r.IsChecked = false;
+
+                var batchClean1 = addedCleanups[10];
+                var batchClean2 = addedCleanups[11];
+                batchClean1.IsChecked = true;
+                batchClean2.IsChecked = true;
+                await PositionRow(batchClean1, 0.4, "batch_clean");
+                var cleanAnchor = items.Items[MainWindow.TopRowIndex(items, (VirtualizingStackPanel)items.ItemsPanelRoot!, viewer)]!;
+                var cleanAnchorInV = RowInViewer(cleanAnchor, "batch_clean");
+                var cleanToolbarBtn = window.FindControl<Button>("CleanCheckedDiskSpaceItemsButton")!;
+                var exClean = desktop.Windows.ToHashSet();
+                ClickButton(cleanToolbarBtn);
+                var cleanDlg = await WaitForWindowAsync<DiskSpaceCleanConfirmWindow>(exClean);
+                cleanDlg.FindControl<Button>("ConfirmButton")!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                await batchClean1.Started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+                await Layout();
+                var bcWorkInV = RowInViewer(cleanAnchor, "batch_clean");
+                var bcWork = Math.Abs(bcWorkInV - cleanAnchorInV) <= 1.5;
+                batchClean1.FinishGate.TrySetResult();
+                await batchClean2.Started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+                batchClean2.FinishGate.TrySetResult();
+                await WaitIdleAsync();
+                await Task.Delay(MainWindow.DiskOperationPinSettleTime + TimeSpan.FromMilliseconds(150));
+                await Layout();
+                Check(bcWork && Math.Abs(RowInViewer(cleanAnchor, "batch_clean") - cleanAnchorInV) <= 1.5,
+                    $"batch_clean anchorInV={cleanAnchorInV:0.#}->{bcWorkInV:0.#}->{RowInViewer(cleanAnchor, "batch_clean"):0.#}");
+                results.Add("batch_clean:ok");
+
+                var batchMove1 = addedRelocs[8];
+                var batchMove2 = addedRelocs[9];
+                batchMove1.IsChecked = true;
+                batchMove2.IsChecked = true;
+                await PositionRow(batchMove1, 0.4, "batch_move");
+                var moveAnchor = items.Items[MainWindow.TopRowIndex(items, (VirtualizingStackPanel)items.ItemsPanelRoot!, viewer)]!;
+                var moveAnchorInV = RowInViewer(moveAnchor, "batch_move");
+                var exMove = desktop.Windows.ToHashSet();
+                var moveTask = vm.MoveCheckedDiskSpaceItemsAsync(confirm: true);
+                var moveDlg = await WaitForWindowAsync<DiskSpaceMoveConfirmWindow>(exMove);
+                moveDlg.FindControl<Button>("ConfirmButton")!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                await batchMove1.Started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+                await Layout();
+                var bmWorkInV = RowInViewer(moveAnchor, "batch_move");
+                var bmWork = Math.Abs(bmWorkInV - moveAnchorInV) <= 1.5;
+                batchMove1.FinishGate.TrySetResult();
+                await batchMove2.Started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+                batchMove2.FinishGate.TrySetResult();
+                await moveTask.WaitAsync(TimeSpan.FromSeconds(10));
+                await Task.Delay(MainWindow.DiskOperationPinSettleTime + TimeSpan.FromMilliseconds(150));
+                await Layout();
+                Check(bmWork && Math.Abs(RowInViewer(moveAnchor, "batch_move") - moveAnchorInV) <= 1.5,
+                    $"batch_move anchorInV={moveAnchorInV:0.#}->{bmWorkInV:0.#}->{RowInViewer(moveAnchor, "batch_move"):0.#}");
+                results.Add("batch_move:ok");
+            }
+
+            return "PASS operation_scroll: " + string.Join(", ", results);
         }
         finally
         {
-            foreach (var window2 in desktop.Windows.OfType<DiskSpaceCleanConfirmWindow>().ToList())
-                window2.Close(false);
-            foreach (var item in added)
-                item.FinishGate.TrySetResult();
-            try { await Task.WhenAll(activeTasks).WaitAsync(TimeSpan.FromSeconds(10)); }
-            catch { /* best-effort drain before removing the synthetic rows */ }
+            foreach (var w in desktop.Windows.Where(w => w is DiskSpaceCleanConfirmWindow or DiskSpaceMoveConfirmWindow or DirectoryLockWindow).ToList())
+                w.Close();
+            foreach (var c in addedCleanups)
+                c.FinishGate.TrySetResult();
+            foreach (var r in addedRelocs)
+                r.FinishGate.TrySetResult();
+            await WaitIdleAsync();
+            foreach (var g in addedGroups)
+                vm.AllDiskSpaceGroups.Remove(g);
             foreach (var group in vm.AllDiskSpaceGroups)
-                foreach (var item in added)
-                    group.Items.Remove(item);
+            {
+                foreach (var c in addedCleanups) group.Items.Remove(c);
+                foreach (var r in addedRelocs) group.Items.Remove(r);
+            }
+            foreach (var (realClean, wasChecked) in savedCleanupChecked)
+                realClean.IsChecked = wasChecked;
+            foreach (var (realReloc, wasChecked) in savedRelocChecked)
+                realReloc.IsChecked = wasChecked;
             vm.RefreshDisplayedDiskSpaceGroups();
             vm.SearchText = savedSearch;
             vm.SelectedTabIndex = savedTab;
             vm.NotifyDiskSpaceTestSummaryRefresh();
             await restoreLists();
+            foreach (var p in procs)
+                try { if (!p.HasExited) p.Kill(entireProcessTree: true); } catch { }
+            foreach (var d in tempDirs)
+                try { if (Directory.Exists(d)) Directory.Delete(d, recursive: true); } catch { }
         }
     }
 
@@ -875,15 +1257,18 @@ internal static class DiskSpaceOperationQueueProbe
     private sealed class ElapsedOnlyCleanup : DiskSpaceCleanupItem
     {
         private readonly string _name;
+        private readonly string _groupNameKey;
         private long _bytes = 100;
         public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource FinishGate { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public override string GroupNameKey => _groupNameKey;
         public override string NameKey => _name;
         public override string DescriptionKey => "TempFilesCleanupDescription";
 
-        public ElapsedOnlyCleanup(string name)
+        public ElapsedOnlyCleanup(string name, string groupNameKey = "DiskSpaceCleanup")
         {
             _name = name;
+            _groupNameKey = groupNameKey;
             SizeBytes = _bytes;
             State = DiskSpaceItemState.Scanned;
         }
@@ -896,6 +1281,64 @@ internal static class DiskSpaceOperationQueueProbe
             await FinishGate.Task.WaitAsync(TimeSpan.FromSeconds(10), cancellationToken);
             _bytes = 0;
             return true;
+        }
+    }
+
+    private sealed class ScrollTestMove : DiskSpaceRelocationItem
+    {
+        private readonly string _name;
+        private readonly string _groupNameKey;
+        private readonly string _defaultLoc;
+        private readonly DriveOption _drive;
+        public TaskCompletionSource Started { get; private set; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource FinishGate { get; private set; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public override string GroupNameKey => _groupNameKey;
+        public override string NameKey => _name;
+        public override string DescriptionKey => "DownloadsRelocationDescription";
+        public override string DefaultLocationText => _defaultLoc;
+        public override bool IsAtDefaultLocation => string.Equals(CurrentLocation, _defaultLoc, StringComparison.OrdinalIgnoreCase);
+
+        public ScrollTestMove(string name, string groupNameKey, DriveOption drive, string? sourcePath = null)
+        {
+            _name = name;
+            _groupNameKey = groupNameKey;
+            _drive = drive;
+            _defaultLoc = sourcePath ?? @"C:\ProbeScrollSource\" + name;
+            CurrentLocation = _defaultLoc;
+            IsOnSystemDrive = true;
+            SizeBytes = 1024L * 1024 * 256;
+            State = DiskSpaceItemState.Scanned;
+            SetTargetDrives([drive], drive.Root, preferSsd: true);
+        }
+
+        public void ResetForRestore()
+        {
+            Started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            FinishGate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        }
+
+        public void EmitProgress(string text, double percent) => ReportProgress(() => text, percent);
+
+        protected override Task RefreshCoreAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+        protected override bool IsCurrentDrive(DriveOption drive) => false;
+        public override string GetTargetPath(DriveOption drive) => Path.Join(drive.Root, "ProbeScrollTarget", _name);
+
+        protected override async Task<(bool Succeeded, string? Error)> MoveCoreAsync(DriveOption drive, CancellationToken cancellationToken)
+        {
+            Started.TrySetResult();
+            await FinishGate.Task.WaitAsync(TimeSpan.FromSeconds(15), cancellationToken);
+            CurrentLocation = GetTargetPath(drive);
+            IsOnSystemDrive = false;
+            return (true, null);
+        }
+
+        protected override async Task<(bool Succeeded, string? Error)> RestoreDefaultCoreAsync(CancellationToken cancellationToken)
+        {
+            Started.TrySetResult();
+            await FinishGate.Task.WaitAsync(TimeSpan.FromSeconds(15), cancellationToken);
+            CurrentLocation = _defaultLoc;
+            IsOnSystemDrive = true;
+            return (true, null);
         }
     }
 

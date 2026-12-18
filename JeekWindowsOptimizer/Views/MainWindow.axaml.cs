@@ -72,6 +72,10 @@ public partial class MainWindow : Window
             if (e.Key is Key.Up or Key.Down or Key.PageUp or Key.PageDown or Key.Home or Key.End)
                 ReleaseDiskOperationPin();
         }, RoutingStrategies.Tunnel, handledEventsToo: true);
+        DiskSpaceGroupsItemsControl.AddHandler(GotFocusEvent, (_, e) => _lastDiskFocusMethod = e.NavigationMethod,
+            RoutingStrategies.Bubble, handledEventsToo: true);
+        DiskSpaceGroupsItemsControl.AddHandler(RequestBringIntoViewEvent, DiskSpaceGroupsItemsControl_OnRequestBringIntoView,
+            RoutingStrategies.Bubble);
 
         UpdateFontFamily();
         DataContextChanged += OnDataContextChanged;
@@ -101,6 +105,8 @@ public partial class MainWindow : Window
             _subscribedViewModel.ScrollToDiskSpaceItemRequested -= OnScrollToDiskSpaceItemRequested;
             _subscribedViewModel.AskAiForDiskTreeRowRequested -= OnAskAiForDiskTreeRowRequested;
             _subscribedViewModel.OperationQueue.Changed -= OnDiskOperationQueueChanged;
+            _subscribedViewModel.DiskOperationStarting -= OnDiskOperationStarting;
+            _subscribedViewModel.DiskOperationAborted -= OnDiskOperationAborted;
             ReleaseDiskOperationPin();
             _subscribedViewModel = null;
         }
@@ -117,6 +123,8 @@ public partial class MainWindow : Window
             vm.ScrollToDiskSpaceItemRequested += OnScrollToDiskSpaceItemRequested;
             vm.AskAiForDiskTreeRowRequested += OnAskAiForDiskTreeRowRequested;
             vm.OperationQueue.Changed += OnDiskOperationQueueChanged;
+            vm.DiskOperationStarting += OnDiskOperationStarting;
+            vm.DiskOperationAborted += OnDiskOperationAborted;
         }
     }
 
@@ -170,6 +178,8 @@ public partial class MainWindow : Window
             _subscribedViewModel.ScrollToDiskSpaceItemRequested -= OnScrollToDiskSpaceItemRequested;
             _subscribedViewModel.AskAiForDiskTreeRowRequested -= OnAskAiForDiskTreeRowRequested;
             _subscribedViewModel.OperationQueue.Changed -= OnDiskOperationQueueChanged;
+            _subscribedViewModel.DiskOperationStarting -= OnDiskOperationStarting;
+            _subscribedViewModel.DiskOperationAborted -= OnDiskOperationAborted;
             ReleaseDiskOperationPin();
             _subscribedViewModel = null;
         }
@@ -259,6 +269,8 @@ public partial class MainWindow : Window
     private void OnScrollToGroupRequested(object? sender, object? group)
     {
         if (group is null) return;
+        if (group is DiskSpaceGroup)
+            ReleaseDiskOperationPin();
         var version = ++_scrollRequestVersion;
         Dispatcher.UIThread.Post(() => ScrollContentToGroup(group, version), DispatcherPriority.Loaded);
     }
@@ -381,11 +393,16 @@ public partial class MainWindow : Window
     /// </summary>
     private void ContentScrollViewer_OnScrollChanged(object? sender, ScrollChangedEventArgs e)
     {
-        if (_restoringLists || _applyingProgrammaticScroll || sender is not ScrollViewer scroll) return;
+        if (_restoringLists || _applyingProgrammaticScroll || _applyingDiskOperationPin || sender is not ScrollViewer scroll) return;
         if (DataContext is not MainViewModel vm) return;
 
         var items = GroupsItemsControlFor(scroll);
         if (items is null || !items.IsEffectivelyVisible) return;
+
+        // While a Disk Space operation pin is active, transient viewport shrinks (progress banner)
+        // and virtualized height re-estimations must neither drop navigation padding nor flicker nav selection.
+        if (ReferenceEquals(scroll, DiskSpaceContentScrollViewer) && _diskOperationPin is not null)
+            return;
 
         // Release navigation padding when the user scrolls back into the natural extent.
         if (scroll.Offset.Y + scroll.Viewport.Height <= scroll.Extent.Height - items.Margin.Bottom)
@@ -539,6 +556,8 @@ public partial class MainWindow : Window
         var item = group.IsExpanded ? group.Items.FirstOrDefault(i => i.NameKey == anchor.Item) : null;
         var index = vm.DiskSpaceDisplayRows.IndexOf((object?)item ?? group);
         var version = ++_scrollRequestVersion;
+        if (_diskOperationPin is { } activePin && vm.DiskSpaceDisplayRows.Contains(activePin.Row))
+            _diskOperationPin = activePin with { Version = version };
         Dispatcher.UIThread.Post(() =>
         {
             if (version != _scrollRequestVersion || !DiskSpaceGroupsItemsControl.IsEffectivelyVisible
@@ -572,74 +591,178 @@ public partial class MainWindow : Window
     // A row that starts working grows a status pill and a progress bar. The virtualized panel then
     // re-estimates every row position from the new average height, and the progress banner pushes
     // the list down, so the row the user just clicked jumps out of view. Hold a row where it was on
-    // screen until the queue drains, the user scrolls, or something else positions the list.
+    // screen from the moment the action starts (before dialogs/lock checks) until the queue drains,
+    // the user scrolls, or something else positions the list.
     private sealed record DiskOperationPin(object Row, bool Operated, double Y, double ViewerY, int Version);
 
     private DiskOperationPin? _diskOperationPin;
     private bool _applyingDiskOperationPin;
+    private bool _reRealizingDiskPin;
+    private NavigationMethod _lastDiskFocusMethod;
 
     // Each correction can make the panel re-estimate and move the row again. Corrections made
     // inside one layout cycle are capped so Avalonia never sees an endless layout loop, and each
-    // queue change gets a total allowance so a list that will not settle is left alone.
-    private const int DiskOperationPinBurst = 3;
+    // unsettled run gets a bounded allowance before resetting once the row settles.
+    private const int DiskOperationPinBurst = 4;
     private const int DiskOperationPinBudget = 24;
     private int _diskOperationPinBurst = DiskOperationPinBurst;
     private int _diskOperationPinBudget;
     private bool _diskOperationPinResumePosted;
+    private int _diskOperationPinGeneration;
     internal static readonly TimeSpan DiskOperationPinSettleTime = TimeSpan.FromMilliseconds(300);
+
+    private void DiskSpaceGroupsItemsControl_OnRequestBringIntoView(object? sender, RequestBringIntoViewEventArgs e)
+    {
+        // Allow our own programmatic navigation, anchor restoration, and pin re-realization.
+        if (_applyingProgrammaticScroll || _restoringLists || _reRealizingDiskPin)
+            return;
+
+        // Never let focus changes (dialog close reactivation, disabled/hidden button fallback)
+        // hijack the scroll offset while a Disk Space operation pin is active.
+        if (_diskOperationPin is not null)
+        {
+            e.Handled = true;
+            return;
+        }
+
+        // Pointer clicks and modal dialog reactivations (Unspecified) target controls already on
+        // screen; auto-scrolling on those causes unwanted jumps, while container-level ScrollIntoView
+        // and keyboard navigation (Tab/Directional) still work.
+        var isRowContainer = e.TargetObject is Control target
+            && ReferenceEquals(target.GetVisualParent(), DiskSpaceGroupsItemsControl.ItemsPanelRoot);
+        if (!isRowContainer && _lastDiskFocusMethod is NavigationMethod.Pointer or NavigationMethod.Unspecified)
+        {
+            e.Handled = true;
+        }
+    }
+
+    private void OnDiskOperationStarting(DiskSpaceItem? item)
+    {
+        PinDiskOperationRow(item, replaceExisting: item is not null);
+    }
+
+    private void OnDiskOperationAborted()
+    {
+        if (DataContext is MainViewModel vm && !vm.OperationQueue.IsRunning)
+            ScheduleDiskOperationPinRelease(vm);
+    }
 
     private void OnDiskOperationQueueChanged()
     {
         if (DataContext is not MainViewModel vm)
             return;
+        _diskOperationPinBurst = DiskOperationPinBurst;
         _diskOperationPinBudget = DiskOperationPinBudget;
         if (!vm.OperationQueue.IsRunning)
         {
             // Hiding the banner and the progress bar moves the rows once more, and the panel
             // re-estimates a layout pass after each correction, so hold on until that settles.
-            if (_diskOperationPin is { } finished)
-                DispatcherTimer.RunOnce(() =>
-                {
-                    if (ReferenceEquals(_diskOperationPin, finished) && !vm.OperationQueue.IsRunning)
-                        ReleaseDiskOperationPin();
-                }, DiskOperationPinSettleTime);
+            ScheduleDiskOperationPinRelease(vm);
             return;
         }
 
+        PinDiskOperationRow(preferredItem: null, replaceExisting: false);
+    }
+
+    private void PinDiskOperationRow(DiskSpaceItem? preferredItem, bool replaceExisting)
+    {
         var items = DiskSpaceGroupsItemsControl;
         var viewer = DiskSpaceContentScrollViewer;
-        if (_diskOperationPin is not null || !items.IsEffectivelyVisible
+        if (!items.IsEffectivelyVisible
             || items.ItemsPanelRoot is not VirtualizingStackPanel panel
             || viewer.TranslatePoint(default, this) is not { } origin)
             return;
 
-        // Prefer the row whose operation was requested last; this runs before its new state is laid out.
+        if (_diskOperationPin is not null && !replaceExisting)
+            return;
+
         Control? pinned = null;
-        var queuePosition = -1;
-        for (var i = Math.Max(0, panel.FirstRealizedIndex); i <= panel.LastRealizedIndex && i < items.ItemCount; i++)
+        if (preferredItem is not null
+            && items.ContainerFromItem(preferredItem) is { } preferredRow
+            && IsRowVisibleInViewer(preferredRow, viewer))
         {
-            if (items.Items[i] is not DiskSpaceItem { IsBusy: true } item || item.QueuePosition <= queuePosition
-                || items.ContainerFromIndex(i) is not { } row || row.TranslatePoint(default, viewer) is not { } position
-                || position.Y + row.Bounds.Height <= 0 || position.Y >= viewer.Viewport.Height)
-                continue;
-            pinned = row;
-            queuePosition = item.QueuePosition;
+            pinned = preferredRow;
+        }
+        else if (preferredItem is null)
+        {
+            // Prefer the row whose operation was requested last; this runs before its new state is laid out.
+            var queuePosition = -1;
+            for (var i = Math.Max(0, panel.FirstRealizedIndex); i <= panel.LastRealizedIndex && i < items.ItemCount; i++)
+            {
+                if (items.Items[i] is not DiskSpaceItem { IsBusy: true } item || item.QueuePosition <= queuePosition
+                    || items.ContainerFromIndex(i) is not { } row || !IsRowVisibleInViewer(row, viewer))
+                    continue;
+                pinned = row;
+                queuePosition = item.QueuePosition;
+            }
         }
 
         var operated = pinned is not null;
-        pinned ??= items.ContainerFromIndex(TopRowIndex(items, panel, viewer));
+        if (!operated)
+        {
+            if (_diskOperationPin is not null)
+                return;
+            pinned = items.ContainerFromIndex(TopRowIndex(items, panel, viewer));
+        }
+
         if (pinned?.DataContext is not { } data || pinned.TranslatePoint(default, this) is not { } start)
             return;
+
+        var wasNull = _diskOperationPin is null;
+        _diskOperationPinGeneration++;
         _diskOperationPin = new DiskOperationPin(data, operated, start.Y, origin.Y, _scrollRequestVersion);
-        items.LayoutUpdated += ApplyDiskOperationPin;
+        _diskOperationPinBurst = DiskOperationPinBurst;
+        _diskOperationPinBudget = DiskOperationPinBudget;
+        if (wasNull)
+            items.LayoutUpdated += ApplyDiskOperationPin;
+    }
+
+    private static bool IsRowVisibleInViewer(Control row, ScrollViewer viewer) =>
+        row.TranslatePoint(default, viewer) is { } position
+        && position.Y + row.Bounds.Height > 0
+        && position.Y < viewer.Viewport.Height;
+
+    private void ScheduleDiskOperationPinRelease(MainViewModel vm)
+    {
+        if (_diskOperationPin is null)
+            return;
+        var generation = _diskOperationPinGeneration;
+        DispatcherTimer.RunOnce(() =>
+        {
+            if (_diskOperationPinGeneration == generation && !vm.OperationQueue.IsRunning)
+                ReleaseDiskOperationPin();
+        }, DiskOperationPinSettleTime);
     }
 
     private void ReleaseDiskOperationPin()
     {
         if (_diskOperationPin is null)
             return;
+        _diskOperationPinGeneration++;
         _diskOperationPin = null;
         DiskSpaceGroupsItemsControl.LayoutUpdated -= ApplyDiskOperationPin;
+    }
+
+    private static double ComputeDiskOperationPinTarget(
+        DiskOperationPin pin,
+        Control row,
+        ScrollViewer viewer,
+        Point origin
+    ) => pin.Operated
+        ? Math.Max(origin.Y, Math.Min(pin.Y, origin.Y + viewer.Viewport.Height - row.Bounds.Height))
+        : pin.Y - pin.ViewerY + origin.Y;
+
+    private void ScheduleDiskOperationPinResume()
+    {
+        if (_diskOperationPinResumePosted)
+            return;
+        _diskOperationPinResumePosted = true;
+        Dispatcher.UIThread.Post(() =>
+        {
+            _diskOperationPinResumePosted = false;
+            _diskOperationPinBurst = DiskOperationPinBurst;
+            ApplyDiskOperationPin(null, EventArgs.Empty);
+        }, DispatcherPriority.Background);
     }
 
     private void ApplyDiskOperationPin(object? sender, EventArgs e)
@@ -652,9 +775,58 @@ public partial class MainWindow : Window
         if (!items.IsEffectivelyVisible)
             return;
         if (pin.Version != _scrollRequestVersion || _restoringLists
-            || items.ContainerFromItem(pin.Row) is not { } row
-            || row.TranslatePoint(default, this) is not { } position
             || viewer.TranslatePoint(default, this) is not { } origin)
+        {
+            ReleaseDiskOperationPin();
+            return;
+        }
+
+        var row = items.ContainerFromItem(pin.Row);
+        if (row is null)
+        {
+            var index = items.Items.IndexOf(pin.Row);
+            if (index < 0)
+            {
+                ReleaseDiskOperationPin();
+                return;
+            }
+            if (_diskOperationPinBudget <= 0)
+                return;
+            ScheduleDiskOperationPinResume();
+            if (_diskOperationPinBurst <= 0)
+                return;
+            _diskOperationPinBurst--;
+            _diskOperationPinBudget--;
+            _applyingDiskOperationPin = true;
+            _reRealizingDiskPin = true;
+            try
+            {
+                // VirtualizingStackPanel can re-estimate average item height by >1000px in a single
+                // layout pass when a deep row grows a status pill and progress bar, unrealizing the row.
+                // Re-realize the pinned row instead of abandoning the pin.
+                items.ScrollIntoView(index);
+                UpdateLayout();
+                row = items.ContainerFromIndex(index);
+                if (row is not null
+                    && row.TranslatePoint(default, this) is { } realizedPos
+                    && viewer.TranslatePoint(default, this) is { } realizedOrigin)
+                {
+                    var realizedTarget = ComputeDiskOperationPinTarget(pin, row, viewer, realizedOrigin);
+                    var realizedOffset = Math.Clamp(viewer.Offset.Y + realizedPos.Y - realizedTarget, 0,
+                        Math.Max(0, viewer.Extent.Height - viewer.Viewport.Height));
+                    if (Math.Abs(realizedOffset - viewer.Offset.Y) >= 0.5)
+                        viewer.Offset = new Vector(viewer.Offset.X, realizedOffset);
+                }
+            }
+            finally
+            {
+                _reRealizingDiskPin = false;
+                _applyingDiskOperationPin = false;
+            }
+            return;
+        }
+
+        if (row.TranslatePoint(default, this) is not { } position)
         {
             ReleaseDiskOperationPin();
             return;
@@ -662,23 +834,17 @@ public partial class MainWindow : Window
 
         // The operated row keeps its place on screen but never leaves the viewport;
         // any other anchor just keeps its place in the list.
-        var target = pin.Operated
-            ? Math.Max(origin.Y, Math.Min(pin.Y, origin.Y + viewer.Viewport.Height - row.Bounds.Height))
-            : pin.Y - pin.ViewerY + origin.Y;
+        var target = ComputeDiskOperationPinTarget(pin, row, viewer, origin);
         var offset = Math.Clamp(viewer.Offset.Y + position.Y - target, 0,
             Math.Max(0, viewer.Extent.Height - viewer.Viewport.Height));
-        if (Math.Abs(offset - viewer.Offset.Y) < 0.5 || _diskOperationPinBudget <= 0)
-            return;
-        if (!_diskOperationPinResumePosted)
+        if (Math.Abs(offset - viewer.Offset.Y) < 0.5)
         {
-            _diskOperationPinResumePosted = true;
-            Dispatcher.UIThread.Post(() =>
-            {
-                _diskOperationPinResumePosted = false;
-                _diskOperationPinBurst = DiskOperationPinBurst;
-                ApplyDiskOperationPin(null, EventArgs.Empty);
-            }, DispatcherPriority.Background);
+            _diskOperationPinBudget = DiskOperationPinBudget;
+            return;
         }
+        if (_diskOperationPinBudget <= 0)
+            return;
+        ScheduleDiskOperationPinResume();
         if (_diskOperationPinBurst <= 0)
             return;
         _diskOperationPinBurst--;
@@ -907,6 +1073,7 @@ public partial class MainWindow : Window
 
     private void OnScrollToDiskSpaceItemRequested(DiskSpaceItem item)
     {
+        ReleaseDiskOperationPin();
         var version = ++_scrollRequestVersion;
         void ScrollTarget(bool retry)
         {

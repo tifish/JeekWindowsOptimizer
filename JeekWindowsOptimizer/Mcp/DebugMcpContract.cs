@@ -471,7 +471,7 @@ public static class DebugMcpContract
             new() { ["scenario"] = Prop("string", "Scenario: merge | shards | epoch | conflict | poison | identity | addon | all (default all).") }),
         Tool("disk_space_operation_queue_probe",
             "Verify the disk operation queue with isolated fixtures.",
-            new() { ["scenario"] = Prop("string", "queue (default) | pause | progress | scroll_state (read visible disk list position and status) | scroll_restore (verify progress, pause and large_size at top, non-top, middle, bottom, last group and padded positions, plus row refresh and status restoration) | operation_scroll (click a synthetic row's Clean button through the real confirmation dialog and verify the row keeps its on-screen position while working and when done) | exit_guard") }),
+            new() { ["scenario"] = Prop("string", "queue (default) | pause | progress | scroll_state (read visible disk list position and status) | scroll_restore (verify progress, pause and large_size at top, non-top, middle, bottom, last group and padded positions, plus row refresh and status restoration) | operation_scroll (click real Clean/Move/Restore/batch buttons through confirm & DirectoryLockWindow dialogs across top/middle/bottom/deep/padded positions, queued/rapid re-clicks, and progress bursts, verifying focus/scroll stability) | exit_guard") }),
         Tool("list_virtualization_probe",
             "Measure virtualized optimization, antivirus, personalization, disk and tool lists with synthetic rows. Checks navigation, filtering, recycling and layout in an isolated window.",
             new()),
