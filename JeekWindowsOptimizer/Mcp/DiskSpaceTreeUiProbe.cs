@@ -375,6 +375,7 @@ internal static class DiskSpaceTreeUiProbe
 
     private static void VerifyRelocateDialogLayout(DiskTreeRelocateConfirmWindow dialog, string scenario)
     {
+        LocalizationProbe.CheckVisibleText(dialog, scenario);
         var winRect = new Rect(dialog.ClientSize);
         Check(winRect.Width is >= 480 and <= 640 && winRect.Height is >= 220 and <= 682,
             $"{scenario}: unexpected relocate dialog size {winRect}");
@@ -397,6 +398,7 @@ internal static class DiskSpaceTreeUiProbe
 
     private static void VerifyDeleteDialogLayout(DiskTreeDeleteConfirmWindow dialog, string scenario)
     {
+        LocalizationProbe.CheckVisibleText(dialog, scenario);
         var winRect = new Rect(dialog.ClientSize);
         Check(winRect.Width is >= 470 and <= 640 && winRect.Height is >= 220 and <= 682,
             $"{scenario}: unexpected delete dialog size {winRect}");
@@ -1320,12 +1322,18 @@ internal static class DiskSpaceTreeUiProbe
             Localizer.Language = lang;
             if (app is not null)
                 app.RequestedThemeVariant = theme;
-            dTab.RefreshDiskTreeRows();
+            // The isolated host skips MainViewModel's LanguageChanged subscription.
+            dTab.NotifyLanguageChanged();
             dTab.DiskTreeBreadcrumbs.Replace(DiskTreeBreadcrumbsBuilder.Build(deepPath, dInfo.Root));
             await Dispatcher.UIThread.InvokeAsync(probeWindow.UpdateLayout, DispatcherPriority.Background);
             await Dispatcher.UIThread.InvokeAsync(probeWindow.UpdateLayout, DispatcherPriority.Background);
 
             var scenario = $"DriveTabs/{width}/{lang}/{theme}";
+            LocalizationProbe.CheckVisibleText(probeWindow, scenario);
+            var expectedBadge = lang == "zh" ? "已用 58%" : "58% used";
+            Check(hostVm.DiskSpaceHeroBadgeText == expectedBadge && probeWindow.GetVisualDescendants()
+                .OfType<TextBlock>().Any(t => t.IsEffectivelyVisible && t.Text == expectedBadge),
+                $"{scenario}: expected visible usage badge '{expectedBadge}'");
             CheckDriveWrapping(tabStrip, scenario);
             CheckScrollBar(breadcrumbs, Orientation.Horizontal, scenario);
             Check(tree.IsEffectivelyVisible && tree.Bounds.Height >= 36,

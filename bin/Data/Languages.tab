@@ -300,7 +300,7 @@ YunTianEDRDescription	Detects YunTian processes, services, kernel/virtual displa
 YunTianSafeModePrompt	Some YunTian EDR components are protected and could not be removed in normal mode. Would you like to reboot into Safe Mode to stop its msres processes and remove the remaining artifacts?	部分云天 EDR 组件受自保护限制，无法在常规模式下直接删除。是否重启进入安全模式，以便先停止 msres 进程并彻底清除以下残留？
 YunTianSafeModeCleanedPrompt	YunTian EDR has been completely removed in Safe Mode. Would you like to restore normal Windows startup and reboot now?	云天 EDR 已在安全模式下彻底清除。是否恢复 Windows 正常启动并立即重启？
 YunTianSafeModeConfigFailed	Failed to configure Safe Mode boot ({0}). Please boot into Safe Mode manually and run this cleanup again.	配置安全模式启动失败（{0}）。请手动进入安全模式后再次执行清理。
-YunTianNormalModeConfigFailed	Failed to clear Safe Mode boot flag ({0}). Please run "bcdedit /deletevalue {current} safeboot" before rebooting.	恢复正常启动模式失败（{0}）。请在重启前手动执行 "bcdedit /deletevalue {current} safeboot"。
+YunTianNormalModeConfigFailed	Failed to clear Safe Mode boot flag ({0}). Please run "bcdedit /deletevalue {{current}} safeboot" before rebooting.	恢复正常启动模式失败（{0}）。请在重启前手动执行 "bcdedit /deletevalue {{current}} safeboot"。
 TortoiseSVNCacheTypeName	Use simple status cache in TortoiseSVN	TortoiseSVN 改用简单状态缓存
 TortoiseSVNCacheTypeDescription	Switches TortoiseSVN from the heavy background TSVNCache daemon to Shell cache, preventing constant CPU/disk thrashing and folder locks in large repositories. Trade-off: parent folders only update their overlay badge when opened (usually unnoticeable).\nEffective immediately.	将 TortoiseSVN 切换为轻量 Shell 缓存，避免 TSVNCache 在大仓库里持续狂扫磁盘、占满 CPU 或锁死目录。代价仅是上级目录的图标角标不会递归实时刷新，通常几乎无感。\n立即生效。
 TortoiseGitCacheTypeName	Use simple status cache in TortoiseGit	TortoiseGit 改用简单状态缓存
@@ -638,6 +638,7 @@ NuGetPackagesConfirmNote	Next builds must re-restore packages; offline builds ma
 DeveloperMavenConfirmNote	Private/local artifacts not on a remote repo cannot be re-downloaded.	仅存于本地的私有构件无法重新下载，清理前请确认已备份。
 DeveloperPackageCacheConfirmNote	Repairing or uninstalling older components may require original installers.	今后修复或卸载旧组件时可能需要重新提供原始安装包。
 SystemDriveUsage	System drive {0}: {1} used of {2}, {3} free	系统盘 {0}：已用 {1} / 共 {2}，可用 {3}
+DiskSpaceUsedPercent	{0:0}% used	已用 {0:0}%
 DiskSpaceCurrentLocation	Current location: {0}	当前位置：{0}
 DiskSpaceMove	Move	迁移
 DiskSpaceMoving	Moving…	正在迁移…
@@ -1282,6 +1283,8 @@ AiKinddisktree	Space Analysis	空间分析
 AiQuestiondisktree	What is this folder or file used for, and is it safe to relocate or permanently delete?	这个目录或文件有什么用途？迁移到其他盘或永久删除是否安全？
 DiskSpaceCleanupMode	Smart Cleanup & Migration	智能清理与迁移
 DiskSpaceTreeMode	Space Analysis	空间分析
+DiskSpaceTreeOperation	Space Analysis operations	空间分析操作
+DiskTreeOperationCancelled	Operation cancelled.	操作已取消。
 DiskTreeQuickJumpTitle	Quick jump	快捷定位
 DiskTreeQuickJumpUser	User profile	当前用户目录
 DiskTreeQuickJumpAppData	AppData	AppData
@@ -1366,6 +1369,9 @@ DiskTreePathCopied	Path copied: {0}	已复制路径：{0}
 DiskTreePlanningOperation	Checking path safety, space, and active locks…	正在检测路径安全性、空间与进程占用…
 DiskTreeOperationFailedStatus	Operation failed: {0}	操作失败：{0}
 DiskTreeOperationFailedTitle	Operation failed	操作失败
+DiskTreeGuardStandard	Standard path	常规路径
+DiskTreeGuardInvalidPath	Enter a valid, fully qualified path.	请输入有效的完整路径。
+DiskTreeGuardUnsupportedPath	Only local drive paths are supported. UNC and device paths are blocked.	仅支持本地盘符路径，不支持 UNC 路径或设备路径。
 DiskTreeGuardDriveRoot	Drive roots cannot be relocated or deleted.	磁盘根目录受保护，禁止迁移或删除。
 DiskTreeGuardSystemMetadata	Protected Windows/NTFS system metadata cannot be modified.	受保护的 Windows/NTFS 系统元数据，禁止操作。
 DiskTreeGuardWindowsDirectory	C:\Windows and its subdirectories are strictly protected.	Windows 系统目录及其全部子目录受保护，禁止迁移或删除。

@@ -468,6 +468,7 @@ internal static class UiLayoutProbe
                         CheckCards(window, scenario, isCompact, ref fullWidthAskRightBaseline, verifiedCategories);
                     }
 
+                    LocalizationProbe.CheckVisibleText(window, scenario);
                     var headerBounds = headerBar.Bounds;
                     var statusBounds = statusBar.Bounds;
                     var searchBounds = searchBox.Bounds;
@@ -511,6 +512,8 @@ internal static class UiLayoutProbe
                 DiskSpaceCleanupProbe.Require(verifiedCategories.Count == 6,
                     $"{width} {language} {theme}: expected 6 verified card categories, got {verifiedCategories.Count} ({string.Join(", ", verifiedCategories)})");
                 CheckDialogs(settings, assistantWindow);
+                LocalizationProbe.CheckVisibleText(settings, "AI settings");
+                LocalizationProbe.CheckVisibleText(assistantWindow, "AI assistant");
                 results.Add($"{width} {language} {theme} 6 tabs + AI dialogs aligned");
             }
 

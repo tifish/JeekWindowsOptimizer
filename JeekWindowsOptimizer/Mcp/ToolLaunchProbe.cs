@@ -177,6 +177,7 @@ internal static class ToolLaunchProbe
                     window.RequestedThemeVariant = theme;
                     window.Width = width;
                     await Layout();
+                    LocalizationProbe.CheckVisibleText(window, $"tool launch/{language}/{theme}/{width}");
                     var label = card.GetVisualDescendants().OfType<TextBlock>().Single(t =>
                         t.IsEffectivelyVisible && t.Classes.Contains("tool-run-text"));
                     if (badge.IsEffectivelyVisible)

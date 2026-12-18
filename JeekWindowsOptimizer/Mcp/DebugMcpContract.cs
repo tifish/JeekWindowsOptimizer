@@ -74,6 +74,8 @@ public static class DebugMcpContract
         Tool("optimization_groups_probe",
             "Verify optimization group ordering, EN/ZH localization, zero legacy 'System' optimization groups, and zero duplicate item keys across all tabs.",
             new()),
+        Tool("localization_probe",
+            "Validate EN/ZH translations, format strings, data tables, dynamic item keys and visible UI text without changing the active language.", new()),
         Tool("catalog_reload_probe",
             "Reload the optimization and tool catalogs twice and verify their item keys remain identical.", new()),
         Tool("optimization_init_timings",

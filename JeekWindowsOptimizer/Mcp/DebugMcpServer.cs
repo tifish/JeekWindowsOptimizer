@@ -100,6 +100,8 @@ internal static class DebugMcpServer
             var text = await OnUiAsync(VerifyOptimizationGroups);
             return ToolText(text, isError: !text.Contains("RESULT: PASS", StringComparison.Ordinal));
         });
+        host.AddTool("localization_probe", async _ =>
+            ToolText(await OnUiAsync(() => LocalizationProbe.Run(RequireMainWindow(), RequireMainVm()))));
         host.AddTool("catalog_reload_probe", async _ =>
         {
             var task = await OnUiAsync(VerifyCatalogReloadAsync);

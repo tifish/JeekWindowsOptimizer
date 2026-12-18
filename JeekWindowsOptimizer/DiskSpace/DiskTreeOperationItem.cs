@@ -1,4 +1,5 @@
 using CommunityToolkit.Mvvm.ComponentModel;
+using Jeek.Avalonia.Localization;
 
 namespace JeekWindowsOptimizer;
 
@@ -11,8 +12,17 @@ internal sealed partial class DiskTreeOperationItem : DiskSpaceItem
 {
     public override string GroupNameKey => "DiskSpaceTreeOperation";
     public override string NameKey { get; }
-    public override string DescriptionKey => "";
-    public override string Name { get; }
+    public override string DescriptionKey => Action switch
+    {
+        DiskPathAction.Relocate => "DiskTreeActionRelocate",
+        DiskPathAction.Restore => "DiskTreeActionRestore",
+        DiskPathAction.DeleteLinkOnly => "DiskTreeConfirmRemoveLinkOnly",
+        DiskPathAction.DeleteLinkAndTarget => "DiskTreeDeleteLinkAndTargetTitle",
+        DiskPathAction.Delete => "DiskTreeActionDelete",
+        _ => "DiskSpaceTreeMode",
+    };
+    public override string Name => $"{Description} {_leaf}";
+    private readonly string _leaf;
 
     public DiskPathAction Action { get; }
     public string SourcePath { get; }
@@ -35,10 +45,9 @@ internal sealed partial class DiskTreeOperationItem : DiskSpaceItem
         SourcePath = DirectoryJunction.NormalizeDisplayPath(sourcePath);
         TargetPath = string.IsNullOrWhiteSpace(targetPath) ? null : DirectoryJunction.NormalizeDisplayPath(targetPath);
         NameKey = $"TreeOp:{action}:{SourcePath}";
-        var leaf = Path.GetFileName(SourcePath);
-        if (string.IsNullOrEmpty(leaf))
-            leaf = SourcePath;
-        Name = TargetPath is not null ? $"{action} {leaf}" : $"{action} {leaf}";
+        _leaf = Path.GetFileName(SourcePath);
+        if (string.IsNullOrEmpty(_leaf))
+            _leaf = SourcePath;
         State = DiskSpaceItemState.Scanned;
     }
 
@@ -80,7 +89,7 @@ internal sealed partial class DiskTreeOperationItem : DiskSpaceItem
         }
         else
         {
-            ErrorMessage = error ?? (cancelled ? "Cancelled" : "Failed");
+            ErrorMessage = error ?? Localizer.Get(cancelled ? "DiskTreeOperationCancelled" : "DiskTreeOperationFailedTitle");
             State = DiskSpaceItemState.Failed;
         }
     }

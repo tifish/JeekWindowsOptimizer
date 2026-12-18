@@ -443,6 +443,7 @@ internal static class DirectoryLockProbe
 
     private static void VerifyDialogGeometry(DirectoryLockWindow dialog, string scenario)
     {
+        LocalizationProbe.CheckVisibleText(dialog, scenario);
         var winRect = new Rect(dialog.ClientSize);
         Check(winRect.Width is >= 540 and <= 720 && winRect.Height is >= 220 and <= 665,
             $"{scenario}: unexpected client size {winRect}");
