@@ -91,8 +91,7 @@ internal static partial class DirectoryRelocationProbe
 
         var devStorage = new DeveloperCacheRelocationStorage(
             alice, local, roaming, @"C:\ProgramData",
-            new EmptyEnvStore(),
-            _ => false
+            new EmptyEnvStore()
         );
         var devCaches = DeveloperCacheRelocationStorage.Specs
             .Select(s => (s.Kind, devStorage.GetDefaultLocation(s.Kind), devStorage.GetDefaultLocation(s.Kind)))

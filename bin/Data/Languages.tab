@@ -849,7 +849,6 @@ DiskSpaceDeveloperCleanup	Developer caches	开发工具缓存
 DeveloperCacheUnsafePath	This cache points to a protected folder, project root, or symlink; skipped for safety.	该缓存路径位于受保护目录、项目根目录或包含链接，为安全起见已跳过。
 DeveloperCachePathChanged	The cache location changed since the last scan. Please rescan first.	缓存路径较上次扫描已变化，请重新扫描后再清理。
 DeveloperCacheBusy	A related development tool or installer is running. Close it and its background processes first.	相关开发工具或安装程序正在运行，请先彻底关闭后再试。
-DeveloperCacheBusyProcesses	Related process(es) are running ({0}). Close them completely (including system tray/background processes) and try again.	检测到相关程序正在运行（{0}），请先彻底关闭（含系统托盘/后台进程）后再试。
 DeveloperPipCleanupName	pip download & wheel cache	pip 下载与 wheel 缓存
 DeveloperPipCleanupDescription	Clears LocalAppData\pip\Cache (or PIP_CACHE_DIR) on the system drive. Safe to clean—installed Python environments stay untouched; future pip installs just download or build wheels again.	清理系统盘上的 pip 下载与 wheel 缓存（请先关闭 Python）。不影响已装好的虚拟环境和包，仅后续重新安装时需再次下载或编译 wheel。
 DeveloperNpmCleanupName	npm package cache & logs	npm 包缓存与日志

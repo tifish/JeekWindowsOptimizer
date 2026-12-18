@@ -8,7 +8,7 @@ namespace JeekWindowsOptimizer.Mcp;
 ///     Isolated end-to-end verification for developer cache relocation:
 ///     dynamic discovery, native env-var move/re-move/restore, read-only Go module cache files,
 ///     Hugging Face internal symlink preservation & external symlink rejection, Maven settings.xml
-///     namespace/credential preservation, busy-process guard, target-exists guard, cancellation
+///     namespace/credential preservation, file and working directory lock attribution, target-exists guard, cancellation
 ///     rollback, and registration/localization checks. Runs strictly in a temporary directory with
 ///     an in-memory environment store.
 /// </summary>
@@ -52,15 +52,7 @@ internal static class DeveloperCacheMigrationProbe
             Directory.CreateDirectory(dir);
 
         var env = new FakeEnvironmentStore();
-        var busyKind = (string?)null;
-        var storage = new DeveloperCacheRelocationStorage(
-            user,
-            local,
-            roaming,
-            shared,
-            env,
-            kind => string.Equals(kind, busyKind, StringComparison.Ordinal)
-        );
+        var storage = new DeveloperCacheRelocationStorage(user, local, roaming, shared, env);
 
         static void Check(bool condition, string name) => DiskSpaceCleanupProbe.Require(condition, name);
 
@@ -156,15 +148,6 @@ internal static class DeveloperCacheMigrationProbe
             var progressUpdates = 0;
             var progress = new Progress<DeveloperCacheRelocationStorage.ProgressUpdate>(_ => Interlocked.Increment(ref progressUpdates));
 
-            // Busy process guard blocks move without touching disk or env.
-            busyKind = "NuGet";
-            var busyThrew = false;
-            try { await storage.MoveAsync("NuGet", nugetDefault, nugetTargetD, isRestore: false, progress, CancellationToken.None); }
-            catch (IOException) { busyThrew = true; }
-            Check(busyThrew && File.Exists(nugetPkg) && env.GetUser("NUGET_PACKAGES") is null && !Directory.Exists(nugetTargetD),
-                "busy process guard aborts move cleanly");
-            busyKind = null;
-
             // Real move to driveD (sets env var + creates compat junction at default path).
             var nugetMoveD = await storage.MoveAsync("NuGet", nugetDefault, nugetTargetD, isRestore: false, progress, CancellationToken.None);
             Check(env.GetUser("NUGET_PACKAGES") == nugetTargetD, "NUGET_PACKAGES set to driveD target");
@@ -178,6 +161,14 @@ internal static class DeveloperCacheMigrationProbe
             await nugetItem.RefreshAsync();
             Check(!nugetItem.IsAtDefaultLocation && nugetItem.CurrentLocation == nugetTargetD && nugetItem.SizeBytes == 4096,
                 "NuGet refresh reflects moved location");
+
+            foreach (var restore in new[] { false, true })
+            {
+                var dirs = MainViewModel.CollectMigrationLockDirectories(nugetItem, isRestore: restore);
+                Check(dirs.Contains(nugetTargetD, StringComparer.OrdinalIgnoreCase)
+                    && dirs.Contains(nugetDefault, StringComparer.OrdinalIgnoreCase),
+                    "re-move and restore must check both the relocated cache and its default junction");
+            }
 
             // Re-move from driveD to driveE: compat junction atomically repoints to driveE.
             var nugetMoveE = await storage.MoveAsync("NuGet", nugetTargetD, nugetTargetE, isRestore: false, progress, CancellationToken.None);
@@ -386,8 +377,7 @@ internal static class DeveloperCacheMigrationProbe
                 Path.Join(user, "AppData", "Local"),
                 Path.Join(user, "AppData", "Roaming"),
                 shared,
-                env,
-                _ => false
+                env
             );
             Check(new DeveloperCacheRelocationItem("UnrealEngineDdc", realisticStorage).GetTargetPath(driveOptionD)
                 .Equals(@"D:\UserProfile\AppData\Local\UnrealEngine\Common\DerivedDataCache", StringComparison.OrdinalIgnoreCase),
@@ -456,29 +446,6 @@ internal static class DeveloperCacheMigrationProbe
             catch (IOException) { rejectedUeRoot = true; }
             Check(rejectedZenRoot && rejectedUeRoot,
                 "ValidateLocation rejects UnrealEngine and UnrealEngine\\Common\\Zen roots to protect Zen\\Install");
-
-            // Busy-process guard: EpicGamesLauncher + zenserver specs and exact process-name error formatting.
-            Check(DeveloperCacheRelocationStorage.GetSpec("UnrealEngineDdc").BusyProcesses.Contains("EpicGamesLauncher", StringComparer.OrdinalIgnoreCase)
-                && DeveloperCacheRelocationStorage.GetSpec("UnrealEngineZen").BusyProcesses.Contains("EpicGamesLauncher", StringComparer.OrdinalIgnoreCase)
-                && DeveloperCacheRelocationStorage.GetSpec("UnrealEngineZen").BusyProcesses.Contains("zenserver", StringComparer.OrdinalIgnoreCase),
-                "UE DDC and UE Zen guard EpicGamesLauncher and UE Zen guards zenserver");
-            var namedBusyStorage = new DeveloperCacheRelocationStorage(
-                user, local, roaming, shared, env,
-                kind => kind == "UnrealEngineZen" ? (IReadOnlyList<string>)["EpicGamesLauncher", "zenserver"] : []);
-            string? namedBusyError = null;
-            try { namedBusyStorage.ValidateMove("UnrealEngineZen", ueZenDefault, ueZenTargetD, isRestore: false, 3072); }
-            catch (IOException ex) { namedBusyError = ex.Message; }
-            Check(namedBusyError is not null
-                && namedBusyError.Contains("EpicGamesLauncher", StringComparison.Ordinal)
-                && namedBusyError.Contains("zenserver", StringComparison.Ordinal),
-                "busy-process error names the exact blocking processes");
-            busyKind = "UnrealEngineZen";
-            var zenBusyRejected = false;
-            try { storage.ValidateMove("UnrealEngineZen", ueZenDefault, ueZenTargetD, isRestore: false, 3072); }
-            catch (IOException) { zenBusyRejected = true; }
-            storage.ValidateMove("UnrealEngineDdc", ueDdcDefault, ueDdcTargetD, isRestore: false, 2048);
-            busyKind = null;
-            Check(zenBusyRejected, "busy guard on UE Zen blocks UE Zen without blocking UE DDC");
 
             // 7b. Unified post-relocation completion notice builder (single, batch, mixed, Maven-only, restore, partial failure).
             var ueBatchNotice = MainViewModel.BuildPostRelocationNotice(
@@ -595,7 +562,7 @@ internal static class DeveloperCacheMigrationProbe
             DirectoryJunction.Create(linkUserDir, realUserDir, overwrite: false);
             try
             {
-                var blockedStorage = new DeveloperCacheRelocationStorage(linkUserDir, local, roaming, shared, env, _ => false);
+                var blockedStorage = new DeveloperCacheRelocationStorage(linkUserDir, local, roaming, shared, env);
                 var blockedLmDefault = blockedStorage.GetDefaultLocation("LmStudio");
                 Write(Path.Join(blockedLmDefault, "blocked.gguf"), 256);
                 var junctionRefused = false;
@@ -639,6 +606,22 @@ internal static class DeveloperCacheMigrationProbe
             var npmNpxJunction = Path.Join(npmDefault, "_npx", "node_modules", "pkg");
             Directory.CreateDirectory(Path.GetDirectoryName(npmNpxJunction)!);
             DirectoryJunction.Create(npmNpxJunction, npmNpxReal, overwrite: false);
+
+            var npmItem = new DeveloperCacheRelocationItem("Npm", storage);
+            await npmItem.RefreshAsync();
+
+            // Retry while the same child still holds the lock that blocked the switch.
+            void CheckRetryPreflight(int pid, string lockedPath)
+            {
+                var dirs = MainViewModel.CollectMigrationLockDirectories(npmItem);
+                var locks = FileLockDetector.DetectDirectoryLocks(dirs, includeCurrentProcess: false);
+                Check(locks.Any(p => p.ProcessId == pid && p.SamplePaths.Any(path =>
+                        DeveloperCacheRelocationStorage.PathsEqual(path, lockedPath))),
+                    $"npm-cache preflight must identify PID {pid} holding {lockedPath}");
+                var unrelated = MainViewModel.CollectMigrationLockDirectories(nugetItem);
+                Check(unrelated.Count > 0 && !FileLockDetector.DetectDirectoryLocks(unrelated, includeCurrentProcess: false)
+                    .Any(p => p.ProcessId == pid), "npm-cache holder must not block NuGet");
+            }
 
             // 7d-1. External child opens a FileShare.Read handle AFTER 100% copy completes, right before Directory.Move.
             Process? npmFileHolder = null;
@@ -693,6 +676,7 @@ internal static class DeveloperCacheMigrationProbe
                     && Directory.Exists(npmDefault)
                     && !DirectoryJunction.Exists(npmDefault),
                     "npm-cache switch failure rolled back target and preserved original default directory");
+                CheckRetryPreflight(holderPid, npmEntry);
             }
             finally
             {
@@ -740,6 +724,7 @@ internal static class DeveloperCacheMigrationProbe
                     && Directory.Exists(npmDefault)
                     && !DirectoryJunction.Exists(npmDefault),
                     "npm-cache CWD switch failure rolled back target cleanly");
+                CheckRetryPreflight(cwdPid, npmTmpDir);
             }
             finally
             {
@@ -858,13 +843,12 @@ internal static class DeveloperCacheMigrationProbe
                 && roundtrippedMachine.DiskSpaceGroupTargetDrives?[DiskSpaceRelocationItem.GameEngineRelocationGroup] == @"E:\",
                 "MachineSettings.DiskSpaceGroupTargetDrives JSON roundtrip");
 
-            // 9. Registration & localization verification for all relocation groups and 15 developer/game-engine kinds.
+            // 9. Registration & localization verification for all relocation groups and all developer/game-engine kinds.
             foreach (var locKey in new[]
             {
                 "DiskSpaceGroupTargetDrive",
                 "DiskSpaceGroupTargetDriveTooltip",
                 "GameEngineRelocationEnvNotice",
-                "DeveloperCacheBusyProcesses",
                 "DiskSpaceRelocationCompleteTitle",
                 "DiskSpaceRelocationRestoreCompleteTitle",
                 "DiskSpaceRelocationCompleteHeader",
@@ -906,7 +890,7 @@ internal static class DeveloperCacheMigrationProbe
             Check(created.All(i => !string.Equals(i.NameKey, "DeveloperUnrealEngineCleanupName", StringComparison.Ordinal)),
                 "UE cleanup item removed from DiskSpaceItemManager");
 
-            return $"PASS developer_migration: all {DeveloperCacheRelocationStorage.Kinds.Length} relocation specs verified (dynamic discovery, disabled-env skip, NuGet move/re-move/restore, GoMod read-only files, HuggingFace internal symlink preservation & external symlink rejection, Maven XML namespace/credentials preservation, busy-process & occupied-target guards, pre-switch rollback, independent UE DDC & UE Zen in Game Engines group with Zen\\Install guard, group target drive selector/SSD default/MachineSettings persistence, localization & registration)";
+            return $"PASS developer_migration: all {DeveloperCacheRelocationStorage.Kinds.Length} relocation specs verified (dynamic discovery, disabled-env skip, NuGet move/re-move/restore, GoMod read-only files, HuggingFace internal symlink preservation & external symlink rejection, Maven XML namespace/credentials preservation, file/CWD lock detection and switch failure attribution, occupied-target guard, pre-switch rollback, independent UE DDC & UE Zen in Game Engines group with Zen\\Install guard, group target drive selector/SSD default/MachineSettings persistence, localization & registration)";
         }
         finally
         {

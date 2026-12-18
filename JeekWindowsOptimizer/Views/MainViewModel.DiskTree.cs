@@ -802,7 +802,7 @@ public partial class MainViewModel : IDiskTreeCommandHost
             allowJunctionForDedicated: dialogVm.AllowJunctionFallbackChecked,
             targetTreeIndex: treeIndex,
             showCompletionNotice: true,
-            skipPreLockCheck: lockOutcome == DirectoryLockCheckOutcome.ProceedIgnoringLocks
+            preLockCheck: lockOutcome
         );
 
         if (!outcome.Succeeded && !outcome.Cancelled && !string.IsNullOrWhiteSpace(outcome.Error))

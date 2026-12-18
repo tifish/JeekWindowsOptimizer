@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.Diagnostics;
 using System.Text.RegularExpressions;
 using System.Xml;
 using System.Xml.Linq;
@@ -55,31 +54,30 @@ internal sealed class DeveloperCacheRelocationStorage
         string Kind,
         string? EnvVarName,
         bool IsHeavyBuildCache,
-        string[] BusyProcesses,
         string GroupNameKey = DiskSpaceRelocationItem.DeveloperRelocationGroup,
         bool JunctionOnly = false
     );
 
     internal static readonly KindSpec[] Specs =
     [
-        new("HuggingFace", "HF_HOME", IsHeavyBuildCache: false, ["python", "pythonw", "huggingface-cli"]),
-        new("Ollama", "OLLAMA_MODELS", IsHeavyBuildCache: false, ["ollama", "ollama app"]),
-        new("LmStudio", null, IsHeavyBuildCache: false, ["LM Studio", "lms"], JunctionOnly: true),
-        new("AndroidAvd", "ANDROID_AVD_HOME", IsHeavyBuildCache: false, ["emulator", "qemu-system-x86_64", "studio64"]),
-        new("NuGet", "NUGET_PACKAGES", IsHeavyBuildCache: true, ["devenv", "dotnet", "msbuild", "rider64"]),
-        new("Gradle", "GRADLE_USER_HOME", IsHeavyBuildCache: true, ["java", "javaw"]),
-        new("Maven", null, IsHeavyBuildCache: true, ["java", "javaw"]),
-        new("GoMod", "GOMODCACHE", IsHeavyBuildCache: true, ["go"]),
-        new("GoBuild", "GOCACHE", IsHeavyBuildCache: true, ["go"]),
-        new("Playwright", "PLAYWRIGHT_BROWSERS_PATH", IsHeavyBuildCache: false, ["chrome-headless-shell", "playwright"]),
-        new("Pub", "PUB_CACHE", IsHeavyBuildCache: true, ["dart", "flutter"]),
-        new("Uv", "UV_CACHE_DIR", IsHeavyBuildCache: true, ["uv", "uvx"]),
-        new("Pip", "PIP_CACHE_DIR", IsHeavyBuildCache: false, ["pip", "python", "pythonw"]),
-        new("Npm", "npm_config_cache", IsHeavyBuildCache: false, ["node"]),
-        new("Yarn", "YARN_CACHE_FOLDER", IsHeavyBuildCache: false, ["node"]),
-        new("Bun", "BUN_INSTALL_CACHE_DIR", IsHeavyBuildCache: true, ["bun"]),
-        new("UnrealEngineDdc", "UE-LocalDataCachePath", IsHeavyBuildCache: true, ["UnrealEditor", "UE4Editor", "UnrealEditor-Cmd", "EpicGamesLauncher"], DiskSpaceRelocationItem.GameEngineRelocationGroup),
-        new("UnrealEngineZen", "UE-ZenDataPath", IsHeavyBuildCache: true, ["UnrealEditor", "UE4Editor", "UnrealEditor-Cmd", "zenserver", "EpicGamesLauncher"], DiskSpaceRelocationItem.GameEngineRelocationGroup),
+        new("HuggingFace", "HF_HOME", IsHeavyBuildCache: false),
+        new("Ollama", "OLLAMA_MODELS", IsHeavyBuildCache: false),
+        new("LmStudio", null, IsHeavyBuildCache: false, JunctionOnly: true),
+        new("AndroidAvd", "ANDROID_AVD_HOME", IsHeavyBuildCache: false),
+        new("NuGet", "NUGET_PACKAGES", IsHeavyBuildCache: true),
+        new("Gradle", "GRADLE_USER_HOME", IsHeavyBuildCache: true),
+        new("Maven", null, IsHeavyBuildCache: true),
+        new("GoMod", "GOMODCACHE", IsHeavyBuildCache: true),
+        new("GoBuild", "GOCACHE", IsHeavyBuildCache: true),
+        new("Playwright", "PLAYWRIGHT_BROWSERS_PATH", IsHeavyBuildCache: false),
+        new("Pub", "PUB_CACHE", IsHeavyBuildCache: true),
+        new("Uv", "UV_CACHE_DIR", IsHeavyBuildCache: true),
+        new("Pip", "PIP_CACHE_DIR", IsHeavyBuildCache: false),
+        new("Npm", "npm_config_cache", IsHeavyBuildCache: false),
+        new("Yarn", "YARN_CACHE_FOLDER", IsHeavyBuildCache: false),
+        new("Bun", "BUN_INSTALL_CACHE_DIR", IsHeavyBuildCache: true),
+        new("UnrealEngineDdc", "UE-LocalDataCachePath", IsHeavyBuildCache: true, DiskSpaceRelocationItem.GameEngineRelocationGroup),
+        new("UnrealEngineZen", "UE-ZenDataPath", IsHeavyBuildCache: true, DiskSpaceRelocationItem.GameEngineRelocationGroup),
     ];
 
     internal static readonly string[] Kinds = Specs.Select(s => s.Kind).ToArray();
@@ -92,7 +90,6 @@ internal sealed class DeveloperCacheRelocationStorage
     internal string Roaming { get; }
     internal string Shared { get; }
     private readonly IEnvironmentStore _env;
-    private readonly Func<string, (bool IsBusy, IReadOnlyList<string> Processes)> _checkBusy;
 
     internal DeveloperCacheRelocationStorage()
         : this(
@@ -100,12 +97,7 @@ internal sealed class DeveloperCacheRelocationStorage
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
             Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
-            new WindowsEnvironmentStore(),
-            kind =>
-            {
-                var running = GetRunningBusyProcesses(kind);
-                return (running.Count > 0, running);
-            }
+            new WindowsEnvironmentStore()
         )
     { }
 
@@ -114,41 +106,7 @@ internal sealed class DeveloperCacheRelocationStorage
         string local,
         string roaming,
         string shared,
-        IEnvironmentStore env,
-        Func<string, bool> isBusy
-    )
-        : this(user, local, roaming, shared, env, kind => (isBusy(kind), []))
-    { }
-
-    internal DeveloperCacheRelocationStorage(
-        string user,
-        string local,
-        string roaming,
-        string shared,
-        IEnvironmentStore env,
-        Func<string, IReadOnlyList<string>> getBusyProcesses
-    )
-        : this(
-            user,
-            local,
-            roaming,
-            shared,
-            env,
-            kind =>
-            {
-                var running = getBusyProcesses(kind);
-                return (running.Count > 0, running);
-            }
-        )
-    { }
-
-    private DeveloperCacheRelocationStorage(
-        string user,
-        string local,
-        string roaming,
-        string shared,
-        IEnvironmentStore env,
-        Func<string, (bool IsBusy, IReadOnlyList<string> Processes)> checkBusy
+        IEnvironmentStore env
     )
     {
         User = user;
@@ -156,46 +114,12 @@ internal sealed class DeveloperCacheRelocationStorage
         Roaming = roaming;
         Shared = shared;
         _env = env;
-        _checkBusy = checkBusy;
     }
 
     internal static KindSpec GetSpec(string kind) =>
         SpecByKind.TryGetValue(kind, out var spec)
             ? spec
             : throw new ArgumentException("Unknown developer relocation kind: " + kind, nameof(kind));
-
-    internal static IReadOnlyList<string> GetRunningBusyProcesses(string kind)
-    {
-        List<string>? running = null;
-        foreach (var name in GetSpec(kind).BusyProcesses)
-        {
-            var processes = Process.GetProcessesByName(name);
-            try
-            {
-                if (processes.Length > 0)
-                    (running ??= []).Add(name);
-            }
-            finally
-            {
-                foreach (var process in processes)
-                    process.Dispose();
-            }
-        }
-        return running ?? (IReadOnlyList<string>)[];
-    }
-
-    internal static bool IsProcessRunning(string kind) =>
-        GetRunningBusyProcesses(kind).Count > 0;
-
-    private void ThrowIfBusy(string kind)
-    {
-        var (isBusy, processes) = _checkBusy(kind);
-        if (!isBusy)
-            return;
-        if (processes.Count > 0)
-            throw new IOException(string.Format(Localizer.Get("DeveloperCacheBusyProcesses"), string.Join(", ", processes)));
-        throw new IOException(Localizer.Get("DeveloperCacheBusy"));
-    }
 
     internal static bool IsCompatJunctionTo(string junctionPath, string expectedTarget)
     {
@@ -361,8 +285,6 @@ internal sealed class DeveloperCacheRelocationStorage
 
     internal void ValidateMove(string kind, string expectedSource, string target, bool isRestore, long estimatedBytes)
     {
-        ThrowIfBusy(kind);
-
         var (source, _) = ResolveCurrent(kind);
         if (string.IsNullOrEmpty(source) || !PathsEqual(source, expectedSource))
             throw new IOException(Localizer.Get("DiskSpaceQueuedSourceChanged"));
@@ -439,7 +361,7 @@ internal sealed class DeveloperCacheRelocationStorage
         var source = Normalize(expectedSource);
         target = Normalize(target);
 
-        // Validate cheap preconditions first (busy process, paths, target empty, drive NTFS) before walking the tree.
+        // Validate cheap preconditions first (paths, target empty, drive NTFS) before walking the tree.
         ValidateMove(kind, source, target, isRestore, estimatedBytes: 0);
 
         var defaultPath = GetDefaultLocation(kind);
@@ -585,10 +507,8 @@ internal sealed class DeveloperCacheRelocationStorage
                 }
             }
 
-            // Re-verify process guard and source before committing the configuration switch.
+            // Re-verify the source before committing the configuration switch.
             cancellationToken.ThrowIfCancellationRequested();
-            ThrowIfBusy(kind);
-
             var (currentBeforeSwitch, _) = ResolveCurrent(kind);
             if (!PathsEqual(currentBeforeSwitch, source))
                 throw new IOException(Localizer.Get("DiskSpaceQueuedSourceChanged"));

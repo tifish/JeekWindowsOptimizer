@@ -1163,7 +1163,8 @@ public partial class MainViewModel
         DriveOption? drive,
         bool confirm,
         bool showCompletionNotice,
-        bool refreshDiskTree
+        bool refreshDiskTree,
+        bool locksAlreadyChecked = false
     )
     {
         if (drive is null || !CanMoveDiskSpaceItem(item))
@@ -1175,7 +1176,10 @@ public partial class MainViewModel
                 new DiskSpaceMoveConfirmViewModel([(item, drive)]));
             if (!confirmed)
                 return false;
+        }
 
+        if (!locksAlreadyChecked && (confirm || item is DeveloperCacheRelocationItem))
+        {
             var lockOutcome = await EnsureDirectoriesUnlockedBeforeMigrationAsync(
                 CollectMigrationLockDirectories(item, isRestore: false));
             if (lockOutcome == DirectoryLockCheckOutcome.Cancelled)
@@ -1255,15 +1259,15 @@ public partial class MainViewModel
                 new DiskSpaceMoveConfirmViewModel(moves));
             if (!confirmed)
                 return (0, 0);
-
-            var lockDirs = moves
-                .SelectMany(m => CollectMigrationLockDirectories(m.Item, isRestore: false))
-                .Distinct(StringComparer.OrdinalIgnoreCase)
-                .ToList();
-            var lockOutcome = await EnsureDirectoriesUnlockedBeforeMigrationAsync(lockDirs);
-            if (lockOutcome == DirectoryLockCheckOutcome.Cancelled)
-                return (0, 0);
         }
+
+        var lockDirs = moves
+            .Where(m => confirm || m.Item is DeveloperCacheRelocationItem)
+            .SelectMany(m => CollectMigrationLockDirectories(m.Item))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        if (await EnsureDirectoriesUnlockedBeforeMigrationAsync(lockDirs) == DirectoryLockCheckOutcome.Cancelled)
+            return (0, 0);
 
         return await RunRelocationBatchAsync(moves, showCompletionNotice: confirm && !_probe, refreshDiskTree: true);
     }
@@ -1379,7 +1383,8 @@ public partial class MainViewModel
         DiskSpaceRelocationItem item,
         bool confirm,
         bool showCompletionNotice,
-        bool refreshDiskTree
+        bool refreshDiskTree,
+        bool locksAlreadyChecked = false
     )
     {
         EnsureDiskSpaceItems();
@@ -1391,7 +1396,10 @@ public partial class MainViewModel
                 DiskSpaceMoveConfirmViewModel.ForRestore(item));
             if (!confirmed)
                 return false;
+        }
 
+        if (!locksAlreadyChecked && (confirm || item is DeveloperCacheRelocationItem))
+        {
             var lockOutcome = await EnsureDirectoriesUnlockedBeforeMigrationAsync(
                 CollectMigrationLockDirectories(item, isRestore: true));
             if (lockOutcome == DirectoryLockCheckOutcome.Cancelled)
@@ -1647,7 +1655,7 @@ public partial class MainViewModel
         bool allowJunctionForDedicated = false,
         DiskTreeIndexService? targetTreeIndex = null,
         bool showCompletionNotice = false,
-        bool skipPreLockCheck = false
+        DirectoryLockCheckOutcome? preLockCheck = null
     )
     {
         EnsureDiskSpaceItems();
@@ -1789,7 +1797,8 @@ public partial class MainViewModel
                     devItem,
                     confirm: false,
                     showCompletionNotice: showCompletionNotice && !_probe,
-                    refreshDiskTree: false
+                    refreshDiskTree: false,
+                    locksAlreadyChecked: preLockCheck.HasValue
                 );
                 if (restoredOk && activeIndex.HasIndex)
                     await Task.Run(() => activeIndex.RefreshAfterMutation(plan.SourcePath, DiskTreeMutationKind.Restored));
@@ -1816,7 +1825,8 @@ public partial class MainViewModel
                 drive,
                 confirm: false,
                 showCompletionNotice: showCompletionNotice && !_probe,
-                refreshDiskTree: false
+                refreshDiskTree: false,
+                locksAlreadyChecked: preLockCheck.HasValue
             );
             if (retargetOk && activeIndex.HasIndex)
                 await Task.Run(() => activeIndex.RefreshAfterMutation(plan.SourcePath, DiskTreeMutationKind.Retargeted));
@@ -1848,6 +1858,7 @@ public partial class MainViewModel
                 $"Path conflict with an active or queued operation covering '{conflict}'.");
         }
 
+        var skipPreLockCheck = preLockCheck == DirectoryLockCheckOutcome.ProceedIgnoringLocks;
         var opItem = new DiskTreeOperationItem(plan.Action, plan.SourcePath, plan.ResolvedTargetPath);
         DiskTreeActionOutcome? outcome = null;
 
