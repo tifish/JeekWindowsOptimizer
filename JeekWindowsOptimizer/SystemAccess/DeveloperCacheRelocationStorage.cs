@@ -411,7 +411,7 @@ internal sealed class DeveloperCacheRelocationStorage
         }
     }
 
-    private sealed record SymlinkEntry(string Source, string Target, string LinkTarget, bool IsDirectory);
+    private sealed record SymlinkEntry(string Source, string Target, string LinkTarget, bool IsDirectory, uint ReparseTag);
 
     internal Task<MoveResult> MoveAsync(
         string kind,
@@ -481,7 +481,7 @@ internal sealed class DeveloperCacheRelocationStorage
                     : new FileInfo(linkSource);
                 // Rewritten internal absolute links must reference final `target` (not temporary staging `copyDest`).
                 var resolvedTarget = ResolveInternalLinkTarget(source, currentSource, target, linkInfo);
-                symlinks.Add(new SymlinkEntry(linkSource, linkTargetPath, resolvedTarget, link.IsDirectory));
+                symlinks.Add(new SymlinkEntry(linkSource, linkTargetPath, resolvedTarget, link.IsDirectory, link.ReparseTag));
             }
 
             // Check disk space with exact collected byte count (single-pass walk, no redundant pre-scan).
@@ -555,28 +555,33 @@ internal sealed class DeveloperCacheRelocationStorage
                 cancellationToken
             );
 
-            // Recreate internal symlinks after real files exist (e.g. Hugging Face snapshots -> blobs).
+            // Recreate internal symlinks/junctions after real files exist (e.g. Hugging Face snapshots -> blobs, npm-cache\_npx).
             foreach (var link in symlinks)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var parent = Path.GetDirectoryName(link.Target);
                 if (!string.IsNullOrEmpty(parent) && !Directory.Exists(parent))
                 {
-                    Directory.CreateDirectory(parent);
+                    var parentExt = FastFileOperations.ToExtendedPath(parent);
+                    Directory.CreateDirectory(parentExt);
                     var relativeDepth = Path.GetRelativePath(copyDest, parent)
                         .Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar], StringSplitOptions.RemoveEmptyEntries).Length;
-                    createdDirs.Add((FastFileOperations.ToExtendedPath(parent), relativeDepth));
+                    createdDirs.Add((parentExt, relativeDepth));
                 }
 
+                var linkTargetExt = FastFileOperations.ToExtendedPath(link.Target);
                 if (link.IsDirectory)
                 {
-                    Directory.CreateSymbolicLink(link.Target, link.LinkTarget);
-                    createdLinks.Add((FastFileOperations.ToExtendedPath(link.Target), true));
+                    if (link.ReparseTag == DirectoryJunction.IoReparseTagMountPoint)
+                        DirectoryJunction.Create(link.Target, link.LinkTarget, overwrite: false);
+                    else
+                        Directory.CreateSymbolicLink(linkTargetExt, link.LinkTarget);
+                    createdLinks.Add((linkTargetExt, true));
                 }
                 else
                 {
-                    File.CreateSymbolicLink(link.Target, link.LinkTarget);
-                    createdLinks.Add((FastFileOperations.ToExtendedPath(link.Target), false));
+                    File.CreateSymbolicLink(linkTargetExt, link.LinkTarget);
+                    createdLinks.Add((linkTargetExt, false));
                 }
             }
 
@@ -592,17 +597,9 @@ internal sealed class DeveloperCacheRelocationStorage
 
             if (isRestoringOverCompatJunction)
             {
-                var defaultExt = FastFileOperations.ToExtendedPath(target);
                 backupOldLink = target + ".jeek-oldlink-" + Guid.NewGuid().ToString("N");
-                try
-                {
-                    Directory.Move(defaultExt, FastFileOperations.ToExtendedPath(backupOldLink));
-                }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-                {
-                    throw new IOException(FileLockDetector.AppendFileLockAttribution(ex.Message, target, ex), ex);
-                }
-                Directory.Move(FastFileOperations.ToExtendedPath(copyDest), defaultExt);
+                MoveDirectoryWithLockAttribution(target, backupOldLink, cancellationToken, target, source);
+                MoveDirectoryWithLockAttribution(copyDest, target, cancellationToken, copyDest, target);
                 movedStagingToDefault = true;
                 ClearConfiguration(kind);
             }
@@ -617,23 +614,15 @@ internal sealed class DeveloperCacheRelocationStorage
                     var defaultParent = Path.GetDirectoryName(defaultPath)!;
                     Directory.CreateDirectory(defaultParent);
                     preparedLink = defaultPath + ".jeek-link-" + Guid.NewGuid().ToString("N");
-                    DirectoryJunction.Create(preparedLink, target, overwrite: false);
+                    CreateJunctionWithLockAttribution(preparedLink, target, defaultPath, target);
 
-                    var defaultExt = FastFileOperations.ToExtendedPath(defaultPath);
                     if (Directory.Exists(defaultPath))
                     {
                         backupSourceDir = defaultPath + ".jeek-backup-" + Guid.NewGuid().ToString("N");
-                        try
-                        {
-                            Directory.Move(defaultExt, FastFileOperations.ToExtendedPath(backupSourceDir));
-                        }
-                        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-                        {
-                            throw new IOException(FileLockDetector.AppendFileLockAttribution(ex.Message, defaultPath, ex), ex);
-                        }
+                        MoveDirectoryWithLockAttribution(defaultPath, backupSourceDir, cancellationToken, defaultPath);
                     }
 
-                    Directory.Move(FastFileOperations.ToExtendedPath(preparedLink), defaultExt);
+                    MoveDirectoryWithLockAttribution(preparedLink, defaultPath, cancellationToken, preparedLink, defaultPath);
                     preparedLink = null;
                     placedNewJunctionAtDefault = true;
                     compatJunctionActive = true;
@@ -652,12 +641,11 @@ internal sealed class DeveloperCacheRelocationStorage
                     if (IsCompatJunctionTo(defaultPath, source))
                     {
                         preparedLink = defaultPath + ".jeek-link-" + Guid.NewGuid().ToString("N");
-                        DirectoryJunction.Create(preparedLink, target, overwrite: false);
+                        CreateJunctionWithLockAttribution(preparedLink, target, defaultPath, target);
 
-                        var defaultExt = FastFileOperations.ToExtendedPath(defaultPath);
                         backupOldLink = defaultPath + ".jeek-oldlink-" + Guid.NewGuid().ToString("N");
-                        Directory.Move(defaultExt, FastFileOperations.ToExtendedPath(backupOldLink));
-                        Directory.Move(FastFileOperations.ToExtendedPath(preparedLink), defaultExt);
+                        MoveDirectoryWithLockAttribution(defaultPath, backupOldLink, cancellationToken, defaultPath, source);
+                        MoveDirectoryWithLockAttribution(preparedLink, defaultPath, cancellationToken, preparedLink, defaultPath);
                         preparedLink = null;
                         placedNewJunctionAtDefault = true;
                         compatJunctionActive = true;
@@ -669,8 +657,8 @@ internal sealed class DeveloperCacheRelocationStorage
                             var defaultParent = Path.GetDirectoryName(defaultPath)!;
                             Directory.CreateDirectory(defaultParent);
                             preparedLink = defaultPath + ".jeek-link-" + Guid.NewGuid().ToString("N");
-                            DirectoryJunction.Create(preparedLink, target, overwrite: false);
-                            Directory.Move(FastFileOperations.ToExtendedPath(preparedLink), FastFileOperations.ToExtendedPath(defaultPath));
+                            CreateJunctionWithLockAttribution(preparedLink, target, defaultPath, target);
+                            MoveDirectoryWithLockAttribution(preparedLink, defaultPath, cancellationToken, preparedLink, defaultPath);
                             preparedLink = null;
                             placedNewJunctionAtDefault = true;
                             compatJunctionActive = true;
@@ -689,8 +677,11 @@ internal sealed class DeveloperCacheRelocationStorage
 
             switched = true;
         }
-        catch
+        catch (Exception ex)
         {
+            if (ex is not OperationCanceledException)
+                Log.ZLogWarning(ex, $"Developer cache relocation '{kind}' failed ({source} -> {target}, switched={switched}): {ex.Message}");
+
             if (!switched)
             {
                 try
@@ -771,6 +762,60 @@ internal sealed class DeveloperCacheRelocationStorage
 
         progress?.Report(new ProgressUpdate(() => "", 100, Volatile.Read(ref copiedBytes)));
         return new MoveResult(compatJunctionActive, defaultPath, target);
+    }
+
+    private static void MoveDirectoryWithLockAttribution(
+        string sourcePath,
+        string destPath,
+        CancellationToken cancellationToken,
+        params string[] attributionPaths
+    )
+    {
+        var sourceExt = FastFileOperations.ToExtendedPath(sourcePath);
+        var destExt = FastFileOperations.ToExtendedPath(destPath);
+        ReadOnlySpan<int> retryDelaysMs = [150, 300];
+
+        for (var attempt = 0; ; attempt++)
+        {
+            try
+            {
+                Directory.Move(sourceExt, destExt);
+                return;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                if (attempt < retryDelaysMs.Length
+                    && !cancellationToken.IsCancellationRequested
+                    && FileLockDetector.IsLikelyLockException(ex))
+                {
+                    if (cancellationToken.WaitHandle.WaitOne(retryDelaysMs[attempt]))
+                        cancellationToken.ThrowIfCancellationRequested();
+                    continue;
+                }
+
+                var paths = attributionPaths.Length > 0 ? attributionPaths : [sourcePath];
+                var message = FileLockDetector.AppendFileLockAttribution(ex.Message, paths, ex);
+                throw new IOException(message, ex) { HResult = ex.HResult };
+            }
+        }
+    }
+
+    private static void CreateJunctionWithLockAttribution(
+        string junctionPath,
+        string targetPath,
+        params string[] attributionPaths
+    )
+    {
+        try
+        {
+            DirectoryJunction.Create(junctionPath, targetPath, overwrite: false);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
+        {
+            var paths = attributionPaths.Length > 0 ? attributionPaths : [junctionPath, targetPath];
+            var message = FileLockDetector.AppendFileLockAttribution(ex.Message, paths, ex);
+            throw new IOException(message, ex) { HResult = ex.HResult };
+        }
     }
 
     private static bool CanCreateCompatJunctionAt(string defaultPath)

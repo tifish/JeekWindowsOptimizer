@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Xml.Linq;
 using Jeek.Avalonia.Localization;
 
@@ -13,6 +14,11 @@ namespace JeekWindowsOptimizer.Mcp;
 /// </summary>
 internal static class DeveloperCacheMigrationProbe
 {
+    private sealed class SynchronousProgress<T>(Action<T> handler) : IProgress<T>
+    {
+        public void Report(T value) => handler(value);
+    }
+
     private sealed class FakeEnvironmentStore : IEnvironmentStore
     {
         public Dictionary<string, string> User { get; } = new(StringComparer.OrdinalIgnoreCase);
@@ -618,6 +624,147 @@ internal static class DeveloperCacheMigrationProbe
                 && junctionOnlyNotice.Message.Contains(Localizer.Get("DiskSpaceRelocationRestartJunctionOnlyHint"), StringComparison.Ordinal)
                 && !junctionOnlyNotice.Message.Contains(Localizer.Get("DiskSpaceRelocationRestartMavenHint"), StringComparison.Ordinal),
                 "LmStudio-only post-relocation notice uses junction-only hint rather than Maven hint");
+
+            // 7d. npm-cache post-100%-copy switch-phase external lock attribution (file handle + CWD lock),
+            //     plus read-only/hidden file & internal junction relocation roundtrip.
+            var npmDefault = storage.GetDefaultLocation("Npm");
+            var npmTargetD = Path.Join(driveD, "UserProfile", "AppData", "Local", "npm-cache");
+            var npmEntry = Write(Path.Join(npmDefault, "_cacache", "content-v2", "sha512", "aa", "bb", "entry.bin"), 4096, readOnly: true);
+            var npmHidden = Write(Path.Join(npmDefault, "_cacache", "index-v5", "hidden.idx"), 512, readOnly: true);
+            File.SetAttributes(npmHidden, FileAttributes.ReadOnly | FileAttributes.Hidden);
+            var npmTmpDir = Path.Join(npmDefault, "_cacache", "tmp");
+            Directory.CreateDirectory(npmTmpDir);
+            var npmNpxReal = Path.Join(npmDefault, "_npx", "store", "pkg");
+            Write(Path.Join(npmNpxReal, "index.js"), 128);
+            var npmNpxJunction = Path.Join(npmDefault, "_npx", "node_modules", "pkg");
+            Directory.CreateDirectory(Path.GetDirectoryName(npmNpxJunction)!);
+            DirectoryJunction.Create(npmNpxJunction, npmNpxReal, overwrite: false);
+
+            // 7d-1. External child opens a FileShare.Read handle AFTER 100% copy completes, right before Directory.Move.
+            Process? npmFileHolder = null;
+            try
+            {
+                var sawFullCopy = false;
+                var npmProgress = new SynchronousProgress<DeveloperCacheRelocationStorage.ProgressUpdate>(u =>
+                {
+                    if (u.Percent >= 85)
+                        sawFullCopy = true;
+                });
+
+                string? fileLockError = null;
+                var holderPid = 0;
+                try
+                {
+                    await storage.MoveAsync(
+                        "Npm",
+                        npmDefault,
+                        npmTargetD,
+                        isRestore: false,
+                        npmProgress,
+                        CancellationToken.None,
+                        beforeConfigSwitch: () =>
+                        {
+                            var escaped = npmEntry.Replace("'", "''");
+                            var script =
+                                $"$fs = [System.IO.File]::Open('{escaped}', [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::Read); " +
+                                "Write-Output 'NPM_FILE_LOCKED'; [Console]::Out.Flush(); " +
+                                "Start-Sleep -Seconds 30; $fs.Dispose()";
+                            npmFileHolder = DirectoryLockProbe.StartPowerShellHolder(script, Environment.SystemDirectory);
+                            DirectoryLockProbe.WaitForStdoutMarkerAsync(npmFileHolder, "NPM_FILE_LOCKED", TimeSpan.FromSeconds(15)).GetAwaiter().GetResult();
+                            holderPid = npmFileHolder.Id;
+                        }
+                    );
+                }
+                catch (IOException ex)
+                {
+                    fileLockError = ex.Message;
+                }
+
+                Check(sawFullCopy, "npm-cache copy phase reached 100% before switch lock failure");
+                Check(fileLockError is not null
+                    && holderPid > 0
+                    && fileLockError.Contains("powershell", StringComparison.OrdinalIgnoreCase)
+                    && fileLockError.Contains(holderPid.ToString(), StringComparison.Ordinal)
+                    && fileLockError.Contains("entry.bin", StringComparison.OrdinalIgnoreCase)
+                    && !fileLockError.Contains(@"\\?\", StringComparison.Ordinal),
+                    $"npm-cache post-copy file-handle switch failure must report process name, PID, and path (got: '{fileLockError}')");
+                Check(env.GetUser("npm_config_cache") is null
+                    && !Directory.Exists(npmTargetD)
+                    && Directory.Exists(npmDefault)
+                    && !DirectoryJunction.Exists(npmDefault),
+                    "npm-cache switch failure rolled back target and preserved original default directory");
+            }
+            finally
+            {
+                DirectoryLockProbe.KillAndDispose(npmFileHolder);
+            }
+
+            // 7d-2. External child holds ONLY a CWD directory lock inside npm-cache AFTER 100% copy completes.
+            Process? npmCwdHolder = null;
+            try
+            {
+                string? cwdLockError = null;
+                var cwdPid = 0;
+                try
+                {
+                    await storage.MoveAsync(
+                        "Npm",
+                        npmDefault,
+                        npmTargetD,
+                        isRestore: false,
+                        null,
+                        CancellationToken.None,
+                        beforeConfigSwitch: () =>
+                        {
+                            var script = "Write-Output 'NPM_CWD_LOCKED'; [Console]::Out.Flush(); Start-Sleep -Seconds 30";
+                            npmCwdHolder = DirectoryLockProbe.StartPowerShellHolder(script, npmTmpDir);
+                            DirectoryLockProbe.WaitForStdoutMarkerAsync(npmCwdHolder, "NPM_CWD_LOCKED", TimeSpan.FromSeconds(15)).GetAwaiter().GetResult();
+                            cwdPid = npmCwdHolder.Id;
+                        }
+                    );
+                }
+                catch (IOException ex)
+                {
+                    cwdLockError = ex.Message;
+                }
+
+                Check(cwdLockError is not null
+                    && cwdPid > 0
+                    && cwdLockError.Contains("powershell", StringComparison.OrdinalIgnoreCase)
+                    && cwdLockError.Contains(cwdPid.ToString(), StringComparison.Ordinal)
+                    && cwdLockError.Contains("tmp", StringComparison.OrdinalIgnoreCase)
+                    && !cwdLockError.Contains(@"\\?\", StringComparison.Ordinal),
+                    $"npm-cache post-copy CWD switch failure must report process name, PID, and path (got: '{cwdLockError}')");
+                Check(env.GetUser("npm_config_cache") is null
+                    && !Directory.Exists(npmTargetD)
+                    && Directory.Exists(npmDefault)
+                    && !DirectoryJunction.Exists(npmDefault),
+                    "npm-cache CWD switch failure rolled back target cleanly");
+            }
+            finally
+            {
+                DirectoryLockProbe.KillAndDispose(npmCwdHolder);
+            }
+
+            // 7d-3. Once locks are gone, npm-cache with RO/Hidden files and internal junction moves & restores cleanly.
+            await storage.MoveAsync("Npm", npmDefault, npmTargetD, isRestore: false, null, CancellationToken.None);
+            var movedNpmJunction = Path.Join(npmTargetD, "_npx", "node_modules", "pkg");
+            Check(env.GetUser("npm_config_cache") == npmTargetD
+                && DeveloperCacheRelocationStorage.IsCompatJunctionTo(npmDefault, npmTargetD)
+                && File.Exists(Path.Join(npmTargetD, "_cacache", "content-v2", "sha512", "aa", "bb", "entry.bin"))
+                && File.Exists(Path.Join(npmTargetD, "_cacache", "index-v5", "hidden.idx"))
+                && DirectoryJunction.Exists(movedNpmJunction)
+                && DeveloperCacheRelocationStorage.PathsEqual(
+                    DirectoryJunction.TryGetTarget(movedNpmJunction) ?? "",
+                    Path.Join(npmTargetD, "_npx", "store", "pkg")),
+                "npm-cache with read-only/hidden files and internal junction relocates cleanly");
+            await storage.MoveAsync("Npm", npmTargetD, npmDefault, isRestore: true, null, CancellationToken.None);
+            Check(env.GetUser("npm_config_cache") is null
+                && !DirectoryJunction.Exists(npmDefault)
+                && !Directory.Exists(npmTargetD)
+                && File.Exists(npmEntry)
+                && DirectoryJunction.Exists(npmNpxJunction),
+                "npm-cache restores cleanly with internal junction intact");
 
             // 8. Group target drive selector: SSD preference for all relocation groups, single-item header hiding,
             //    saved drive precedence, bulk sync across rows, and MachineSettings roundtrip.

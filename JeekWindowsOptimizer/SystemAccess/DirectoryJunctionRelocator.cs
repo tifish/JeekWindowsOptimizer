@@ -583,7 +583,17 @@ internal static class DirectoryJunctionRelocator
             Directory.CreateDirectory(claimPathExt);
             try
             {
-                Directory.Move(claimPathExt, copyDestExt);
+                try
+                {
+                    Directory.Move(claimPathExt, copyDestExt);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    throw new IOException(
+                        FileLockDetector.AppendFileLockAttribution(ex.Message, [copyDest, claimPath], ex, options.DetectCurrentProcessLocks),
+                        ex
+                    ) { HResult = ex.HResult };
+                }
                 claimedDestination = true;
             }
             finally
@@ -695,22 +705,29 @@ internal static class DirectoryJunctionRelocator
             var backupPathExt = FastFileOperations.ToExtendedPath(backupPath);
             var preparedLinkExt = FastFileOperations.ToExtendedPath(preparedLink);
 
-            try
-            {
-                Directory.Move(sourceAnchorExt, backupPathExt);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                throw new IOException(
-                    FileLockDetector.AppendFileLockAttribution(ex.Message, sourceAnchor, ex, options.DetectCurrentProcessLocks),
-                    ex
-                );
-            }
+            var anchorAttrPaths = mode == MoveMode.Relocate
+                ? new[] { sourceAnchor }
+                : new[] { sourceAnchor, actualSource };
+            MoveDirectoryWithLockAttribution(
+                sourceAnchorExt,
+                backupPathExt,
+                anchorAttrPaths,
+                options.DetectCurrentProcessLocks,
+                ct
+            );
             movedAnchor = true;
             try
             {
                 options.AfterAnchorMoved?.Invoke();
-                Directory.Move(mode == MoveMode.Restore ? copyDestExt : preparedLinkExt, sourceAnchorExt);
+                var incomingExt = mode == MoveMode.Restore ? copyDestExt : preparedLinkExt;
+                var incomingPath = mode == MoveMode.Restore ? copyDest : preparedLink;
+                MoveDirectoryWithLockAttribution(
+                    incomingExt,
+                    sourceAnchorExt,
+                    [incomingPath, sourceAnchor],
+                    options.DetectCurrentProcessLocks,
+                    ct
+                );
                 switched = true;
             }
             catch
@@ -789,6 +806,41 @@ internal static class DirectoryJunctionRelocator
             LeftoverCount: leftovers,
             Error: null
         );
+    }
+
+    private static void MoveDirectoryWithLockAttribution(
+        string sourceExt,
+        string destExt,
+        IReadOnlyList<string> attributionPaths,
+        bool detectCurrentProcessLocks,
+        CancellationToken ct
+    )
+    {
+        ReadOnlySpan<int> retryDelaysMs = [150, 300];
+        for (var attempt = 0; ; attempt++)
+        {
+            try
+            {
+                Directory.Move(sourceExt, destExt);
+                return;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                if (attempt < retryDelaysMs.Length
+                    && !ct.IsCancellationRequested
+                    && FileLockDetector.IsLikelyLockException(ex))
+                {
+                    if (ct.WaitHandle.WaitOne(retryDelaysMs[attempt]))
+                        ct.ThrowIfCancellationRequested();
+                    continue;
+                }
+
+                throw new IOException(
+                    FileLockDetector.AppendFileLockAttribution(ex.Message, attributionPaths, ex, detectCurrentProcessLocks),
+                    ex
+                ) { HResult = ex.HResult };
+            }
+        }
     }
 
     private static void RollBackUncommitted(

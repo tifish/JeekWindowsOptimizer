@@ -8,6 +8,7 @@ using Jeek.Avalonia.Localization;
 using JeekTools;
 using JeekWindowsOptimizer.Views;
 using Microsoft.Extensions.Logging;
+using MsBox.Avalonia.Enums;
 using ZLogger;
 
 namespace JeekWindowsOptimizer;
@@ -805,7 +806,18 @@ public partial class MainViewModel : IDiskTreeCommandHost
         );
 
         if (!outcome.Succeeded && !outcome.Cancelled && !string.IsNullOrWhiteSpace(outcome.Error))
+        {
             reportError(outcome.Error);
+            if (!_probe)
+            {
+                await ShowMessageDialogAsync(
+                    Localizer.Get("DiskTreeOperationFailedTitle"),
+                    outcome.Error,
+                    ButtonEnum.Ok,
+                    MsBox.Avalonia.Enums.Icon.Warning
+                );
+            }
+        }
     }
 
     internal async Task ShowDeleteDialogForTreeAsync(
@@ -870,7 +882,18 @@ public partial class MainViewModel : IDiskTreeCommandHost
         );
 
         if (!outcome.Succeeded && !outcome.Cancelled && !string.IsNullOrWhiteSpace(outcome.Error))
+        {
             reportError(outcome.Error);
+            if (!_probe)
+            {
+                await ShowMessageDialogAsync(
+                    Localizer.Get("DiskTreeOperationFailedTitle"),
+                    outcome.Error,
+                    ButtonEnum.Ok,
+                    MsBox.Avalonia.Enums.Icon.Warning
+                );
+            }
+        }
     }
 
     private static async Task<TResult> ShowTreeConfirmDialogAsync<TResult>(Window dialog, Window? preferredOwner = null)

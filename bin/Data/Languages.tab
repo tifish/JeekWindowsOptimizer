@@ -1365,6 +1365,7 @@ DiskTreeRescanFolderFinished	Updated folder size for {0}.	已更新 {0} 的空�
 DiskTreePathCopied	Path copied: {0}	已复制路径：{0}
 DiskTreePlanningOperation	Checking path safety, space, and active locks…	正在检测路径安全性、空间与进程占用…
 DiskTreeOperationFailedStatus	Operation failed: {0}	操作失败：{0}
+DiskTreeOperationFailedTitle	Operation failed	操作失败
 DiskTreeGuardDriveRoot	Drive roots cannot be relocated or deleted.	磁盘根目录受保护，禁止迁移或删除。
 DiskTreeGuardSystemMetadata	Protected Windows/NTFS system metadata cannot be modified.	受保护的 Windows/NTFS 系统元数据，禁止操作。
 DiskTreeGuardWindowsDirectory	C:\Windows and its subdirectories are strictly protected.	Windows 系统目录及其全部子目录受保护，禁止迁移或删除。

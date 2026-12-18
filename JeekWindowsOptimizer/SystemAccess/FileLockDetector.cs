@@ -86,13 +86,17 @@ internal static partial class FileLockDetector
     private const uint FileTypeDisk = 0x0001;
     private const uint FileNameNormalized = 0x00000000;
     private const uint VolumeNameDos = 0x00000000;
+    private const uint FileReadAttributes = 0x00000080;
     private const uint FileFlagBackupSemantics = 0x02000000;
+    private const uint FileFlagOpenReparsePoint = 0x00200000;
     private const uint FileShareAll = 0x00000007;
     private const uint OpenExisting = 3;
 
     private const int SystemExtendedHandleInformation = 64;
     private const int ProcessProtectionInformation = 61;
+    private const int FileProcessIdsUsingFileInformation = 47;
     private const int StatusInfoLengthMismatch = unchecked((int)0xC0000004);
+    private const int StatusBufferOverflow = unchecked((int)0x80000005);
 
     private const uint TokenAdjustPrivileges = 0x0020;
     private const uint TokenQuery = 0x0008;
@@ -108,14 +112,17 @@ internal static partial class FileLockDetector
     private const int ErrorAccessDenied = 5;
     private const int ErrorSharingViolation = 32;
     private const int ErrorLockViolation = 33;
+    private const int ErrorDirNotEmpty = 145;
     private const int ErrorMoreData = 234;
     private const int ErrorUserMappedFile = 1224;
 
     private const int MaxLockedFilesForRm = 32;
     private const int MaxSamplePathsPerProcess = 5;
-    private const int DefaultPerHandleTimeoutMs = 150;
+    private const int DefaultPerHandleTimeoutMs = 60;
     private const int DefaultTotalBudgetMs = 5000;
     private const int MaxHandleSnapshotBytes = 256 * 1024 * 1024;
+    private const int MaxFallbackTreeEntries = 15_000;
+    private const int MaxFallbackTreeBudgetMs = 1500;
 
     private static readonly HashSet<string> CriticalProcessNames = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -227,7 +234,21 @@ internal static partial class FileLockDetector
         // 2. Executable image path match (catches running executables inside the directory even if handle dup failed).
         DetectProcessesByExecutablePath(prefixes, aggregated, includeCurrentProcess, currentPid, cancellationToken);
 
-        // 3. If any target is a single file, also consult Restart Manager as a fast supplementary check.
+        // 3. Direct kernel FileProcessIdsUsingFileInformation query on each target path (catches
+        //    PPL / elevated / System locks on files, directories, and junctions without PROCESS_DUP_HANDLE).
+        if (!cancellationToken.IsCancellationRequested)
+        {
+            foreach (var prefix in prefixes)
+            {
+                if (cancellationToken.IsCancellationRequested)
+                    break;
+                CollectFileProcessIdsForPath(prefix, aggregated, includeCurrentProcess, currentPid, openReparsePoint: false);
+                if (DirectoryJunction.Exists(prefix))
+                    CollectFileProcessIdsForPath(prefix, aggregated, includeCurrentProcess, currentPid, openReparsePoint: true);
+            }
+        }
+
+        // 4. If any target is a single file, also consult Restart Manager as a fast supplementary check.
         var directFiles = prefixes.Where(File.Exists).Take(MaxLockedFilesForRm).ToList();
         if (directFiles.Count > 0 && !cancellationToken.IsCancellationRequested)
         {
@@ -245,10 +266,36 @@ internal static partial class FileLockDetector
             }
         }
 
+        // 5. Fallback for directories when handle-table duplication missed an inaccessible process
+        //    (e.g. PPL antivirus such as MsMpEng.exe, System PID 4, or elevated process): walk subdirectories
+        //    and files with a bounded NtQueryInformationFile(FileProcessIdsUsingFileInformation) pass.
+        if (aggregated.Count == 0 && !cancellationToken.IsCancellationRequested)
+        {
+            var existingDirs = prefixes.Where(Directory.Exists).ToList();
+            if (existingDirs.Count > 0)
+            {
+                var remainingMs = (int)Math.Clamp(deadline - Environment.TickCount64, 400, MaxFallbackTreeBudgetMs);
+                var fallbackDeadline = Environment.TickCount64 + remainingMs;
+                foreach (var dir in existingDirs)
+                {
+                    if (cancellationToken.IsCancellationRequested || Environment.TickCount64 >= fallbackDeadline)
+                        break;
+                    ScanDirectoryTreeWithFileProcessIds(
+                        dir,
+                        aggregated,
+                        includeCurrentProcess,
+                        currentPid,
+                        fallbackDeadline,
+                        cancellationToken
+                    );
+                }
+            }
+        }
+
         if (aggregated.Count == 0)
             return [];
 
-        // 4. Map active Windows services by PID and classify every matched process.
+        // 6. Map active Windows services by PID and classify every matched process.
         var servicesByPid = EnumerateActiveServicesByPid();
         var results = new List<DirectoryLockProcess>(aggregated.Count);
         foreach (var (pid, acc) in aggregated)
@@ -360,92 +407,242 @@ internal static partial class FileLockDetector
     /// <summary>Returns true when <paramref name="ex" /> indicates a file sharing, lock, or access-denied failure.</summary>
     internal static bool IsLikelyLockException(Exception ex)
     {
-        var win32 = ex.HResult & 0xFFFF;
-        if (win32 is ErrorSharingViolation or ErrorLockViolation or ErrorAccessDenied or ErrorUserMappedFile)
-            return true;
-        return ex is IOException or UnauthorizedAccessException;
+        var current = ex;
+        for (var depth = 0; depth < 4 && current is not null; depth++, current = current.InnerException)
+        {
+            if (current is Win32Exception win32Ex
+                && win32Ex.NativeErrorCode is ErrorSharingViolation or ErrorLockViolation or ErrorAccessDenied or ErrorDirNotEmpty or ErrorUserMappedFile)
+                return true;
+
+            var win32 = current.HResult & 0xFFFF;
+            if (win32 is ErrorSharingViolation or ErrorLockViolation or ErrorAccessDenied or ErrorDirNotEmpty or ErrorUserMappedFile)
+                return true;
+
+            if (current is IOException or UnauthorizedAccessException)
+                return true;
+        }
+        return false;
     }
 
     /// <summary>
     ///     Enriches a migration error message with precise locking-process attribution via Restart Manager
-    ///     (for specific files) or handle-table scan (for directories), when the exception is a lock/sharing failure.
+    ///     (for specific files), kernel <c>FileProcessIdsUsingFileInformation</c>, and handle-table prefix scan
+    ///     (for directories, CWD locks, and child file locks) when the exception is a lock/sharing/access-denied failure.
     /// </summary>
     internal static string AppendFileLockAttribution(
         string baseMessage,
         string? fileOrDirPath,
         Exception ex,
         bool includeCurrentProcess = false
+    ) => string.IsNullOrWhiteSpace(fileOrDirPath)
+        ? CleanExtendedPathsInMessage(baseMessage)
+        : AppendFileLockAttribution(baseMessage, [fileOrDirPath], ex, includeCurrentProcess);
+
+    /// <summary>
+    ///     Multi-path overload for operations such as <c>Directory.Move(src, dst)</c> where either the source,
+    ///     junction anchor, or staging path may be locked.
+    /// </summary>
+    internal static string AppendFileLockAttribution(
+        string baseMessage,
+        IReadOnlyList<string?> fileOrDirPaths,
+        Exception ex,
+        bool includeCurrentProcess = false
     )
     {
-        if (string.IsNullOrWhiteSpace(fileOrDirPath) || !IsLikelyLockException(ex))
-            return baseMessage;
+        var cleanBase = CleanExtendedPathsInMessage(baseMessage);
+        if (fileOrDirPaths.Count == 0 || !IsLikelyLockException(ex))
+            return cleanBase;
+
+        var template = Localizer.Get("DirectoryLockErrorAttribution");
+        if (string.IsNullOrWhiteSpace(template) || template == "DirectoryLockErrorAttribution")
+            template = "Locked by: {0}";
+
+        var markerPrefix = template.Split("{0}", 2, StringSplitOptions.None)[0];
+        if (!string.IsNullOrEmpty(markerPrefix)
+            && cleanBase.Contains($"({markerPrefix}", StringComparison.OrdinalIgnoreCase))
+            return cleanBase;
 
         try
         {
-            var normalized = DirectoryJunction.NormalizeDisplayPath(FastFileOperations.StripExtendedPrefix(fileOrDirPath));
-            var formattedProcesses = DescribeLockingProcessesForPath(normalized, includeCurrentProcess);
+            var normalizedPaths = new List<string>(fileOrDirPaths.Count);
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var raw in fileOrDirPaths)
+            {
+                if (string.IsNullOrWhiteSpace(raw))
+                    continue;
+                try
+                {
+                    var norm = DirectoryJunction.NormalizeDisplayPath(FastFileOperations.StripExtendedPrefix(raw));
+                    if (seen.Add(norm))
+                        normalizedPaths.Add(norm);
+                }
+                catch
+                {
+                    // Skip invalid candidate path.
+                }
+            }
+
+            if (normalizedPaths.Count == 0)
+                return cleanBase;
+
+            var formattedProcesses = DescribeLockingProcessesForPaths(normalizedPaths, includeCurrentProcess);
             if (string.IsNullOrWhiteSpace(formattedProcesses))
-                return baseMessage;
+                return cleanBase;
 
-            var template = Localizer.Get("DirectoryLockErrorAttribution");
-            if (string.IsNullOrWhiteSpace(template) || template == "DirectoryLockErrorAttribution")
-                template = "Locked by: {0}";
-
-            return $"{baseMessage} ({string.Format(template, formattedProcesses)})";
+            return $"{cleanBase} ({string.Format(template, formattedProcesses)})";
         }
         catch
         {
-            return baseMessage;
+            return cleanBase;
         }
     }
 
-    internal static string? DescribeLockingProcessesForPath(string normalizedPath, bool includeCurrentProcess = false)
-    {
-        if (File.Exists(normalizedPath))
-        {
-            var rmLocks = QueryRestartManagerForFile(normalizedPath, includeCurrentProcess);
-            if (rmLocks.Count > 0)
-                return FormatLockingProcessSummary(rmLocks);
+    private static string CleanExtendedPathsInMessage(string message) =>
+        string.IsNullOrEmpty(message)
+            ? message
+            : message.Replace(@"\\?\UNC\", @"\\", StringComparison.Ordinal)
+                     .Replace(@"\\?\", "", StringComparison.Ordinal);
 
-            // Fallback to handle scan if RM returned nothing (e.g. non-standard handle or kernel lock).
-            var handleLocks = DetectDirectoryLocks(normalizedPath, includeCurrentProcess, totalBudgetMs: 1200);
+    internal static string? DescribeLockingProcessesForPath(string normalizedPath, bool includeCurrentProcess = false) =>
+        string.IsNullOrWhiteSpace(normalizedPath)
+            ? null
+            : DescribeLockingProcessesForPaths([normalizedPath], includeCurrentProcess);
+
+    internal static string? DescribeLockingProcessesForPaths(
+        IReadOnlyList<string> normalizedPaths,
+        bool includeCurrentProcess = false
+    )
+    {
+        if (normalizedPaths.Count == 0)
+            return null;
+
+        // Fast path for a single existing file: Restart Manager + direct FileProcessIdsUsingFileInformation,
+        // falling back to full handle-table scan when needed.
+        if (normalizedPaths.Count == 1 && File.Exists(normalizedPaths[0]))
+        {
+            var filePath = normalizedPaths[0];
+            var singleAggregated = new Dictionary<int, ProcessLockAccumulator>();
+            var currentPid = Environment.ProcessId;
+
+            var rmLocks = QueryRestartManagerForFile(filePath, includeCurrentProcess);
+            foreach (var m in rmLocks)
+            {
+                var acc = GetOrCreateAccumulator(singleAggregated, m.ProcessId);
+                acc.AddSource("RestartManager");
+                if (!string.IsNullOrWhiteSpace(m.ApplicationName))
+                    acc.HintDisplayName ??= m.ApplicationName;
+                if (!string.IsNullOrWhiteSpace(m.ExecutablePath))
+                    acc.ExecutablePath ??= m.ExecutablePath;
+                acc.AddPath(m.LockedSamplePath ?? filePath);
+            }
+
+            CollectFileProcessIdsForPath(filePath, singleAggregated, includeCurrentProcess, currentPid, openReparsePoint: false);
+
+            if (singleAggregated.Count > 0)
+            {
+                var servicesByPid = EnumerateActiveServicesByPid();
+                var resolved = singleAggregated
+                    .Select(kvp => BuildLockProcess(kvp.Key, kvp.Value, servicesByPid, currentPid))
+                    .OrderBy(p => p.ProcessName, StringComparer.OrdinalIgnoreCase)
+                    .ThenBy(p => p.ProcessId)
+                    .ToList();
+                return FormatDirectoryLockSummary(resolved, normalizedPaths);
+            }
+
+            // Fallback to handle scan if RM + FileProcessIds returned nothing.
+            var handleLocks = DetectDirectoryLocks(filePath, includeCurrentProcess, totalBudgetMs: 3500);
             if (handleLocks.Count > 0)
-                return FormatDirectoryLockSummary(handleLocks);
+                return FormatDirectoryLockSummary(handleLocks, normalizedPaths);
             return null;
         }
 
-        if (Directory.Exists(normalizedPath))
-        {
-            var dirLocks = DetectDirectoryLocks(normalizedPath, includeCurrentProcess, totalBudgetMs: 1500);
-            if (dirLocks.Count > 0)
-                return FormatDirectoryLockSummary(dirLocks);
-        }
+        var existingPaths = normalizedPaths
+            .Where(p => Directory.Exists(p) || File.Exists(p) || DirectoryJunction.Exists(p))
+            .ToList();
+        if (existingPaths.Count == 0)
+            return null;
+
+        var dirLocks = DetectDirectoryLocks(existingPaths, includeCurrentProcess, totalBudgetMs: DefaultTotalBudgetMs);
+        if (dirLocks.Count > 0)
+            return FormatDirectoryLockSummary(dirLocks, existingPaths);
 
         return null;
     }
 
-    private static string FormatLockingProcessSummary(IReadOnlyList<LockingProcessInfo> locks)
+    private static string FormatDirectoryLockSummary(
+        IReadOnlyList<DirectoryLockProcess> locks,
+        IReadOnlyList<string>? targetRoots = null
+    )
     {
-        var items = locks.Take(5).Select(p =>
-            !string.IsNullOrWhiteSpace(p.ApplicationName)
-            && !string.Equals(p.ApplicationName, p.ProcessName, StringComparison.OrdinalIgnoreCase)
-                ? $"{p.ApplicationName} [{p.ProcessName}, PID {p.ProcessId}]"
-                : $"{p.ProcessName} (PID {p.ProcessId})"
-        );
-        var joined = string.Join(", ", items);
+        var items = locks.Take(5).Select(p => FormatSingleLockEntry(p, targetRoots));
+        var joined = string.Join("; ", items);
         return locks.Count > 5 ? $"{joined} (+{locks.Count - 5})" : joined;
     }
 
-    private static string FormatDirectoryLockSummary(IReadOnlyList<DirectoryLockProcess> locks)
+    private static string FormatSingleLockEntry(DirectoryLockProcess proc, IReadOnlyList<string>? targetRoots)
     {
-        var items = locks.Take(5).Select(p =>
-            !string.IsNullOrWhiteSpace(p.DisplayName)
-            && !string.Equals(p.DisplayName, p.ProcessName, StringComparison.OrdinalIgnoreCase)
-                ? $"{p.DisplayName} [{p.ProcessName}, PID {p.ProcessId}]"
-                : $"{p.ProcessName} (PID {p.ProcessId})"
-        );
-        var joined = string.Join(", ", items);
-        return locks.Count > 5 ? $"{joined} (+{locks.Count - 5})" : joined;
+        var details = new List<string>(3);
+        var hasDistinctDisplay = !string.IsNullOrWhiteSpace(proc.DisplayName)
+            && !string.Equals(proc.DisplayName, proc.ProcessName, StringComparison.OrdinalIgnoreCase);
+
+        if (hasDistinctDisplay)
+            details.Add(proc.ProcessName);
+        details.Add($"PID {proc.ProcessId}");
+
+        if (proc.Services.Count > 0)
+        {
+            var svcNames = string.Join("/", proc.Services.Take(2).Select(s => s.ServiceName));
+            if (proc.Services.Count > 2)
+                svcNames += $"+{proc.Services.Count - 2}";
+            details.Add($"svc: {svcNames}");
+        }
+
+        if (proc.SamplePaths.Count > 0)
+        {
+            var sample = FormatRepresentativeLockedPath(proc.SamplePaths[0], targetRoots);
+            if (!string.IsNullOrEmpty(sample))
+                details.Add(sample);
+        }
+
+        var header = hasDistinctDisplay ? proc.DisplayName : proc.ProcessName;
+        return $"{header} ({string.Join(", ", details)})";
+    }
+
+    private static string FormatRepresentativeLockedPath(string lockedPath, IReadOnlyList<string>? targetRoots)
+    {
+        var cleaned = FastFileOperations.StripExtendedPrefix(lockedPath);
+        if (string.IsNullOrWhiteSpace(cleaned))
+            return "";
+
+        if (targetRoots is not null)
+        {
+            foreach (var root in targetRoots)
+            {
+                if (string.IsNullOrWhiteSpace(root))
+                    continue;
+                if (cleaned.Equals(root, StringComparison.OrdinalIgnoreCase))
+                {
+                    var leaf = Path.GetFileName(cleaned);
+                    return string.IsNullOrEmpty(leaf) ? cleaned : leaf;
+                }
+                var prefix = root.EndsWith('\\') ? root : root + "\\";
+                if (cleaned.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                {
+                    var rel = cleaned[prefix.Length..];
+                    return TruncateMiddlePath(rel, 64);
+                }
+            }
+        }
+
+        return TruncateMiddlePath(cleaned, 64);
+    }
+
+    private static string TruncateMiddlePath(string path, int maxLen)
+    {
+        if (path.Length <= maxLen)
+            return path;
+        var tailLen = Math.Max(16, maxLen - 2);
+        return "…" + path[^tailLen..];
     }
 
     /// <summary>
@@ -790,69 +987,267 @@ internal static partial class FileLockDetector
             return;
 
         var currentProcessHandle = GetCurrentProcess();
-        using var resolver = new TimeoutProtectedHandleResolver(perHandleTimeoutMs);
+        var workerCount = Math.Clamp(Environment.ProcessorCount / 2, 2, 4);
 
-        foreach (var (pid, rawHandles) in handlesByPid)
-        {
-            if (cancellationToken.IsCancellationRequested || Environment.TickCount64 >= deadlineTick)
-                break;
-
-            if (pid == currentPid)
+        Parallel.ForEach(
+            handlesByPid,
+            new ParallelOptions { MaxDegreeOfParallelism = workerCount },
+            () => new TimeoutProtectedHandleResolver(perHandleTimeoutMs),
+            (entry, loopState, resolver) =>
             {
-                // Current process: inspect handles directly without OpenProcess/DuplicateHandle.
+                if (cancellationToken.IsCancellationRequested || Environment.TickCount64 >= deadlineTick)
+                {
+                    loopState.Stop();
+                    return resolver;
+                }
+
+                var pid = entry.Key;
+                var rawHandles = entry.Value;
+
+                if (pid == currentPid)
+                {
+                    // Current process: inspect handles directly without OpenProcess/DuplicateHandle.
+                    resolver.ResolveHandles(
+                        rawHandles,
+                        ownsHandles: false,
+                        targetPrefixes,
+                        matchedPath =>
+                        {
+                            lock (aggregated)
+                            {
+                                var acc = GetOrCreateAccumulator(aggregated, pid);
+                                acc.AddSource("HandleTable");
+                                acc.AddPath(matchedPath);
+                            }
+                        },
+                        deadlineTick,
+                        cancellationToken
+                    );
+                    return resolver;
+                }
+
+                using var procHandle = OpenProcess(ProcessDupHandle, false, (uint)pid);
+                if (procHandle.IsInvalid)
+                    return resolver;
+
+                var duplicated = new List<UIntPtr>(rawHandles.Count);
+                foreach (var h in rawHandles)
+                {
+                    if (DuplicateHandle(
+                        procHandle.DangerousGetHandle(),
+                        (IntPtr)(nuint)h,
+                        currentProcessHandle,
+                        out var dupHandle,
+                        0,
+                        false,
+                        DuplicateSameAccess))
+                    {
+                        if (dupHandle != IntPtr.Zero && dupHandle != new IntPtr(-1))
+                            duplicated.Add((UIntPtr)(ulong)dupHandle);
+                    }
+                }
+
+                if (duplicated.Count == 0)
+                    return resolver;
+
                 resolver.ResolveHandles(
-                    rawHandles,
-                    ownsHandles: false,
+                    duplicated,
+                    ownsHandles: true,
                     targetPrefixes,
                     matchedPath =>
                     {
-                        var acc = GetOrCreateAccumulator(aggregated, pid);
-                        acc.AddSource("HandleTable");
-                        acc.AddPath(matchedPath);
+                        lock (aggregated)
+                        {
+                            var acc = GetOrCreateAccumulator(aggregated, pid);
+                            acc.AddSource("HandleTable");
+                            acc.AddPath(matchedPath);
+                        }
                     },
                     deadlineTick,
                     cancellationToken
                 );
-                continue;
-            }
+                return resolver;
+            },
+            resolver => resolver.Dispose()
+        );
+    }
 
-            using var procHandle = OpenProcess(ProcessDupHandle, false, (uint)pid);
-            if (procHandle.IsInvalid)
-                continue;
+    private static unsafe void CollectFileProcessIdsForPath(
+        string normalizedPath,
+        Dictionary<int, ProcessLockAccumulator> aggregated,
+        bool includeCurrentProcess,
+        int currentPid,
+        bool openReparsePoint
+    )
+    {
+        var extPath = FastFileOperations.ToExtendedPath(normalizedPath);
+        var flags = FileFlagBackupSemantics | (openReparsePoint ? FileFlagOpenReparsePoint : 0u);
+        using var handle = CreateFileW(
+            extPath,
+            FileReadAttributes,
+            FileShareAll,
+            IntPtr.Zero,
+            OpenExisting,
+            flags,
+            IntPtr.Zero
+        );
+        if (handle.IsInvalid)
+            return;
 
-            var duplicated = new List<UIntPtr>(rawHandles.Count);
-            foreach (var h in rawHandles)
+        // Fast stack buffer covers ~60 concurrent PIDs without heap allocation.
+        byte* stackBuf = stackalloc byte[512];
+        var status = NtQueryInformationFile(
+            handle,
+            out _,
+            stackBuf,
+            512,
+            FileProcessIdsUsingFileInformation
+        );
+        if (status == 0)
+        {
+            ParseFileProcessIdsBuffer(stackBuf, 512, normalizedPath, aggregated, includeCurrentProcess, currentPid);
+            return;
+        }
+
+        if (status is not (StatusInfoLengthMismatch or StatusBufferOverflow))
+            return;
+
+        for (var bufSize = 4096; bufSize <= 65536; bufSize *= 4)
+        {
+            var heapBuf = NativeMemory.Alloc((nuint)bufSize);
+            try
             {
-                if (DuplicateHandle(
-                    procHandle.DangerousGetHandle(),
-                    (IntPtr)(nuint)h,
-                    currentProcessHandle,
-                    out var dupHandle,
-                    0,
-                    false,
-                    DuplicateSameAccess))
+                status = NtQueryInformationFile(
+                    handle,
+                    out _,
+                    heapBuf,
+                    (uint)bufSize,
+                    FileProcessIdsUsingFileInformation
+                );
+                if (status == 0)
                 {
-                    if (dupHandle != IntPtr.Zero && dupHandle != new IntPtr(-1))
-                        duplicated.Add((UIntPtr)(ulong)dupHandle);
+                    ParseFileProcessIdsBuffer((byte*)heapBuf, bufSize, normalizedPath, aggregated, includeCurrentProcess, currentPid);
+                    return;
+                }
+                if (status is not (StatusInfoLengthMismatch or StatusBufferOverflow))
+                    return;
+            }
+            finally
+            {
+                NativeMemory.Free(heapBuf);
+            }
+        }
+    }
+
+    private static unsafe void ParseFileProcessIdsBuffer(
+        byte* buffer,
+        int bufferSize,
+        string lockedPath,
+        Dictionary<int, ProcessLockAccumulator> aggregated,
+        bool includeCurrentProcess,
+        int currentPid
+    )
+    {
+        if (bufferSize < sizeof(UIntPtr))
+            return;
+
+        var count = *(uint*)buffer;
+        if (count == 0)
+            return;
+
+        var maxSlots = (uint)((bufferSize - sizeof(UIntPtr)) / sizeof(UIntPtr));
+        if (count > maxSlots)
+            count = maxSlots;
+
+        var pidSlots = (UIntPtr*)(buffer + sizeof(UIntPtr));
+        for (uint i = 0; i < count; i++)
+        {
+            var pidU = pidSlots[i];
+            if (pidU == UIntPtr.Zero || pidU > (UIntPtr)int.MaxValue)
+                continue;
+            var pid = (int)pidU;
+            if (!includeCurrentProcess && pid == currentPid)
+                continue;
+
+            var acc = GetOrCreateAccumulator(aggregated, pid);
+            acc.AddSource("FileProcessIds");
+            acc.AddPath(lockedPath);
+        }
+    }
+
+    /// <summary>
+    ///     Bounded breadth-first fallback that queries <c>NtQueryInformationFile(FileProcessIdsUsingFileInformation)</c>
+    ///     on subdirectories first (for CWD / Explorer / directory locks) and then files. Works even for PPL
+    ///     (e.g. MsMpEng.exe), elevated, and System processes where <c>OpenProcess(PROCESS_DUP_HANDLE)</c> is denied.
+    /// </summary>
+    private static void ScanDirectoryTreeWithFileProcessIds(
+        string rootDir,
+        Dictionary<int, ProcessLockAccumulator> aggregated,
+        bool includeCurrentProcess,
+        int currentPid,
+        long deadlineTick,
+        CancellationToken cancellationToken
+    )
+    {
+        var enumOptions = new EnumerationOptions
+        {
+            IgnoreInaccessible = true,
+            RecurseSubdirectories = false,
+            AttributesToSkip = FileAttributes.ReparsePoint,
+        };
+
+        var dirQueue = new Queue<string>();
+        var filesToInspect = new List<string>(256);
+        dirQueue.Enqueue(rootDir);
+        var checkedCount = 0;
+
+        // Pass 1: BFS subdirectories first (typically far fewer than files; catches CWD & folder handles fast).
+        while (dirQueue.Count > 0
+            && checkedCount < MaxFallbackTreeEntries
+            && !cancellationToken.IsCancellationRequested
+            && Environment.TickCount64 < deadlineTick)
+        {
+            var dir = dirQueue.Dequeue();
+            try
+            {
+                foreach (var subDir in Directory.EnumerateDirectories(dir, "*", enumOptions))
+                {
+                    if (cancellationToken.IsCancellationRequested || Environment.TickCount64 >= deadlineTick)
+                        return;
+                    checkedCount++;
+                    CollectFileProcessIdsForPath(subDir, aggregated, includeCurrentProcess, currentPid, openReparsePoint: false);
+                    dirQueue.Enqueue(subDir);
+                    if (checkedCount >= MaxFallbackTreeEntries)
+                        break;
+                }
+
+                if (filesToInspect.Count < MaxFallbackTreeEntries)
+                {
+                    foreach (var file in Directory.EnumerateFiles(dir, "*", enumOptions))
+                    {
+                        filesToInspect.Add(file);
+                        if (filesToInspect.Count >= MaxFallbackTreeEntries)
+                            break;
+                    }
                 }
             }
+            catch
+            {
+                // Best effort; ignore transient/inaccessible subdirectories.
+            }
+        }
 
-            if (duplicated.Count == 0)
-                continue;
+        // Pass 2: Inspect files if subdirectories alone did not reveal a locking process.
+        if (aggregated.Count > 0)
+            return;
 
-            resolver.ResolveHandles(
-                duplicated,
-                ownsHandles: true,
-                targetPrefixes,
-                matchedPath =>
-                {
-                    var acc = GetOrCreateAccumulator(aggregated, pid);
-                    acc.AddSource("HandleTable");
-                    acc.AddPath(matchedPath);
-                },
-                deadlineTick,
-                cancellationToken
-            );
+        foreach (var file in filesToInspect)
+        {
+            if (cancellationToken.IsCancellationRequested || Environment.TickCount64 >= deadlineTick)
+                return;
+            CollectFileProcessIdsForPath(file, aggregated, includeCurrentProcess, currentPid, openReparsePoint: false);
+            if (aggregated.Count >= 5)
+                return;
         }
     }
 
@@ -925,23 +1320,26 @@ internal static partial class FileLockDetector
             CancellationToken cancellationToken
         )
         {
-            var startIndex = 0;
-            while (startIndex < handles.Count
+            var nextIndexBox = new int[1];
+            nextIndexBox[0] = -1;
+
+            while (Volatile.Read(ref nextIndexBox[0]) + 1 < handles.Count
                 && !cancellationToken.IsCancellationRequested
                 && Environment.TickCount64 < deadlineTick)
             {
                 var worker = _worker ??= new WorkerSlot();
-                var job = new BatchJob(handles, startIndex, ownsHandles, targetPrefixes, onMatch);
+                var job = new BatchJob(handles, nextIndexBox, ownsHandles, targetPrefixes, onMatch);
                 worker.StartJob(job);
 
                 var abandoned = false;
-                while (!job.DoneEvent.Wait(40))
+                while (!job.DoneEvent.Wait(10))
                 {
                     if (cancellationToken.IsCancellationRequested || Environment.TickCount64 >= deadlineTick)
                     {
-                        // Abandon worker so we don't block cancellation; worker finishes or exits in background.
+                        // Abandon worker so we don't block cancellation; drain unclaimed handles atomically.
+                        job.AbortFlag = 1;
                         _worker = null;
-                        CloseRemainingHandles(handles, Math.Max(startIndex, job.CurrentIndex + 1), ownsHandles);
+                        DrainUnclaimedHandles(handles, nextIndexBox, ownsHandles);
                         return;
                     }
 
@@ -949,11 +1347,9 @@ internal static partial class FileLockDetector
                     if (elapsedSinceBeat >= _perHandleTimeoutMs)
                     {
                         // This specific handle is blocked in kernel mode (e.g. hung pipe/driver).
-                        // Abandon the stuck thread, skip this handle, and continue from the next index.
-                        var stuckIndex = Volatile.Read(ref job.CurrentIndex);
+                        // Abandon the stuck thread and let a fresh worker continue from the next unclaimed index.
                         job.AbortFlag = 1;
                         _worker = null;
-                        startIndex = Math.Max(startIndex + 1, stuckIndex + 1);
                         abandoned = true;
                         break;
                     }
@@ -963,17 +1359,19 @@ internal static partial class FileLockDetector
                     return;
             }
 
-            if (ownsHandles && startIndex < handles.Count)
-                CloseRemainingHandles(handles, startIndex, ownsHandles);
+            DrainUnclaimedHandles(handles, nextIndexBox, ownsHandles);
         }
 
-        private static void CloseRemainingHandles(IReadOnlyList<UIntPtr> handles, int fromIndex, bool ownsHandles)
+        private static void DrainUnclaimedHandles(IReadOnlyList<UIntPtr> handles, int[] nextIndexBox, bool ownsHandles)
         {
             if (!ownsHandles)
                 return;
-            for (var i = fromIndex; i < handles.Count; i++)
+            while (true)
             {
-                var h = (IntPtr)(nuint)handles[i];
+                var idx = Interlocked.Increment(ref nextIndexBox[0]);
+                if (idx >= handles.Count)
+                    return;
+                var h = (IntPtr)(nuint)handles[idx];
                 if (h != IntPtr.Zero && h != new IntPtr(-1))
                     CloseHandle(h);
             }
@@ -987,21 +1385,22 @@ internal static partial class FileLockDetector
 
         private sealed class BatchJob(
             IReadOnlyList<UIntPtr> handles,
-            int startIndex,
+            int[] nextIndexBox,
             bool ownsHandles,
             IReadOnlyList<string> targetPrefixes,
             Action<string> onMatch
         )
         {
             public readonly IReadOnlyList<UIntPtr> Handles = handles;
-            public readonly int StartIndex = startIndex;
+            private readonly int[] _nextIndexBox = nextIndexBox;
             public readonly bool OwnsHandles = ownsHandles;
             public readonly IReadOnlyList<string> TargetPrefixes = targetPrefixes;
             public readonly Action<string> OnMatch = onMatch;
             public readonly ManualResetEventSlim DoneEvent = new(false);
-            public int CurrentIndex = startIndex;
             public long LastBeatTick = Environment.TickCount64;
             public volatile int AbortFlag;
+
+            public int ClaimNextIndex() => Interlocked.Increment(ref _nextIndexBox[0]);
         }
 
         private sealed class WorkerSlot
@@ -1050,12 +1449,12 @@ internal static partial class FileLockDetector
                     try
                     {
                         var handles = job.Handles;
-                        for (var i = job.StartIndex; i < handles.Count; i++)
+                        while (job.AbortFlag == 0)
                         {
-                            if (job.AbortFlag != 0)
-                                return;
+                            var i = job.ClaimNextIndex();
+                            if (i >= handles.Count)
+                                break;
 
-                            Volatile.Write(ref job.CurrentIndex, i);
                             Volatile.Write(ref job.LastBeatTick, Environment.TickCount64);
 
                             var h = (IntPtr)(nuint)handles[i];
@@ -1827,6 +2226,22 @@ internal static partial class FileLockDetector
         public uint TSSessionId;
         public int bRestartable;
     }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct IoStatusBlock
+    {
+        public IntPtr Status;
+        public IntPtr Information;
+    }
+
+    [LibraryImport("ntdll.dll", EntryPoint = "NtQueryInformationFile")]
+    private static unsafe partial int NtQueryInformationFile(
+        SafeFileHandle fileHandle,
+        out IoStatusBlock ioStatusBlock,
+        void* fileInformation,
+        uint length,
+        int fileInformationClass
+    );
 
     [LibraryImport("ntdll.dll", EntryPoint = "NtQuerySystemInformation")]
     private static partial int NtQuerySystemInformation(

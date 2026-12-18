@@ -25,7 +25,8 @@ public partial class MainViewModel
 
         var dirs = new List<string>(2);
         AddIfExistingDirectory(dirs, item.CurrentLocation);
-        if (isRestore && !string.IsNullOrWhiteSpace(item.DefaultLocationText)
+        if ((isRestore || item is DeveloperCacheRelocationItem)
+            && !string.IsNullOrWhiteSpace(item.DefaultLocationText)
             && !string.Equals(item.DefaultLocationText, item.CurrentLocation, StringComparison.OrdinalIgnoreCase))
         {
             AddIfExistingDirectory(dirs, item.DefaultLocationText);

@@ -127,13 +127,18 @@ public static class KnownFolderManualMove
                 stage = "SHSetKnownFolderPath";
                 var hr = KnownFolders.SetPath(folderId, target);
                 if (hr < 0)
-                    throw new IOException(
-                        string.Format(
-                            Localizer.Get("UserFolderSetPathFailed"),
-                            target,
-                            string.Format(Localizer.Get("ErrorCodeLine"), $"0x{hr:X8}", KnownFolders.DescribeHResult(hr))
-                        )
-                    ) { HResult = hr };
+                {
+                    var baseMsg = string.Format(
+                        Localizer.Get("UserFolderSetPathFailed"),
+                        target,
+                        string.Format(Localizer.Get("ErrorCodeLine"), $"0x{hr:X8}", KnownFolders.DescribeHResult(hr))
+                    );
+                    var ioEx = new IOException(baseMsg) { HResult = hr };
+                    var attributed = (hr & 0xFFFF) is 5 or 32 or 33 or 1224
+                        ? FileLockDetector.AppendFileLockAttribution(baseMsg, [source, target], ioEx)
+                        : baseMsg;
+                    throw new IOException(attributed) { HResult = hr };
+                }
             }
         }
         catch (OperationCanceledException)

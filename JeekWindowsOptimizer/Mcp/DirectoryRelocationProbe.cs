@@ -857,7 +857,95 @@ internal static partial class DirectoryRelocationProbe
                 && Directory.Exists(source) && !DirectoryJunction.Exists(source),
                 "zero-damage rollback leaves source intact and no target/backup residue");
 
-            return "PASS locked_file: Restart Manager PID detection, Phase 0 fail-fast, and Phase 1/2 zero-damage rollback";
+            // Release in-process lock so we can test post-100%-copy switch-phase external locks.
+            lockStream.Dispose();
+
+            // 6d. Post-100%-copy switch-phase external file-handle lock (FileShare.Read allows 100% copy, blocks Directory.Move)
+            var subCwd = Path.Join(source, "sub_cwd");
+            Directory.CreateDirectory(subCwd);
+            var switchFile = Path.Join(subCwd, "payload.dat");
+            File.WriteAllText(switchFile, "post-copy-switch-lock-payload");
+
+            Process? extFileHolder = null;
+            try
+            {
+                var holderPid = 0;
+                var resFileSwitch = await DirectoryJunctionRelocator.RelocateAsync(
+                    source,
+                    target,
+                    options: new DirectoryRelocationOptions
+                    {
+                        RecordStore = store,
+                        GuardContext = guardCtx,
+                        SkipPreLockCheck = true,
+                        BeforeSwitch = () =>
+                        {
+                            var escaped = switchFile.Replace("'", "''");
+                            var script =
+                                $"$fs = [System.IO.File]::Open('{escaped}', [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::Read); " +
+                                "Write-Output 'REL_FILE_LOCKED'; [Console]::Out.Flush(); " +
+                                "Start-Sleep -Seconds 30; $fs.Dispose()";
+                            extFileHolder = DirectoryLockProbe.StartPowerShellHolder(script, Environment.SystemDirectory);
+                            DirectoryLockProbe.WaitForStdoutMarkerAsync(extFileHolder, "REL_FILE_LOCKED", TimeSpan.FromSeconds(15)).GetAwaiter().GetResult();
+                            holderPid = extFileHolder.Id;
+                        },
+                    }
+                );
+                Check(!resFileSwitch.Succeeded && !resFileSwitch.Cancelled, "relocate fails when external process locks file at switch phase");
+                Check(holderPid > 0
+                    && resFileSwitch.Error is not null
+                    && resFileSwitch.Error.Contains("powershell", StringComparison.OrdinalIgnoreCase)
+                    && resFileSwitch.Error.Contains(holderPid.ToString(), StringComparison.Ordinal)
+                    && resFileSwitch.Error.Contains("payload.dat", StringComparison.OrdinalIgnoreCase),
+                    $"switch-phase file lock error must contain process name, PID, and locked file (got: '{resFileSwitch.Error}')");
+                Check(!Directory.Exists(target) && !Directory.Exists(source + ".jeek-backup")
+                    && Directory.Exists(source) && !DirectoryJunction.Exists(source),
+                    "switch-phase file lock rolled back cleanly with zero residue");
+            }
+            finally
+            {
+                DirectoryLockProbe.KillAndDispose(extFileHolder);
+            }
+
+            // 6e. Post-100%-copy switch-phase external CWD directory lock (no open files, only WorkingDirectory)
+            Process? extCwdHolder = null;
+            try
+            {
+                var cwdPid = 0;
+                var resCwdSwitch = await DirectoryJunctionRelocator.RelocateAsync(
+                    source,
+                    target,
+                    options: new DirectoryRelocationOptions
+                    {
+                        RecordStore = store,
+                        GuardContext = guardCtx,
+                        SkipPreLockCheck = true,
+                        BeforeSwitch = () =>
+                        {
+                            var script = "Write-Output 'REL_CWD_LOCKED'; [Console]::Out.Flush(); Start-Sleep -Seconds 30";
+                            extCwdHolder = DirectoryLockProbe.StartPowerShellHolder(script, subCwd);
+                            DirectoryLockProbe.WaitForStdoutMarkerAsync(extCwdHolder, "REL_CWD_LOCKED", TimeSpan.FromSeconds(15)).GetAwaiter().GetResult();
+                            cwdPid = extCwdHolder.Id;
+                        },
+                    }
+                );
+                Check(!resCwdSwitch.Succeeded && !resCwdSwitch.Cancelled, "relocate fails when external process holds CWD at switch phase");
+                Check(cwdPid > 0
+                    && resCwdSwitch.Error is not null
+                    && resCwdSwitch.Error.Contains("powershell", StringComparison.OrdinalIgnoreCase)
+                    && resCwdSwitch.Error.Contains(cwdPid.ToString(), StringComparison.Ordinal)
+                    && resCwdSwitch.Error.Contains("sub_cwd", StringComparison.OrdinalIgnoreCase),
+                    $"switch-phase CWD lock error must contain process name, PID, and locked dir (got: '{resCwdSwitch.Error}')");
+                Check(!Directory.Exists(target) && !Directory.Exists(source + ".jeek-backup")
+                    && Directory.Exists(source) && !DirectoryJunction.Exists(source),
+                    "switch-phase CWD lock rolled back cleanly with zero residue");
+            }
+            finally
+            {
+                DirectoryLockProbe.KillAndDispose(extCwdHolder);
+            }
+
+            return "PASS locked_file: Restart Manager PID detection, Phase 0 fail-fast, Phase 1/2 zero-damage rollback, and post-copy external file/CWD switch-phase lock attribution";
         }
         finally
         {

@@ -110,6 +110,19 @@ internal static class DirectoryLockProbe
                 && enriched.Contains(matched.ProcessName, StringComparison.OrdinalIgnoreCase),
                 $"AppendFileLockAttribution did not include holder PID/name: '{enriched}'");
 
+            // 1b2. Directory path + UnauthorizedAccessException (Restart Manager blindspot):
+            //      must attribute via handle-table prefix scan with process name, PID, and representative locked file.
+            var accessDeniedEx = new UnauthorizedAccessException($"Access to the path '\\\\?\\{root}' is denied.")
+            {
+                HResult = unchecked((int)0x80070005), // ERROR_ACCESS_DENIED
+            };
+            var dirEnriched = FileLockDetector.AppendFileLockAttribution(accessDeniedEx.Message, root, accessDeniedEx);
+            Check(dirEnriched.Contains(holderPid.ToString(), StringComparison.Ordinal)
+                && dirEnriched.Contains(matched.ProcessName, StringComparison.OrdinalIgnoreCase)
+                && dirEnriched.Contains("session.dat", StringComparison.OrdinalIgnoreCase)
+                && !dirEnriched.Contains(@"\\?\", StringComparison.Ordinal),
+                $"directory UnauthorizedAccessException attribution missing process/PID/path or extended prefix not stripped: '{dirEnriched}'");
+
             // 1c. Terminate the locking process and confirm the lock is released and file is writable.
             var termRes = await FileLockDetector.TerminateLockingProcessAsync(matched);
             Check(termRes.Succeeded, $"TerminateLockingProcessAsync failed: {termRes.ErrorMessage}");
@@ -154,17 +167,18 @@ internal static class DirectoryLockProbe
 
             var holderPid = holder.Id;
 
-            // Confirm Windows blocks moving the directory while child CWD is inside it.
-            var moveBlocked = false;
+            // Confirm Windows blocks moving the directory while child CWD is inside it,
+            // and verify AppendFileLockAttribution attributes the CWD holder (process name, PID, representative path).
+            Exception? moveEx = null;
             try
             {
-                Directory.Move(root, movedRoot);
+                Directory.Move(FastFileOperations.ToExtendedPath(root), FastFileOperations.ToExtendedPath(movedRoot));
             }
-            catch (IOException)
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                moveBlocked = true;
+                moveEx = ex;
             }
-            Check(moveBlocked, "expected Directory.Move to be blocked by child CWD lock");
+            Check(moveEx is not null, "expected Directory.Move to be blocked by child CWD lock");
 
             // Primary handle-table scan must catch the CWD handle on workSub via prefix match against root.
             var locks = FileLockDetector.DetectDirectoryLocks(root, includeCurrentProcess: false);
@@ -172,6 +186,13 @@ internal static class DirectoryLockProbe
             Check(matched is not null, $"handle-table scan did not detect CWD-locking child PID {holderPid}");
             Check(matched!.CanTerminate && matched.SamplePaths.Any(p => FileLockDetector.IsPathSameOrDescendant(p, root)),
                 $"CWD lock sample paths did not match root '{root}': [{string.Join(", ", matched.SamplePaths)}]");
+
+            var cwdAttributed = FileLockDetector.AppendFileLockAttribution(moveEx!.Message, root, moveEx);
+            Check(cwdAttributed.Contains(holderPid.ToString(), StringComparison.Ordinal)
+                && cwdAttributed.Contains(matched.ProcessName, StringComparison.OrdinalIgnoreCase)
+                && cwdAttributed.Contains("deep", StringComparison.OrdinalIgnoreCase)
+                && !cwdAttributed.Contains(@"\\?\", StringComparison.Ordinal),
+                $"CWD Directory.Move attribution missing process/PID/path: '{cwdAttributed}'");
 
             // Terminate child and verify directory can now be moved cleanly.
             var termRes = await FileLockDetector.TerminateLockingProcessAsync(matched);
@@ -455,7 +476,7 @@ internal static class DirectoryLockProbe
 
     // -------------------- Process & Cleanup Helpers --------------------
 
-    private static Process StartPowerShellHolder(string script, string workingDirectory)
+    internal static Process StartPowerShellHolder(string script, string workingDirectory)
     {
         var psi = new ProcessStartInfo
         {
@@ -470,7 +491,7 @@ internal static class DirectoryLockProbe
         return Process.Start(psi) ?? throw new InvalidOperationException("Failed to start powershell.exe holder process.");
     }
 
-    private static async Task WaitForStdoutMarkerAsync(Process process, string marker, TimeSpan timeout)
+    internal static async Task WaitForStdoutMarkerAsync(Process process, string marker, TimeSpan timeout)
     {
         using var cts = new CancellationTokenSource(timeout);
         while (!cts.IsCancellationRequested)
@@ -487,7 +508,7 @@ internal static class DirectoryLockProbe
         throw new TimeoutException($"Timed out waiting for holder marker '{marker}'.");
     }
 
-    private static void KillAndDispose(Process? proc)
+    internal static void KillAndDispose(Process? proc)
     {
         if (proc is null)
             return;
