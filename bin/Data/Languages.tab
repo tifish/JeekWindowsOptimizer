@@ -324,6 +324,10 @@ ToolsDescription	Curated diagnostic, system repair, network troubleshooting, and
 Storage	Storage	存储
 Network	Network	网络
 RunTool	Run	运行
+ToolLaunching	Launching…	启动中…
+ToolRunning	Running…	运行中…
+ToolLaunchCancelled	Launch cancelled.	已取消启动。
+ToolLaunchTimeout	Launch timed out. Check whether the tool opened before retrying.	启动超时。请确认工具是否已打开，再决定是否重试。
 ToolFailed	Failed to run tool.	运行工具失败。
 ToolNotFound	Tool file not found: {0}	找不到工具文件：{0}
 CrystalDiskInfoName	CrystalDiskInfo	CrystalDiskInfo（硬盘健康检测）

@@ -118,6 +118,7 @@ internal static class DebugMcpServer
             await task;
             return ToolText(await OnUiAsync(() => RequireMainVm().StatusMessage));
         });
+        host.AddTool("tool_launch_probe", async _ => ToolText(await await OnUiAsync(ToolLaunchProbe.RunAsync)));
         host.AddTool("tool_items", ToolItemsAsync);
         host.AddTool("store_package_probe", async args =>
             ToolText(await MicrosoftStore.Describe(

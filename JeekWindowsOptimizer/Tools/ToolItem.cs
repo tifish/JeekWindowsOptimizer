@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using Avalonia.Controls;
 using Avalonia.Media.Imaging;
@@ -99,14 +100,25 @@ public partial class ToolItem : ObservableObject
         ExecutionKind != ToolExecutionKind.PackagedExecutable || File.Exists(FullExecutablePath);
     public bool HasDisplayStatus => !string.IsNullOrEmpty(DisplayStatus);
 
-    public string DisplayStatus =>
-        IsAvailable ? LastRunMessage : string.Format(Localizer.Get("ToolNotFound"), Target);
+    public string DisplayStatus => !IsAvailable || FailureKey == "ToolNotFound"
+        ? string.Format(Localizer.Get("ToolNotFound"), Target)
+        : FailureKey is null ? "" : Localizer.Get(FailureKey);
+
+    public string RunLabel =>
+        !IsRunning ? Localizer.Get("RunTool")
+        : WaitForExit || ExecutionKind == ToolExecutionKind.BuiltInAction ? Localizer.Get("ToolRunning")
+        : Localizer.Get("ToolLaunching");
 
     [ObservableProperty]
-    public partial bool IsRunning { get; set; }
+    [NotifyPropertyChangedFor(nameof(RunLabel))]
+    [NotifyCanExecuteChangedFor(nameof(RunCommand))]
+    public partial bool IsRunning { get; private set; }
 
     [ObservableProperty]
-    public partial string LastRunMessage { get; set; } = "";
+    [NotifyPropertyChangedFor(nameof(DisplayStatus), nameof(HasDisplayStatus))]
+    private partial string? FailureKey { get; set; }
+
+    internal Func<ProcessStartInfo, Process?> StartProcess { get; init; } = Process.Start;
 
     private bool CanRun()
     {
@@ -116,8 +128,12 @@ public partial class ToolItem : ObservableObject
     [RelayCommand(CanExecute = nameof(CanRun))]
     private async Task Run()
     {
+        // ExecuteAsync can also be called directly, bypassing the button's CanExecute check.
+        if (IsRunning)
+            return;
+
         IsRunning = true;
-        LastRunMessage = "";
+        FailureKey = null;
 
         try
         {
@@ -126,19 +142,31 @@ public partial class ToolItem : ObservableObject
 
             var succeeded = ExecutionKind switch
             {
-                ToolExecutionKind.PackagedExecutable => await RunProcess(),
-                ToolExecutionKind.SystemCommand => await RunProcess(),
-                ToolExecutionKind.ShellOpen => await RunProcess(),
+                ToolExecutionKind.PackagedExecutable or ToolExecutionKind.SystemCommand
+                    or ToolExecutionKind.ShellOpen => await RunProcess(),
                 ToolExecutionKind.BuiltInAction => await BuiltInToolActions.Run(Target),
                 _ => false,
             };
 
-            LastRunMessage = succeeded ? "" : Localizer.Get("ToolFailed");
+            if (!succeeded)
+                FailureKey = "ToolFailed";
+        }
+        catch (Win32Exception ex) when (ex.NativeErrorCode == 1223) // ERROR_CANCELLED
+        {
+            FailureKey = "ToolLaunchCancelled";
+        }
+        catch (Win32Exception ex) when (ex.NativeErrorCode is 2 or 3)
+        {
+            FailureKey = "ToolNotFound";
+        }
+        catch (TimeoutException)
+        {
+            FailureKey = "ToolLaunchTimeout";
         }
         catch (Exception ex)
         {
             Log.ZLogError(ex, $"Failed to run tool: {Name}");
-            LastRunMessage = Localizer.Get("ToolFailed");
+            FailureKey = "ToolFailed";
         }
         finally
         {
@@ -166,15 +194,54 @@ public partial class ToolItem : ObservableObject
         return msgResult == ButtonResult.Ok;
     }
 
-    private async Task<bool> RunProcess()
+    private Task<bool> RunProcess()
     {
-        var startInfo = BuildStartInfo();
+        // ShellExecute itself can block before we get a process handle (e.g. UAC).
+        // Commands explicitly configured to wait for completion keep their exit-code semantics.
+        var task = Task.Run(RunProcessCore);
+        return WaitForExit ? task : task.WaitAsync(TimeSpan.FromSeconds(30));
+    }
 
+    private async Task<bool> RunProcessCore()
+    {
+        using var process = StartProcess(BuildStartInfo());
         if (WaitForExit)
-            return await Executor.RunAndWait(startInfo);
+        {
+            if (process is null)
+                return false;
 
-        using var process = Executor.Run(startInfo);
-        return process is not null;
+            await process.WaitForExitAsync();
+            return process.ExitCode == 0;
+        }
+
+        // Shell activation can hand off to an existing window without returning a process.
+        if (process is null && ExecutionKind != ToolExecutionKind.ShellOpen)
+            return false;
+
+        var minimumFeedback = Task.Delay(1000);
+        if (process is not null)
+        {
+            var timer = Stopwatch.StartNew();
+            try
+            {
+                while (timer.ElapsedMilliseconds < 5000)
+                {
+                    process.Refresh();
+                    if (process.HasExited || process.MainWindowHandle != IntPtr.Zero)
+                        break;
+
+                    await Task.Delay(100);
+                }
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or Win32Exception)
+            {
+                // Short-lived or elevated processes may no longer be inspectable.
+            }
+        }
+
+        // Keep the feedback visible even for launchers that immediately exit.
+        await minimumFeedback;
+        return true;
     }
 
     private ProcessStartInfo BuildStartInfo()
@@ -222,17 +289,6 @@ public partial class ToolItem : ObservableObject
             return iconPath;
 
         return ResolveToolsPath(iconPath);
-    }
-
-    partial void OnIsRunningChanged(bool value)
-    {
-        RunCommand.NotifyCanExecuteChanged();
-    }
-
-    partial void OnLastRunMessageChanged(string value)
-    {
-        OnPropertyChanged(nameof(DisplayStatus));
-        OnPropertyChanged(nameof(HasDisplayStatus));
     }
 
     private void LoadToolIconSyncForDesigner()
@@ -294,6 +350,7 @@ public partial class ToolItem : ObservableObject
     {
         OnPropertyChanged(nameof(Name));
         OnPropertyChanged(nameof(Description));
+        OnPropertyChanged(nameof(RunLabel));
         OnPropertyChanged(nameof(DisplayStatus));
         OnPropertyChanged(nameof(HasDisplayStatus));
     }

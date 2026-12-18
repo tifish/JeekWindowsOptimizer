@@ -153,6 +153,10 @@
                 </Transitions>
             </Setter>
         </Style>
+        <!-- Center the 12px icon on an even row regardless of the localized label's line height. -->
+        <Style Selector="Button.ask-ai > StackPanel">
+            <Setter Property="MinHeight" Value="20" />
+        </Style>
         <Style Selector="Button.ask-ai PathIcon">
             <Setter Property="Width" Value="12" />
             <Setter Property="Height" Value="12" />
@@ -557,7 +561,7 @@
             <Setter Property="Margin" Value="0,0,32,0" />
         </Style>
         <Style Selector="Grid.tool-action-col">
-            <Setter Property="MinWidth" Value="72" />
+            <Setter Property="MinWidth" Value="88" />
         </Style>
         <Style Selector="Window.compact Grid.tool-action-col">
             <Setter Property="MinWidth" Value="0" />
@@ -591,6 +595,16 @@
         </Style>
         <Style Selector="Button.tool-card:disabled">
             <Setter Property="Opacity" Value="0.58" />
+        </Style>
+        <Style Selector="Button.tool-card.running:disabled">
+            <Setter Property="Opacity" Value="1" />
+            <Setter Property="Cursor" Value="AppStarting" />
+        </Style>
+        <Style Selector="TextBlock.tool-compact-status">
+            <Setter Property="IsVisible" Value="False" />
+        </Style>
+        <Style Selector="Window.compact Button.tool-card.running TextBlock.tool-compact-status">
+            <Setter Property="IsVisible" Value="True" />
         </Style>
 
         <!-- Disk item size: dim zero, emphasize >= 1 GB -->
@@ -3291,7 +3305,7 @@
                                 </DataTemplate>
                                 <DataTemplate DataType="local:ToolItem" x:DataType="local:ToolItem">
                                     <Grid Classes="tool-tile" Margin="0,0,10,10">
-                                    <Button Classes="tool-card" Command="{Binding RunCommand}">
+                                    <Button Classes="tool-card" Classes.running="{Binding IsRunning}" Command="{Binding RunCommand}">
                                         <Grid ColumnDefinitions="Auto * Auto">
                                             <!-- Tool Icon Tile -->
                                             <Border
@@ -3337,6 +3351,12 @@
                                                     Text="{Binding Description}"
                                                     TextWrapping="Wrap" />
                                                 <TextBlock
+                                                    Classes="tool-compact-status"
+                                                    FontSize="12"
+                                                    FontWeight="Medium"
+                                                    Foreground="{DynamicResource AccentBrush}"
+                                                    Text="{Binding RunLabel}" />
+                                                <TextBlock
                                                     FontSize="11.5"
                                                     Foreground="{DynamicResource WarningForegroundBrush}"
                                                     IsVisible="{Binding HasDisplayStatus}"
@@ -3363,9 +3383,10 @@
                                                             FontSize="12"
                                                             FontWeight="Medium"
                                                             Foreground="{DynamicResource ToolRunHintForegroundBrush}"
-                                                            Text="{l:Localize RunTool}" />
+                                                            Text="{Binding RunLabel}" />
                                                         <TextBlock
                                                             Classes="glyph tool-run-text"
+                                                            IsVisible="{Binding !IsRunning}"
                                                             FontSize="10"
                                                             Foreground="{DynamicResource ToolRunHintForegroundBrush}"
                                                             Text="&#xE8A7;" />
