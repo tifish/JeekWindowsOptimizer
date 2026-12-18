@@ -86,7 +86,7 @@ public static class DebugMcpContract
             "Re-read all optimization item states and the Store package snapshot via the UI refresh command. "
                 + "Returns busy/unavailable if disabled; otherwise waits for completion. Does not apply optimizations.",
             new()),
-        Tool("tool_launch_probe", "Test per-card launch feedback, re-entry, readiness, timeout and failures in an isolated Tools view with no real tools.", new()),
+        Tool("tool_launch_probe", "Test tool launch feedback, pointer movement across the card and Ask AI, layout stability, re-entry, readiness, timeout and failures in an isolated window without moving the desktop cursor.", new()),
         Tool("tool_items",
             "List the Tools tab's groups and items (every loaded tool, including ones hidden by the search filter) with execution kind, availability, whether the icon has loaded, and target. Optional tools whose files are missing are not loaded.",
             new()),

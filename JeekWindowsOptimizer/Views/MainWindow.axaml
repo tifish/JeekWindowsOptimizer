@@ -560,12 +560,14 @@
         <Style Selector="Window.compact StackPanel.tool-copy">
             <Setter Property="Margin" Value="0,0,32,0" />
         </Style>
-        <Style Selector="Grid.tool-action-col">
-            <Setter Property="MinWidth" Value="88" />
+        <!-- A redraw skips disabled controls during hit testing. Keep both mouse moves and
+             redraws on the tile, with Ask AI still independently clickable above it. -->
+        <Style Selector="Grid.tool-tile.running">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Cursor" Value="AppStarting" />
         </Style>
-        <Style Selector="Window.compact Grid.tool-action-col">
-            <Setter Property="MinWidth" Value="0" />
-            <Setter Property="IsVisible" Value="False" />
+        <Style Selector="Grid.tool-tile.running Button.tool-card">
+            <Setter Property="IsHitTestVisible" Value="False" />
         </Style>
         <Style Selector="Button.tool-card">
             <Setter Property="Padding" Value="16,13" />
@@ -579,32 +581,33 @@
             <Setter Property="VerticalContentAlignment" Value="Stretch" />
             <Setter Property="Cursor" Value="Hand" />
         </Style>
-        <Style Selector="Button.tool-card:pointerover /template/ ContentPresenter#PART_ContentPresenter, Grid.tool-tile:pointerover Button.tool-card /template/ ContentPresenter#PART_ContentPresenter, Grid.tool-tile.preview-hover Button.tool-card /template/ ContentPresenter#PART_ContentPresenter">
+        <Style Selector="Grid.tool-tile.running Button.tool-card /template/ ContentPresenter#PART_ContentPresenter, Grid.tool-tile:pointerover Button.tool-card /template/ ContentPresenter#PART_ContentPresenter, Grid.tool-tile.preview-hover Button.tool-card /template/ ContentPresenter#PART_ContentPresenter">
             <Setter Property="Background" Value="{DynamicResource CardHoverBackgroundBrush}" />
             <Setter Property="BorderBrush" Value="{DynamicResource CardBorderHoverBrush}" />
         </Style>
         <Style Selector="Button.tool-card:pressed /template/ ContentPresenter#PART_ContentPresenter">
             <Setter Property="Background" Value="{DynamicResource CardPressedBackgroundBrush}" />
         </Style>
-        <Style Selector="Button.tool-card:pointerover Border.tool-run-badge, Grid.tool-tile:pointerover Border.tool-run-badge, Grid.tool-tile.preview-hover Border.tool-run-badge">
+        <Style Selector="Border.tool-run-badge">
+            <Setter Property="Background" Value="{DynamicResource ToolRunHintBackgroundBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource ToolRunHintBorderBrush}" />
+        </Style>
+        <Style Selector="TextBlock.tool-run-text">
+            <Setter Property="Foreground" Value="{DynamicResource ToolRunHintForegroundBrush}" />
+            <Setter Property="LineHeight" Value="16" />
+        </Style>
+        <Style Selector="Grid.tool-tile.running Border.tool-run-badge, Grid.tool-tile:pointerover Border.tool-run-badge, Grid.tool-tile.preview-hover Border.tool-run-badge">
             <Setter Property="Background" Value="{DynamicResource AccentTintBrush}" />
             <Setter Property="BorderBrush" Value="{DynamicResource AccentTintBorderBrush}" />
         </Style>
-        <Style Selector="Button.tool-card:pointerover TextBlock.tool-run-text, Grid.tool-tile:pointerover TextBlock.tool-run-text, Grid.tool-tile.preview-hover TextBlock.tool-run-text">
+        <Style Selector="Grid.tool-tile.running TextBlock.tool-run-text, Grid.tool-tile:pointerover TextBlock.tool-run-text, Grid.tool-tile.preview-hover TextBlock.tool-run-text">
             <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
         </Style>
-        <Style Selector="Button.tool-card:disabled">
+        <Style Selector="Grid.tool-tile:not(.running) Button.tool-card:disabled">
             <Setter Property="Opacity" Value="0.58" />
         </Style>
-        <Style Selector="Button.tool-card.running:disabled">
-            <Setter Property="Opacity" Value="1" />
-            <Setter Property="Cursor" Value="AppStarting" />
-        </Style>
-        <Style Selector="TextBlock.tool-compact-status">
+        <Style Selector="Window:not(.compact) TextBlock.tool-compact-status">
             <Setter Property="IsVisible" Value="False" />
-        </Style>
-        <Style Selector="Window.compact Button.tool-card.running TextBlock.tool-compact-status">
-            <Setter Property="IsVisible" Value="True" />
         </Style>
 
         <!-- Disk item size: dim zero, emphasize >= 1 GB -->
@@ -3304,8 +3307,8 @@
                                     </Grid>
                                 </DataTemplate>
                                 <DataTemplate DataType="local:ToolItem" x:DataType="local:ToolItem">
-                                    <Grid Classes="tool-tile" Margin="0,0,10,10">
-                                    <Button Classes="tool-card" Classes.running="{Binding IsRunning}" Command="{Binding RunCommand}">
+                                    <Grid Classes="tool-tile" Classes.running="{Binding IsRunning}" Margin="0,0,10,10">
+                                    <Button Classes="tool-card" Command="{Binding RunCommand}">
                                         <Grid ColumnDefinitions="Auto * Auto">
                                             <!-- Tool Icon Tile -->
                                             <Border
@@ -3351,10 +3354,9 @@
                                                     Text="{Binding Description}"
                                                     TextWrapping="Wrap" />
                                                 <TextBlock
-                                                    Classes="tool-compact-status"
+                                                    Classes="tool-run-text tool-compact-status"
                                                     FontSize="12"
                                                     FontWeight="Medium"
-                                                    Foreground="{DynamicResource AccentBrush}"
                                                     Text="{Binding RunLabel}" />
                                                 <TextBlock
                                                     FontSize="11.5"
@@ -3365,34 +3367,30 @@
                                             </StackPanel>
 
                                             <!-- Right Action Slot (reserves top space for Ask AI & anchors Run badge bottom-right) -->
-                                            <Grid Grid.Column="2" Classes="tool-action-col">
-                                                <Border
-                                                    Classes="tool-run-badge"
-                                                    Margin="0,30,0,0"
-                                                    Padding="8,3"
-                                                    HorizontalAlignment="Right"
-                                                    VerticalAlignment="Bottom"
-                                                    Background="{DynamicResource ToolRunHintBackgroundBrush}"
-                                                    BorderBrush="{DynamicResource ToolRunHintBorderBrush}"
-                                                    BorderThickness="1"
-                                                    CornerRadius="6"
-                                                    IsHitTestVisible="False">
-                                                    <StackPanel Orientation="Horizontal" Spacing="4">
-                                                        <TextBlock
-                                                            Classes="tool-run-text"
-                                                            FontSize="12"
-                                                            FontWeight="Medium"
-                                                            Foreground="{DynamicResource ToolRunHintForegroundBrush}"
-                                                            Text="{Binding RunLabel}" />
-                                                        <TextBlock
-                                                            Classes="glyph tool-run-text"
-                                                            IsVisible="{Binding !IsRunning}"
-                                                            FontSize="10"
-                                                            Foreground="{DynamicResource ToolRunHintForegroundBrush}"
-                                                            Text="&#xE8A7;" />
-                                                    </StackPanel>
-                                                </Border>
-                                            </Grid>
+                                            <Border
+                                                Grid.Column="2"
+                                                Classes="tool-run-badge"
+                                                Width="88"
+                                                Margin="0,30,0,0"
+                                                Padding="8,3"
+                                                HorizontalAlignment="Right"
+                                                VerticalAlignment="Bottom"
+                                                BorderThickness="1"
+                                                CornerRadius="6"
+                                                IsHitTestVisible="False">
+                                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="4">
+                                                    <TextBlock
+                                                        Classes="tool-run-text"
+                                                        FontSize="12"
+                                                        FontWeight="Medium"
+                                                        Text="{Binding RunLabel}" />
+                                                    <TextBlock
+                                                        Classes="glyph tool-run-text"
+                                                        IsVisible="{Binding !IsRunning}"
+                                                        FontSize="10"
+                                                        Text="&#xE8A7;" />
+                                                </StackPanel>
+                                            </Border>
                                         </Grid>
                                     </Button>
                                     <Button
