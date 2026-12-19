@@ -33,7 +33,7 @@
     <PackageReference Include="Avalonia.Fonts.Inter" Version="12.2.2" />
     <PackageReference Condition="'$(Configuration)' == 'Debug'" Include="AvaloniaUI.DiagnosticsSupport" Version="2.2.3" />
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
-    <PackageReference Include="Jeek.Avalonia.Localization" Version="12.3.0" />
+    <PackageReference Include="Jeek.Avalonia.Localization" Version="12.6.0" />
     <PackageReference Include="MessageBox.Avalonia" Version="12.1.0" />
     <PackageReference Include="SkiaSharp" Version="4.159.0" />
     <PackageReference Include="System.ServiceProcess.ServiceController" Version="11.0.1" />
