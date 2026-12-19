@@ -10,6 +10,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Jeek.Avalonia.Localization;
 using JeekTools;
+using JeekTools.Mcp;
 using JeekWindowsOptimizer.Startup;
 using Microsoft.Extensions.Logging;
 using ZLogger;

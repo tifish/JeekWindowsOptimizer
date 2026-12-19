@@ -33,6 +33,7 @@
     <PackageReference Include="Avalonia.Fonts.Inter" Version="12.2.2" />
     <PackageReference Condition="'$(Configuration)' == 'Debug'" Include="AvaloniaUI.DiagnosticsSupport" Version="2.2.3" />
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
+    <PackageReference Include="DotNetRunCmd" Version="2.2.2" />
     <PackageReference Include="Jeek.Avalonia.Localization" Version="12.7.0" />
     <PackageReference Include="MessageBox.Avalonia" Version="12.1.0" />
     <PackageReference Include="SkiaSharp" Version="4.159.0" />
@@ -43,11 +44,14 @@
   </ItemGroup>
   <ItemGroup>
     <AssemblyMetadata Include="BuildTimeUtc" Value="$([System.DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ'))" />
-    <ProjectReference Include="..\JeekTools.NET\JeekTools.csproj" />
-    <ProjectReference Include="..\JeekTools.NET\Agents\JeekTools.Agents.csproj" />
-    <ProjectReference Include="..\JeekTools.NET\Agents.Windows\JeekTools.Agents.Windows.csproj" />
+    <ProjectReference Include="..\JeekTools.NET\src\JeekTools.Core\JeekTools.Core.csproj" />
+    <ProjectReference Include="..\JeekTools.NET\src\JeekTools.Logging\JeekTools.Logging.csproj" />
+    <ProjectReference Include="..\JeekTools.NET\src\JeekTools.Windows\JeekTools.Windows.csproj" />
+    <ProjectReference Include="..\JeekTools.NET\src\JeekTools.Mcp\JeekTools.Mcp.csproj" />
+    <ProjectReference Include="..\JeekTools.NET\src\JeekTools.Agents\JeekTools.Agents.csproj" />
+    <ProjectReference Include="..\JeekTools.NET\src\JeekTools.Agents.Windows\JeekTools.Agents.Windows.csproj" />
     <PackageReference Include="SvcSystems.UI.Terminal" Version="2.3.5" />
-    <ProjectReference Include="..\JeekTools.NET\Update\JeekTools.Update.csproj" />
+    <ProjectReference Include="..\JeekTools.NET\src\JeekTools.Update\JeekTools.Update.csproj" />
     <ProjectReference Include="..\PowerManagerAPI\PowerManagerAPI\PowerManagerAPI.csproj" />
   </ItemGroup>
 
