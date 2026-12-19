@@ -24,6 +24,7 @@
   </PropertyGroup>
   <ItemGroup>
     <AvaloniaResource Include="Assets\App.ico" />
+    <AdditionalFiles Include="..\bin\Data\Languages.tab" Link="Data\Languages.tab" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Avalonia" Version="12.2.2" />
