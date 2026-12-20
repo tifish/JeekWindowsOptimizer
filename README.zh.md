@@ -4,7 +4,7 @@
 
 克制、透明、可逐项核查的 **Windows 系统优化与维护工具**：把经过实战筛选的性能/稳定性/易用性调优、安全软件检测、C 盘空间清理与 WSL/Docker 目录迁移、白名单式开机启动项治理和常用系统诊断工具箱集中到一个清爽的 Fluent 界面中。
 
-**下载**：[Windows 一键安装脚本 (install.cmd)](https://cnb.cool/tifish-dev/JeekWindowsOptimizer/-/releases/download/latest/install.cmd) | [Windows 桌面版 (zip)](https://cnb.cool/tifish-dev/JeekWindowsOptimizer/-/releases/download/latest/JeekWindowsOptimizer-win-x64.zip)
+**下载**：[Windows 一键安装 (install.cmd)](https://cnb.cool/tifish-dev/JeekWindowsOptimizer/-/releases/download/latest/install.cmd) | [Windows 便携版 (zip)](https://cnb.cool/tifish-dev/JeekWindowsOptimizer/-/releases/download/latest/JeekWindowsOptimizer-win-x64.zip)
 
 ## 核心特色
 
