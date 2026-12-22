@@ -32,4 +32,4 @@
 
 需要 .NET 11 SDK，运行 `Run.cmd` 启动 Debug 版，`Build.cmd` 用于 Release 打包。
 
-许可证：[MIT](LICENSE)
+许可证：[Apache-2.0](LICENSE)

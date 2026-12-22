@@ -32,4 +32,4 @@ A restrained, transparent **Windows optimization and maintenance tool**: combine
 
 Requires the .NET 11 SDK. Run `Run.cmd` for Debug builds or `Build.cmd` for Release packaging.
 
-License: [MIT](LICENSE)
+License: [Apache-2.0](LICENSE)
