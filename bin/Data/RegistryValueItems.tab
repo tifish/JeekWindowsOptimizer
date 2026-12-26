@@ -147,7 +147,6 @@ StartMenu	DisableCortanaInSearch		HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft
 	DisableCortanaInSearch		HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows\Windows Search	CortanaConsent	int	1	0	TRUE				
 Storage	DisableNtfs8Dot3NameCreation		HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\FileSystem	NtfsDisable8dot3NameCreation	int	2	1				TRUE	
 Storage	IncreaseNtfsMemoryUsage		HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\FileSystem	NtfsMemoryUsage	int	0	2				TRUE	
-Performance	DisableBackgroundApps		HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\BackgroundAccessApplications	GlobalUserDisabled	int	0	1	TRUE				
 UpdatesAndMaintenance	DisableAutomaticMaintenance		HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Schedule\Maintenance	MaintenanceDisabled	int	0	1	TRUE				
 UpdatesAndMaintenance	ExcludeWUDriversInQualityUpdate		HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate	ExcludeWUDriversInQualityUpdate	int	0	1	TRUE				
 Storage	EnableLongPaths		HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\FileSystem	LongPathsEnabled	int	0	1					
