@@ -42,10 +42,10 @@ internal sealed partial class AiAssistantViewModel : ObservableObject
     internal AgentSessionController Controller { get; private set; }
     internal event Action? SessionStopped;
     internal static bool IsEmbeddedMode(AgentLaunchMode mode) =>
-        mode is AgentLaunchMode.EmbeddedTerminal or AgentLaunchMode.Acp;
+        mode is AgentLaunchMode.EmbeddedTerminal or AgentLaunchMode.Acp or AgentLaunchMode.Api;
     internal bool CanReuse => Controller.Selection?.ProviderId == Provider?.Id
         && ((Mode?.Value == AgentLaunchMode.EmbeddedTerminal && Controller.Session != null)
-            || (Mode?.Value == AgentLaunchMode.Acp && Controller.AcpSession != null));
+            || (Mode?.Value is AgentLaunchMode.Acp or AgentLaunchMode.Api && Controller.AcpSession != null));
     internal bool BrowserMode => Provider?.Id == "deepseek-harness" &&
         Mode?.Value is AgentLaunchMode.EmbeddedTerminal or AgentLaunchMode.ExternalTerminal;
     public bool BrowserSession => Running && Controller.Selection?.ProviderId == "deepseek-harness";
@@ -238,7 +238,7 @@ internal sealed partial class AiAssistantViewModel : ObservableObject
                 .Select(g => new AiProvider(g.Key,
                     g.First().Provider.DisplayName, g.SelectMany(i => i.Surface.LaunchModes.Select(m => new AiMode(m, i)))
                         .OrderByDescending(m => m.Value == AgentLaunchMode.EmbeddedTerminal)
-                        .ThenByDescending(m => m.Value == AgentLaunchMode.Acp)
+                        .ThenByDescending(m => m.Value == AgentLaunchMode.Acp).ThenByDescending(m => m.Value == AgentLaunchMode.Api)
                         .ToArray()))
                 .OrderBy(p => p.Name, StringComparer.OrdinalIgnoreCase)
                 .ToArray();
@@ -336,7 +336,7 @@ internal sealed partial class AiAssistantViewModel : ObservableObject
         if (Busy || Provider == null || Mode?.Usable != true) return;
         if (Mode.Value == AgentLaunchMode.EmbeddedTerminal && terminal == null)
             throw new InvalidOperationException(Localizer.Get("AiFailed"));
-        if (Mode.Value == AgentLaunchMode.Acp && acpChat == null)
+        if (Mode.Value is AgentLaunchMode.Acp or AgentLaunchMode.Api && acpChat == null)
             throw new InvalidOperationException(Localizer.Get("AiFailed"));
         if (!IsEmbeddedMode(Mode.Value) && (terminal != null || acpChat != null))
             throw new InvalidOperationException(Localizer.Get("AiFailed"));

@@ -1227,6 +1227,7 @@ AiExternalTerminal	External terminal	外部终端
 AiDesktop	Desktop	桌面客户端
 AiIde	IDE	IDE
 AiAcp	ACP	ACP 对话
+AiApi	API	API 直连
 AiNew	New session	新会话
 AiStop	Stop	停止
 AiConfigOpen	Configure AI Agents…	配置 AI Agent…
