@@ -147,7 +147,7 @@ internal sealed partial class AiAssistantService(MainWindow main, MainViewModel 
                 OpenSettings();
                 return;
             }
-            if (_model.Mode!.Value == AgentLaunchMode.EmbeddedTerminal)
+            if (AiAssistantViewModel.IsEmbeddedMode(_model.Mode!.Value))
             {
                 if (_model.CanReuse && !restart) Refresh();
                 else _model.UpdateContext(Current);

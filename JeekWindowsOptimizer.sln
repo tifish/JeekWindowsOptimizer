@@ -22,6 +22,12 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "tools", "tools", "{07C2787E
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "JeekWindowsOptimizerMcp", "tools\JeekWindowsOptimizerMcp\JeekWindowsOptimizerMcp.csproj", "{7168B1B2-8EB5-4BD8-A937-7A11A4D4448A}"
 EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "JeekTools.NET", "JeekTools.NET", "{6492FDEF-AF10-823F-F4A9-8E98FCD5F9A4}"
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "src", "src", "{2EBD20A2-81A5-155B-9410-0286B304D0B8}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "JeekTools.Agents.Avalonia", "JeekTools.NET\src\JeekTools.Agents.Avalonia\JeekTools.Agents.Avalonia.csproj", "{CEF80968-66DA-4004-A3E3-70B508FAA713}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -152,11 +158,25 @@ Global
 		{7168B1B2-8EB5-4BD8-A937-7A11A4D4448A}.Release|x64.Build.0 = Release|Any CPU
 		{7168B1B2-8EB5-4BD8-A937-7A11A4D4448A}.Release|x86.ActiveCfg = Release|Any CPU
 		{7168B1B2-8EB5-4BD8-A937-7A11A4D4448A}.Release|x86.Build.0 = Release|Any CPU
+		{CEF80968-66DA-4004-A3E3-70B508FAA713}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{CEF80968-66DA-4004-A3E3-70B508FAA713}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{CEF80968-66DA-4004-A3E3-70B508FAA713}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{CEF80968-66DA-4004-A3E3-70B508FAA713}.Debug|x64.Build.0 = Debug|Any CPU
+		{CEF80968-66DA-4004-A3E3-70B508FAA713}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{CEF80968-66DA-4004-A3E3-70B508FAA713}.Debug|x86.Build.0 = Debug|Any CPU
+		{CEF80968-66DA-4004-A3E3-70B508FAA713}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{CEF80968-66DA-4004-A3E3-70B508FAA713}.Release|Any CPU.Build.0 = Release|Any CPU
+		{CEF80968-66DA-4004-A3E3-70B508FAA713}.Release|x64.ActiveCfg = Release|Any CPU
+		{CEF80968-66DA-4004-A3E3-70B508FAA713}.Release|x64.Build.0 = Release|Any CPU
+		{CEF80968-66DA-4004-A3E3-70B508FAA713}.Release|x86.ActiveCfg = Release|Any CPU
+		{CEF80968-66DA-4004-A3E3-70B508FAA713}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
 	EndGlobalSection
 	GlobalSection(NestedProjects) = preSolution
 		{7168B1B2-8EB5-4BD8-A937-7A11A4D4448A} = {07C2787E-EAC7-C090-1BA3-A61EC2A24D84}
+		{2EBD20A2-81A5-155B-9410-0286B304D0B8} = {6492FDEF-AF10-823F-F4A9-8E98FCD5F9A4}
+		{CEF80968-66DA-4004-A3E3-70B508FAA713} = {2EBD20A2-81A5-155B-9410-0286B304D0B8}
 	EndGlobalSection
 EndGlobal

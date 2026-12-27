@@ -1226,10 +1226,11 @@ AiEmbeddedTerminal	Embedded	内嵌终端
 AiExternalTerminal	External terminal	外部终端
 AiDesktop	Desktop	桌面客户端
 AiIde	IDE	IDE
+AiAcp	ACP	ACP 对话
 AiNew	New session	新会话
 AiStop	Stop	停止
-AiConfigOpen	Edit Agents.json	编辑自定义配置 (Agents.json)
-AiConfigHint	Customize agents and MCP targets. Save, then click Detect again.	可自定义 Agent 和 MCP 目标。保存后点击“重新检测”。
+AiConfigOpen	Configure AI Agents…	配置 AI Agent…
+AiConfigHint	Configure shared ACP & CLI agents, paths, arguments, and environment variables (e.g. CODEX_HOME). Stored per agent for multi-device sync:	配置跨应用共享的 ACP 与 CLI Agent、路径、参数及环境变量（如 CODEX_HOME），按每个 Agent 独立文件存储，便于多应用共用与多设备同步：
 AiConfigPending	Stop the current session and click Detect again to apply changes.	请停止当前会话后点击“重新检测”以应用更改。
 AiConfigInvalid	Cannot load Agents.json. Using built-in settings.	无法加载 Agents.json，已使用内置配置。
 AiBrowser	Open the terminal URL in your browser. Copy and paste your question there.	请在浏览器打开终端显示的网址，复制问题并粘贴到网页中。
@@ -1241,7 +1242,7 @@ AiDetails	Details	查看详情
 AiLocate	Locate	定位到主窗口
 AiClear	Unlink	移除关联
 AiDraft	Ask a Windows question. Send only when the agent is ready.	输入 Windows 问题，确认 Agent 已就绪后再发送。
-AiSend	Send to terminal	发送到终端
+AiSend	Send	发送
 AiCopy	Copy question	复制问题
 AiAdmin	Administrator · system changes allowed	管理员权限 · 可修改系统
 AiStandard	Standard user	普通用户权限

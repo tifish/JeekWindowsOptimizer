@@ -1,7 +1,8 @@
-using System.Diagnostics;
-using JeekTools.Agents;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using Jeek.Avalonia.Localization;
+using JeekTools.Agents.Avalonia;
+using JeekTools.Agents.Windows;
 
 namespace JeekWindowsOptimizer.Views;
 
@@ -13,23 +14,24 @@ internal partial class AiSettingsWindow : Window
         DataContext = model;
     }
 
-    private void EditConfig(object? sender, RoutedEventArgs e)
+    private async void EditConfig(object? sender, RoutedEventArgs e)
     {
         var model = (AiAssistantViewModel)DataContext!;
         try
         {
-            var path = model.ConfigPath;
-            if (!File.Exists(path))
-            {
-                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-                using var writer = new StreamWriter(File.Open(path, FileMode.CreateNew, FileAccess.Write));
-                writer.Write(new AgentRegistryConfig().ToJson());
-            }
-            try { Process.Start(new ProcessStartInfo(path) { UseShellExecute = true }); }
-            catch (System.ComponentModel.Win32Exception)
-            {
-                Process.Start(new ProcessStartInfo("notepad.exe") { ArgumentList = { path } });
-            }
+            var isZh = Localizer.Language?.StartsWith("zh", StringComparison.OrdinalIgnoreCase) == true;
+            var (baseline, t3Ids) = WindowsAgents.LoadBaseline(discoverT3Acp: true);
+            var saved = await AgentConfigDialog.ShowAsync(
+                this,
+                store: model.SharedStore,
+                baseline: baseline,
+                t3ProviderIds: t3Ids,
+                defaultDiscoverT3Acp: true,
+                resolveDetectedPath: model.ResolveDetectedExecutablePath,
+                strings: isZh ? AgentConfigStrings.ZhCn : AgentConfigStrings.English,
+                initialProviderId: model.Provider?.Id);
+            if (saved)
+                await model.InvalidateConfigAsync();
         }
         catch (Exception ex) { model.Error = ex.Message; }
     }

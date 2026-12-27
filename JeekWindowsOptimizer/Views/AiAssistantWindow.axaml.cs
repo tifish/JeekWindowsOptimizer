@@ -3,6 +3,7 @@ using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Jeek.Avalonia.Localization;
+using JeekTools.Agents.Avalonia;
 
 namespace JeekWindowsOptimizer.Views;
 
@@ -26,15 +27,22 @@ internal partial class AiAssistantWindow : Window
         _clear = clear;
         _settings = settings;
         _restart = restart;
-        Terminal.FontSize = model.FontSize;
+        ApplyFontSize(model.FontSize);
+        SyncAcpLocalization();
+        Localizer.LanguageChanged += OnLanguageChanged;
         model.PropertyChanged += (_, e) =>
         {
-            if (e.PropertyName == nameof(model.FontSize)) Terminal.FontSize = model.FontSize;
+            if (e.PropertyName == nameof(model.FontSize)) ApplyFontSize(model.FontSize);
         };
         model.SessionStopped += () =>
         {
-            if (Dispatcher.UIThread.CheckAccess()) Terminal.Disconnect();
-            else Dispatcher.UIThread.Post(() => { if (model.Controller.Session == null) Terminal.Disconnect(); });
+            void Detach()
+            {
+                if (model.Controller.Session == null) Terminal.Disconnect();
+                if (model.Controller.AcpSession == null) AcpChat.AttachSession(null);
+            }
+            if (Dispatcher.UIThread.CheckAccess()) Detach();
+            else Dispatcher.UIThread.Post(Detach);
         };
         Activated += (_, _) => model.UpdateContext(current());
         Closing += (_, e) =>
@@ -43,6 +51,20 @@ internal partial class AiAssistantWindow : Window
             e.Cancel = true;
             _ = HideAssistantAsync();
         };
+    }
+
+    private void ApplyFontSize(int size)
+    {
+        Terminal.FontSize = size;
+        AcpChat.ChatFontSize = Math.Clamp(size - 1, 11, 20);
+    }
+
+    private void OnLanguageChanged(object? sender, EventArgs e) => SyncAcpLocalization();
+
+    private void SyncAcpLocalization()
+    {
+        var isZh = Localizer.Language?.StartsWith("zh", StringComparison.OrdinalIgnoreCase) == true;
+        AcpChat.Strings = isZh ? AcpChatStrings.ZhCn : AcpChatStrings.English;
     }
 
     internal async Task HideAssistantAsync()
@@ -54,7 +76,9 @@ internal partial class AiAssistantWindow : Window
     internal void Shutdown()
     {
         _shutdown = true;
+        Localizer.LanguageChanged -= OnLanguageChanged;
         Terminal.Disconnect();
+        AcpChat.AttachSession(null);
         Close();
     }
 
@@ -63,8 +87,8 @@ internal partial class AiAssistantWindow : Window
 
     internal async Task EnsureSessionAsync(bool restart)
     {
-        if (restart || !_model.CanReuse) await _model.StartAsync(Terminal);
-        if (_model.Running) Terminal.Focus();
+        if (restart || !_model.CanReuse) await _model.StartAsync(Terminal, AcpChat);
+        if (_model.IsEmbeddedTerminalRunning) Terminal.Focus();
     }
     private async void Stop(object? sender, RoutedEventArgs e) => await _model.StopAsync();
     private void Clear(object? sender, RoutedEventArgs e) => _clear();
@@ -79,12 +103,7 @@ internal partial class AiAssistantWindow : Window
             string.Join("\n", context.Where(p => p.Value != null).Select(p => $"{p.Key}   {p.Value}"));
     }
 
-    private void Send(object? sender, RoutedEventArgs e)
-    {
-        if (!_model.CanSend || _model.Busy || string.IsNullOrWhiteSpace(_model.Draft)) return;
-        Terminal.Focus();
-        Terminal.Send(_model.Draft.ReplaceLineEndings(" ") + "\r");
-    }
+    private async void Send(object? sender, RoutedEventArgs e) => await _model.SendDraftAsync(Terminal);
 
     private async void Copy(object? sender, RoutedEventArgs e)
     {

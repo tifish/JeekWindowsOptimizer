@@ -1,5 +1,6 @@
 <Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:v="using:JeekWindowsOptimizer.Views" xmlns:l="using:Jeek.Avalonia.Localization"
+        xmlns:v="using:JeekWindowsOptimizer.Views" xmlns:acp="using:JeekTools.Agents.Avalonia"
+        xmlns:l="using:Jeek.Avalonia.Localization"
         x:Class="JeekWindowsOptimizer.Views.AiAssistantWindow" x:DataType="v:AiAssistantViewModel"
         Title="{l:Localize AiAssistant}" Icon="/Assets/App.ico" Width="900" Height="680" MinWidth="620" MinHeight="490"
         WindowStartupLocation="CenterScreen">
@@ -47,9 +48,10 @@
                 <Button HorizontalAlignment="Stretch" Content="{l:Localize AiCopy}" Click="Copy" />
             </StackPanel>
         </Grid>
-        <Border Grid.Row="3" CornerRadius="6" Background="#10678FDD" ClipToBounds="True">
+        <Border Grid.Row="3" CornerRadius="6" Background="{DynamicResource SurfaceAltBrush}" ClipToBounds="True">
             <Grid>
-                <v:AgentTerminalControl x:Name="Terminal" IsVisible="{Binding Running}" RightClickAction="ContextMenu" />
+                <v:AgentTerminalControl x:Name="Terminal" IsVisible="{Binding IsEmbeddedTerminalRunning}" RightClickAction="ContextMenu" />
+                <acp:AcpChatView x:Name="AcpChat" IsVisible="{Binding IsEmbeddedAcpRunning}" />
                 <StackPanel IsVisible="{Binding !Running}" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="12" Margin="20">
                     <SelectableTextBlock Text="{Binding Hint}" TextWrapping="Wrap" TextAlignment="Center" />
                 </StackPanel>

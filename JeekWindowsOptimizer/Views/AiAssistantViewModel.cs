@@ -4,6 +4,8 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using Jeek.Avalonia.Localization;
 using JeekTools;
 using JeekTools.Agents;
+using JeekTools.Agents.Acp;
+using JeekTools.Agents.Avalonia;
 using JeekTools.Agents.Windows;
 using ZLogger;
 
@@ -29,16 +31,26 @@ internal sealed partial class AiAssistantViewModel : ObservableObject
 {
     private static readonly string PiExtension = Path.Combine(AppPaths.ProgramDir, "Data", "AgentSupport", "Pi", "optimizer-mcp.ts");
     private readonly bool _fixedRuntime;
-    private (string Path, DateTime Modified, long Size)? _stamp;
+    private readonly IAgentConfigStore? _sharedStore;
+    private readonly bool _discoverT3Acp;
+    private (string Path, DateTime Modified, long Size, string SharedStamp, string T3Path, DateTime T3Modified, long T3Size)? _stamp;
     internal string ConfigPath => Path.Combine(_workspaceRoot ?? AppSettingsStore.CurrentRoamingConfigDir, "Agents.json");
+    internal IAgentConfigStore SharedStore => _sharedStore ?? SharedAgentConfigStore.Open();
+    public string SharedConfigDirectory =>
+        (_sharedStore as DirectoryAgentConfigStore)?.DirectoryPath ?? SharedAgentConfigStore.DefaultDirectory;
     internal AgentRuntime Runtime { get; private set; }
     internal AgentSessionController Controller { get; private set; }
     internal event Action? SessionStopped;
-    internal bool CanReuse => Controller.Session != null && Controller.Selection?.ProviderId == Provider?.Id
-        && Mode?.Value == AgentLaunchMode.EmbeddedTerminal;
+    internal static bool IsEmbeddedMode(AgentLaunchMode mode) =>
+        mode is AgentLaunchMode.EmbeddedTerminal or AgentLaunchMode.Acp;
+    internal bool CanReuse => Controller.Selection?.ProviderId == Provider?.Id
+        && ((Mode?.Value == AgentLaunchMode.EmbeddedTerminal && Controller.Session != null)
+            || (Mode?.Value == AgentLaunchMode.Acp && Controller.AcpSession != null));
     internal bool BrowserMode => Provider?.Id == "deepseek-harness" &&
         Mode?.Value is AgentLaunchMode.EmbeddedTerminal or AgentLaunchMode.ExternalTerminal;
     public bool BrowserSession => Running && Controller.Selection?.ProviderId == "deepseek-harness";
+    public bool IsEmbeddedTerminalRunning => Controller.Session != null;
+    public bool IsEmbeddedAcpRunning => Controller.AcpSession != null;
     [ObservableProperty] public partial string ConfigNotice { get; set; } = "";
     private Task? _discovery;
     private string? _generated;
@@ -71,11 +83,15 @@ internal sealed partial class AiAssistantViewModel : ObservableObject
     public string Mcp => Localizer.Get(JeekWindowsOptimizer.Mcp.DebugMcpServer.IsListening && File.Exists(AiAssistantService.Server.Command.Command) ? "AiMcp" : "AiMcpMissing");
 
     public AiAssistantViewModel(AgentRuntime? runtime = null, AiPreferences? settings = null, Action? save = null,
-        string? workspaceRoot = null)
+        string? workspaceRoot = null, IAgentConfigStore? sharedStore = null, bool? discoverT3Acp = null)
     {
         _fixedRuntime = runtime != null;
-        Runtime = runtime ?? WindowsAgents.Create(piExtension: PiExtension);
         _workspaceRoot = workspaceRoot;
+        _sharedStore = sharedStore ?? (workspaceRoot == null ? SharedAgentConfigStore.Open() : null);
+        _discoverT3Acp = discoverT3Acp ?? (workspaceRoot == null);
+        Runtime = runtime ?? WindowsAgents.Create(piExtension: PiExtension,
+            sharedStore: HasSharedFiles(_sharedStore) ? _sharedStore : null,
+            discoverT3Acp: _discoverT3Acp);
         _isolatedSettings = settings;
         _save = save ?? (() => AppSettingsStore.SaveRoaming());
         _refreshing = true;
@@ -85,6 +101,21 @@ internal sealed partial class AiAssistantViewModel : ObservableObject
         Controller = CreateController();
         SetState("Idle");
     }
+
+    private static bool HasSharedFiles(IAgentConfigStore? store) => store switch
+    {
+        DirectoryAgentConfigStore ds => ds.HasAnyFiles(),
+        JsonFileAgentConfigStore js => File.Exists(js.FilePath),
+        not null => true,
+        _ => false
+    };
+
+    private static string GetSharedStamp(IAgentConfigStore? store) => store switch
+    {
+        DirectoryAgentConfigStore ds => ds.GetStamp(),
+        JsonFileAgentConfigStore js => js.GetFileStamp().ToString(),
+        _ => ""
+    };
 
     private AgentSessionController CreateController()
     {
@@ -96,7 +127,7 @@ internal sealed partial class AiAssistantViewModel : ObservableObject
             if (reason != AgentStopReason.Exited) return;
             Dispatcher.UIThread.Post(() =>
             {
-                if (controller != Controller || Controller.Session != null || Busy) return;
+                if (controller != Controller || Controller.Session != null || Controller.AcpSession != null || Busy) return;
                 SetState("Exited", $" ({code})");
                 if (code != 0 && detail != null) Error = detail;
             });
@@ -107,7 +138,9 @@ internal sealed partial class AiAssistantViewModel : ObservableObject
     private void SetState(string state, string extra = "")
     {
         State = state;
-        Running = Controller.Session != null;
+        Running = Controller.Session != null || Controller.AcpSession != null;
+        OnPropertyChanged(nameof(IsEmbeddedTerminalRunning));
+        OnPropertyChanged(nameof(IsEmbeddedAcpRunning));
         Status = Localizer.Get("Ai" + state) + extra;
         OnPropertyChanged(nameof(AgentName));
         OnPropertyChanged(nameof(BrowserSession));
@@ -131,11 +164,29 @@ internal sealed partial class AiAssistantViewModel : ObservableObject
         return _discovery = DiscoverCoreAsync(force);
     }
 
+    public Task InvalidateConfigAsync()
+    {
+        _stamp = null;
+        return DiscoverAsync(true);
+    }
+
+    public string? ResolveDetectedExecutablePath(string providerId, string surfaceId) =>
+        Providers.FirstOrDefault(p => p.Id.Equals(providerId, StringComparison.OrdinalIgnoreCase))?
+            .Modes.FirstOrDefault(m => m.Info.Surface.Id.Equals(surfaceId, StringComparison.OrdinalIgnoreCase))?
+            .Info.ExecutablePath;
+
     private async Task<AgentRuntime> LoadRuntimeAsync(string path)
     {
         try
         {
-            var runtime = WindowsAgents.Create(piExtension: PiExtension, store: new JsonFileAgentConfigStore(path));
+            var appStore = new JsonFileAgentConfigStore(path);
+            var hasApp = File.Exists(appStore.FilePath);
+            var hasShared = HasSharedFiles(_sharedStore);
+            var runtime = WindowsAgents.Create(
+                piExtension: PiExtension,
+                store: hasApp ? appStore : null,
+                discoverT3Acp: _discoverT3Acp,
+                sharedStore: hasShared ? _sharedStore : null);
             foreach (var target in runtime.Targets.Globals) _ = target.ResolvePaths();
             await runtime.DiscoverAsync();
             ConfigNotice = "";
@@ -144,9 +195,9 @@ internal sealed partial class AiAssistantViewModel : ObservableObject
         catch (Exception ex)
         {
             LogManager.CreateLogger<AiAssistantViewModel>().ZLogWarning(
-                $"Cannot load {path} ({ex.GetType().Name}), using built-in agents.");
+                $"Cannot load {path} or shared agents ({ex.GetType().Name}), using built-in agents.");
             ConfigNotice = Localizer.Get("AiConfigInvalid");
-            return WindowsAgents.Create(piExtension: PiExtension);
+            return WindowsAgents.Create(piExtension: PiExtension, discoverT3Acp: _discoverT3Acp);
         }
     }
 
@@ -157,10 +208,13 @@ internal sealed partial class AiAssistantViewModel : ObservableObject
             if (!_fixedRuntime)
             {
                 var file = new FileInfo(ConfigPath);
-                var stamp = (file.FullName, file.LastWriteTimeUtc, file.Exists ? file.Length : -1L);
+                var sharedStamp = GetSharedStamp(_sharedStore);
+                var t3 = _discoverT3Acp ? T3CodeAcpDiscovery.GetSettingsStamp() : (Path: "", ModifiedUtc: DateTime.MinValue, Size: -1L);
+                var stamp = (file.FullName, file.LastWriteTimeUtc, file.Exists ? file.Length : -1L,
+                    sharedStamp, t3.Path, t3.ModifiedUtc, t3.Size);
                 if (_stamp != stamp)
                 {
-                    if (Busy || Controller.Session != null)
+                    if (Busy || Controller.Session != null || Controller.AcpSession != null)
                         ConfigNotice = Localizer.Get("AiConfigPending");
                     else
                     {
@@ -183,7 +237,11 @@ internal sealed partial class AiAssistantViewModel : ObservableObject
                 .Where(g => !g.First().Provider.HideWhenUnavailable || g.Any(i => i.IsAvailable))
                 .Select(g => new AiProvider(g.Key,
                     g.First().Provider.DisplayName, g.SelectMany(i => i.Surface.LaunchModes.Select(m => new AiMode(m, i)))
-                        .OrderByDescending(m => m.Value == AgentLaunchMode.EmbeddedTerminal).ToArray())).ToArray();
+                        .OrderByDescending(m => m.Value == AgentLaunchMode.EmbeddedTerminal)
+                        .ThenByDescending(m => m.Value == AgentLaunchMode.Acp)
+                        .ToArray()))
+                .OrderBy(p => p.Name, StringComparer.OrdinalIgnoreCase)
+                .ToArray();
             Provider = Providers.FirstOrDefault(p => p.Id == id) ??
                 FirstAvailable() ?? Providers.FirstOrDefault();
             if (Provider == null)
@@ -260,7 +318,7 @@ internal sealed partial class AiAssistantViewModel : ObservableObject
 
         Hint = Mode?.Info.Availability == AgentAvailability.InstallerAvailable ? Localizer.Get("AiInstallerHint") + "\n" + Mode.Info.InstallHint :
             Mode?.Usable != true ? Localizer.Get("AiInstall") + "\n" + Mode?.Info.InstallHint :
-            Localizer.Get(BrowserMode ? "AiBrowser" : Mode?.Value == AgentLaunchMode.EmbeddedTerminal ? "AiReady" : "AiExternalHint")
+            Localizer.Get(BrowserMode ? "AiBrowser" : IsEmbeddedMode(Mode.Value) ? "AiReady" : "AiExternalHint")
             + (Mode?.Info.Surface.Capabilities.SupportsWorkspace == false ? "\n" + string.Format(Localizer.Get("AiManualWorkspace"), AiAssistantService.Workspace) : "");
     }
 
@@ -273,10 +331,14 @@ internal sealed partial class AiAssistantViewModel : ObservableObject
         }).ToArray())
     }).ToArray());
 
-    internal async Task StartAsync(AgentTerminalControl? terminal)
+    internal async Task StartAsync(AgentTerminalControl? terminal, AcpChatView? acpChat = null)
     {
         if (Busy || Provider == null || Mode?.Usable != true) return;
-        if ((Mode.Value == AgentLaunchMode.EmbeddedTerminal) != (terminal != null))
+        if (Mode.Value == AgentLaunchMode.EmbeddedTerminal && terminal == null)
+            throw new InvalidOperationException(Localizer.Get("AiFailed"));
+        if (Mode.Value == AgentLaunchMode.Acp && acpChat == null)
+            throw new InvalidOperationException(Localizer.Get("AiFailed"));
+        if (!IsEmbeddedMode(Mode.Value) && (terminal != null || acpChat != null))
             throw new InvalidOperationException(Localizer.Get("AiFailed"));
         Busy = true;
         Error = "";
@@ -289,7 +351,14 @@ internal sealed partial class AiAssistantViewModel : ObservableObject
             if (result.Status == AgentLaunchStatus.Cancelled) return;
             if (result.Session is { } session && session == Controller.Session)
             {
+                acpChat?.AttachSession(null);
                 terminal!.Connect(session);
+                SetState("Running");
+            }
+            else if (result.AcpSession is { } acpSession && acpSession == Controller.AcpSession)
+            {
+                terminal?.Disconnect();
+                acpChat!.AttachSession(acpSession);
                 SetState("Running");
             }
             else if (result.Status == AgentLaunchStatus.ExternalOpened)
@@ -302,6 +371,25 @@ internal sealed partial class AiAssistantViewModel : ObservableObject
         }
         catch (Exception ex) { Error = ex.Message; SetState("Failed"); }
         finally { Busy = false; }
+    }
+
+    internal async Task SendDraftAsync(AgentTerminalControl terminal)
+    {
+        if (!CanSend || Busy || string.IsNullOrWhiteSpace(Draft)) return;
+        if (Controller.AcpSession is { } acpSession)
+        {
+            try
+            {
+                await acpSession.SendPromptAsync([AcpPromptContent.FromText(Draft)]);
+            }
+            catch (Exception ex)
+            {
+                Error = ex.Message;
+            }
+            return;
+        }
+        terminal.Focus();
+        terminal.Send(Draft.ReplaceLineEndings(" ") + "\r");
     }
 
     internal async Task StopAsync()

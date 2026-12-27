@@ -98,14 +98,39 @@ internal static class AiConfigProbe
                 && visibleModel.Runtime.Targets.Globals.Count(t =>
                     t.Id is "claude-gamebuddy" or "codex-gamebuddy" && t.RequiresProvider == "gamebuddy") == 2;
 
+            var sharedDir = Path.Combine(root.FullName, "shared-agents");
+            var sharedStore = SharedAgentConfigStore.Open(sharedDir);
+            var codexHome = Path.Combine(root.FullName, "codex-home");
+            var editor = AgentConfigEditorState.Load(AgentRegistryConfig.Defaults, sharedStore.Load());
+            editor.Providers.Single(p => p.Id == "codex").Environment
+                .Add(new EditableEnvironmentEntry { Key = "CODEX_HOME", Value = codexHome });
+            var customAcp = editor.AddCustomAcp("Shared ACP");
+            customAcp.Surfaces[0].Command = Environment.ProcessPath!;
+            customAcp.Surfaces[0].Arguments.Add("--acp-probe");
+            sharedStore.Save(editor.BuildOverlay());
+
+            var sharedModel = new AiAssistantViewModel(
+                settings: new() { Provider = customAcp.Id, Mode = AgentLaunchMode.Acp.ToString() },
+                save: () => { },
+                workspaceRoot: Path.Combine(root.FullName, "shared-app"),
+                sharedStore: sharedStore,
+                discoverT3Acp: false);
+            await using var sharedController = sharedModel.Controller;
+            await sharedModel.DiscoverAsync();
+            var acpPlan = await sharedModel.Runtime.PlanAsync(new(customAcp.Id, AgentLaunchMode.Acp, dir));
+            var sharedOk = File.Exists(sharedStore.GetProviderFilePath("codex"))
+                && File.Exists(sharedStore.GetProviderFilePath(customAcp.Id))
+                && sharedModel.Provider?.Id == customAcp.Id
+                && sharedModel.Mode is { Value: AgentLaunchMode.Acp, Usable: true }
+                && acpPlan?.Command is { } acpCmd && acpCmd.FileName == Environment.ProcessPath && acpCmd.Arguments.SequenceEqual(["--acp-probe"]);
             return new()
             {
                 ["pass"] = missing && custom && disabled && targets && modes && managed && safe && fallback && recovered
-                    && browserOnly && gameBuddyHidden && gameBuddyAvailable,
+                    && browserOnly && gameBuddyHidden && gameBuddyAvailable && sharedOk,
                 ["defaults"] = missing, ["custom"] = custom, ["disabled"] = disabled, ["targets"] = targets,
                 ["deepSeekModes"] = modes, ["managedPatch"] = managed, ["unmanagedSkipped"] = safe,
                 ["browserOnly"] = browserOnly, ["fallback"] = fallback, ["recovered"] = recovered,
-                ["gameBuddyHidden"] = gameBuddyHidden, ["gameBuddyAvailable"] = gameBuddyAvailable
+                ["gameBuddyHidden"] = gameBuddyHidden, ["gameBuddyAvailable"] = gameBuddyAvailable, ["sharedDir"] = sharedOk
             };
         }
         finally

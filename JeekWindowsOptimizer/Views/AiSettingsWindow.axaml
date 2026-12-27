@@ -1,7 +1,7 @@
 <Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:v="using:JeekWindowsOptimizer.Views" xmlns:l="using:Jeek.Avalonia.Localization"
         x:Class="JeekWindowsOptimizer.Views.AiSettingsWindow" x:DataType="v:AiAssistantViewModel"
-        Title="{l:Localize AiSettings}" Icon="/Assets/App.ico" Width="520" Height="620" MinWidth="460" MinHeight="450"
+        Title="{l:Localize AiSettings}" Icon="/Assets/App.ico" Width="540" Height="640" MinWidth="460" MinHeight="460"
         WindowStartupLocation="CenterScreen">
     <Window.Styles>
         <Style Selector="Button">
@@ -32,6 +32,8 @@
             <Separator />
             <Button Content="{l:Localize AiConfigOpen}" Click="EditConfig" />
             <TextBlock Text="{l:Localize AiConfigHint}" TextWrapping="Wrap" />
+            <SelectableTextBlock Text="{Binding SharedConfigDirectory}" FontFamily="Cascadia Mono, Consolas, monospace"
+                                 FontSize="12" Foreground="{DynamicResource TextMutedBrush}" TextWrapping="Wrap" />
             <SelectableTextBlock Text="{Binding ConfigNotice}" TextWrapping="Wrap" />
             <SelectableTextBlock Text="{Binding Error}" TextWrapping="Wrap" Foreground="#D95754" />
         </StackPanel>

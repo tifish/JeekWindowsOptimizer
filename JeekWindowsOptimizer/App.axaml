@@ -70,6 +70,15 @@
                     <SolidColorBrush x:Key="DangerBorderBrush" Color="#4AF87171" />
                     <SolidColorBrush x:Key="DangerForegroundBrush" Color="#FFFCA5A5" />
                     <SolidColorBrush x:Key="DangerBarBrush" Color="#FFEF4444" />
+                    <!-- JeekTools.Agents.Avalonia Semantic Tokens -->
+                    <SolidColorBrush x:Key="SurfaceAltBrush" Color="#FF16181C" />
+                    <SolidColorBrush x:Key="SurfaceBrush" Color="#FF1F232A" />
+                    <SolidColorBrush x:Key="BorderBrushSoft" Color="#FF303540" />
+                    <SolidColorBrush x:Key="TextMutedBrush" Color="#FF9DA5B4" />
+                    <SolidColorBrush x:Key="SuccessBrush" Color="#FF34D399" />
+                    <SolidColorBrush x:Key="WarningBrush" Color="#FFF59E0B" />
+                    <SolidColorBrush x:Key="DangerBrush" Color="#FFEF4444" />
+                    <SolidColorBrush x:Key="DangerSoftBrush" Color="#24F87171" />
 
                     <SolidColorBrush x:Key="NeutralBadgeBackgroundBrush" Color="#14FFFFFF" />
                     <SolidColorBrush x:Key="NeutralBadgeBorderBrush" Color="#1FFFFFFF" />
@@ -170,6 +179,15 @@
                     <SolidColorBrush x:Key="DangerBorderBrush" Color="#FFFECACA" />
                     <SolidColorBrush x:Key="DangerForegroundBrush" Color="#FFB91C1C" />
                     <SolidColorBrush x:Key="DangerBarBrush" Color="#FFDC2626" />
+                    <!-- JeekTools.Agents.Avalonia Semantic Tokens -->
+                    <SolidColorBrush x:Key="SurfaceAltBrush" Color="#FFF2F4F8" />
+                    <SolidColorBrush x:Key="SurfaceBrush" Color="#FFFFFFFF" />
+                    <SolidColorBrush x:Key="BorderBrushSoft" Color="#FFE2E7F0" />
+                    <SolidColorBrush x:Key="TextMutedBrush" Color="#FF5A6475" />
+                    <SolidColorBrush x:Key="SuccessBrush" Color="#FF10B981" />
+                    <SolidColorBrush x:Key="WarningBrush" Color="#FFD97706" />
+                    <SolidColorBrush x:Key="DangerBrush" Color="#FFDC2626" />
+                    <SolidColorBrush x:Key="DangerSoftBrush" Color="#FFFEF2F2" />
 
                     <SolidColorBrush x:Key="NeutralBadgeBackgroundBrush" Color="#FFF0F3F8" />
                     <SolidColorBrush x:Key="NeutralBadgeBorderBrush" Color="#FFE2E7F0" />
