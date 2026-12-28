@@ -51,7 +51,7 @@
     <ProjectReference Include="..\JeekTools.NET\src\JeekTools.Agents\JeekTools.Agents.csproj" />
     <ProjectReference Include="..\JeekTools.NET\src\JeekTools.Agents.Windows\JeekTools.Agents.Windows.csproj" />
     <ProjectReference Include="..\JeekTools.NET\src\JeekTools.Agents.Avalonia\JeekTools.Agents.Avalonia.csproj" />
-    <PackageReference Include="SvcSystems.UI.Terminal" Version="2.3.5" />
+    <PackageReference Include="SvcSystems.UI.Terminal" Version="2.3.8" />
     <ProjectReference Include="..\JeekTools.NET\src\JeekTools.Update\JeekTools.Update.csproj" />
     <ProjectReference Include="..\PowerManagerAPI\PowerManagerAPI\PowerManagerAPI.csproj" />
   </ItemGroup>
